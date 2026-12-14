@@ -91,7 +91,7 @@ const sun = new DirectionalLight({
   shadow: {
     bias: 0.0008,
     normalBias: 0.05,
-    bounds: Box.fromCenterSize({ x: -7.5, y: 3, z: -2 }, { x: 75, y: 20, z: 70 }),
+    bounds: Box.fromCenterSize({ x: -11, y: 3, z: -22 }, { x: 85, y: 20, z: 105 }),
   },
 
   // SOMBRA ORIGINAL (cascatas que seguem a câmera): é a que piscava nas sombras distantes.
@@ -112,7 +112,7 @@ view3d.root.addChild(sun);
 // -- Ground plane (catches shadows) --
 
 const ground = new Mesh3D({
-  geometry: new PlaneGeometry({ width: 200, height: 200 }),
+  geometry: new PlaneGeometry({ width: 300, height: 300 }),
   material: new Material3D({
     baseColor: 0x6b7268,
     metallic: 0.0,
@@ -123,7 +123,7 @@ const ground = new Mesh3D({
 });
 
 ground.rotation.set(-Math.PI / 2, 0, 0);
-ground.position.set(0, -0.13, 0);
+ground.position.set(-11, -0.13, -22);
 view3d.root.addChild(ground);
 
 // -- Track --
@@ -136,7 +136,7 @@ const followCamera = new ChaseCamera(camera, track.walls);
 
 const physics = new PhysicsWorld(new Vector3(3.5, 0.5, 5));
 
-physics.addStaticGround([0, -0.125, 0], [50, 0.01, 50]);
+physics.addStaticGround([-11, -0.125, -22], [80, 0.01, 90]);
 
 for (const wall of track.walls) {
   physics.addStaticBox(wall);
@@ -223,7 +223,7 @@ const SHADOW_TESTS: { key: string; label: string; apply: (on: boolean) => void }
     label: 'Sombra antiga com cascatas (a que piscava)',
     apply: (on) => {
       // Ligado: volta às cascatas que seguem a câmera. Desligado: sombra fixa sobre a pista (padrão).
-      sun.shadow.bounds = on ? undefined : Box.fromCenterSize({ x: -7.5, y: 3, z: -2 }, { x: 75, y: 20, z: 70 });
+      sun.shadow.bounds = on ? undefined : Box.fromCenterSize({ x: -11, y: 3, z: -22 }, { x: 85, y: 20, z: 105 });
       sun.shadow.cascades = on ? 3 : undefined;
     },
   },
