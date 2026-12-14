@@ -37,7 +37,7 @@ O padrão é um único mapa fixo sobre a pista, que não pisca. As cascatas orig
 
 ## Pista
 
-O traçado segue o esboço (sentido anti-horário): reta elevada à esquerda com a largada, bico embaixo, lado direito subindo, o "V" no meio e o lóbulo de cima. Dois lagos azuis e dois prédios brancos com janelas completam o cenário.
+O traçado segue o esboço (sentido anti-horário): reta elevada à esquerda com a largada, bico embaixo, reta oposta subindo pela direita, o "W" no meio e o lóbulo de cima. As transições entre o chão e o elevado são longas: a subida ocupa a curva grande de cima à esquerda e a descida vai do fim da reta da largada até o canto de baixo à direita. Dois lagos azuis e dois prédios brancos com janelas, girados na diagonal, completam o cenário.
 
 A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts`: cada peça começa onde a anterior termina, na mesma direção. Por isso as retas ficam em qualquer ângulo, inclusive na diagonal, sem "escadinha" de curvas.
 
@@ -57,7 +57,7 @@ As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas 
 
 ### Ferramentas
 
-- `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O comprimento das rampas fica em `RAMP_UP_LEN` e `RAMP_DOWN_CURVE`.
-- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), lagos e prédio. Os contornos dos lagos e a posição dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
+- `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`.
+- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.

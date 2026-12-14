@@ -422,8 +422,16 @@ def ramp_run(parts, up):
     for p in parts:
         acc += p['length'] if p['piece'] == 'straight' else p['radius'] * math.radians(abs(p['turn']))
         cuts.append(acc / total)
-    steps = int(math.ceil(total / 0.8))
-    ts = sorted(set([round(j / steps, 9) for j in range(steps + 1)] + [round(e, 9) for e in edges + cuts]))
+    # subdivisões: nas retas basta um passo longo (a altura muda devagar); nas curvas, ~0,8 do lado de fora
+    grid = []
+    for p, c0, c1 in zip(parts, cuts, cuts[1:]):
+        if p['piece'] == 'curve':
+            n = int(math.ceil((p['radius'] + 5) * math.radians(abs(p['turn'])) / 0.8))
+        else:
+            n = int(math.ceil(p['length'] / 2.0))
+        grid += [c0 + (c1 - c0) * j / max(1, n) for j in range(max(1, n) + 1)]
+    ts_plain = sorted(set(round(e, 9) for e in grid + cuts))
+    ts = sorted(set(ts_plain + [round(e, 9) for e in edges]))  # a zebra corta também nas listras
 
     def frame(t):
         x, z, yaw = path_at(parts, t * total)
@@ -449,8 +457,9 @@ def ramp_run(parts, up):
     for side in (1, -1):
         for x0, y0, x1, y1, uv0, uv1, (nx, ny) in PROFILE:
             x0s, x1s = (0.0, -x1) if (x0 == 0.0 and side < 0) else (side * x0, side * x1)
-            for j in range(len(ts) - 1):
-                t0, t1 = ts[j], ts[j + 1]
+            tf = ts if uv0 == 'Z' else ts_plain
+            for j in range(len(tf) - 1):
+                t0, t1 = tf[j], tf[j + 1]
                 if uv0 == 'Z':
                     mid = (t0 + t1) / 2
                     stripe = next(i for i in range(len(edges) - 1) if edges[i] <= mid <= edges[i + 1])
@@ -467,8 +476,8 @@ def ramp_run(parts, up):
                 out.idx += [base, base + 2, base + 1, base, base + 3, base + 2] if side > 0 else \
                     [base, base + 1, base + 2, base, base + 2, base + 3]
         # parede de concreto do chão até o tabuleiro
-        for j in range(len(ts) - 1):
-            t0, t1 = ts[j], ts[j + 1]
+        for j in range(len(ts_plain) - 1):
+            t0, t1 = ts_plain[j], ts_plain[j + 1]
             x0_, z0_, h0, L0, _ = frames[t0]
             x1_, z1_, h1, L1, _ = frames[t1]
             if max(h0, h1) < 0.05:
