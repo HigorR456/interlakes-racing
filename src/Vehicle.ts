@@ -6,8 +6,34 @@ import type { ControlsState } from './Controls';
 import { clamp, lerp } from './MathUtils';
 import type { PhysicsWorld } from './Physics';
 
-const LINEAR_DAMP = 0.1;
 export const MAX_SPEED = 1.5;
+
+// -- Ajuste da física (o "peso" do carro) --
+// As velocidades estão na unidade de linearSpeed (0 a MAX_SPEED); os tempos são aproximados.
+
+/** Força do motor parado. Cai conforme a velocidade sobe: do zero a ~95% leva uns 5 s. */
+const ENGINE_ACCEL = 0.55;
+/** Freio: de MAX_SPEED até parar leva ~2,3 s. */
+const BRAKE_DECEL = 0.6;
+/** Arrasto quando não está acelerando (com o pé no acelerador ele já está na curva do motor): atrito de rolagem (constante) + ar (cresce com v²). */
+const ROLLING_DRAG = 0.06;
+const AERO_DRAG = 0.1;
+/** Ré: mais fraca e mais lenta. */
+const REVERSE_ACCEL = 0.35;
+const MAX_REVERSE = 0.5;
+/** Abaixo disso o carro é considerado parado (segurar o freio passa a dar ré). */
+const STOP_EPSILON = 0.02;
+
+/** Giro máximo (rad/s) em baixa velocidade. */
+const STEER_RATE = 3.5;
+/** Quanto a direção perde em alta: em MAX_SPEED o giro cai para 1 / (1 + STEER_HIGH_SPEED_FALLOFF). */
+const STEER_HIGH_SPEED_FALLOFF = 1.6;
+/** Velocidade a partir da qual a direção tem aderência total (parado não vira). */
+const STEER_MIN_SPEED = 0.25;
+/** Quão rápido o volante chega à posição pedida (por segundo). */
+const STEER_INPUT_RATE = 4;
+/** Inércia da carroceria ao começar ou parar de girar. */
+const YAW_RESPONSE = 3;
 
 const _forward = new Vector3();
 const _up = new Vector3(0, 1, 0);
@@ -57,6 +83,8 @@ export class Vehicle {
 
   public inputX = 0;
   public inputZ = 0;
+  /** Volante suavizado (vai até inputX aos poucos). */
+  private _steer = 0;
   public driftIntensity = 0;
 
   public readonly physics: PhysicsWorld;
@@ -116,30 +144,11 @@ export class Vehicle {
       const cross = _forward.x * this.inputZ - _forward.z * this.inputX;
 
       this.inputX = clamp(-cross * 2, -1, 1);
-      this.linearSpeed = lerp(this.linearSpeed, MAX_SPEED, dt * 1.5);
+      this._updateLongitudinal(dt, 1);
     } else {
-      let direction = Math.sign(this.linearSpeed);
-
-      if (direction === 0) direction = Math.abs(this.inputZ) > 0.1 ? Math.sign(this.inputZ) : 1;
-
-      const steeringGrip = clamp(Math.abs(this.linearSpeed), 0.2, 1.0);
-      const targetAngular = -this.inputX * steeringGrip * 4 * direction;
-
-      this.angularSpeed = lerp(this.angularSpeed, targetAngular, dt * 4);
-      this.yaw += this.angularSpeed * dt;
-
-      const targetSpeed = this.inputZ;
-
-      if (targetSpeed < 0 && this.linearSpeed > 0.01) {
-        this.linearSpeed = lerp(this.linearSpeed, 0, dt * 8);
-      } else if (targetSpeed < 0) {
-        this.linearSpeed = lerp(this.linearSpeed, targetSpeed / 2, dt * 2);
-      } else {
-        this.linearSpeed = lerp(this.linearSpeed, targetSpeed * MAX_SPEED, dt * 1.5);
-      }
+      this._updateLongitudinal(dt, this.inputZ);
+      this._updateSteering(dt);
     }
-
-    this.linearSpeed *= Math.max(0, 1 - LINEAR_DAMP * dt);
 
     // Drive: spin the rolling sphere about the truck's right vector (world X
     // turned by yaw), as the three.js port does.
@@ -175,6 +184,7 @@ export class Vehicle {
       this.sphereVel.set(0, 0, 0);
       this.linearSpeed = 0;
       this.angularSpeed = 0;
+      this._steer = 0;
       this.acceleration = 0;
       this.yaw = this._spawnYaw;
     }
@@ -199,11 +209,71 @@ export class Vehicle {
     this.driftIntensity = Math.abs(this.linearSpeed - this.acceleration) + Math.abs(this._bodyRoll) * 2;
   }
 
+  /**
+   * Acelerador, freio e ré com inércia: o motor perde força perto da velocidade máxima,
+   * o freio tira velocidade a uma taxa fixa e, solto, o carro desliza até parar pelo arrasto.
+   */
+  private _updateLongitudinal(dt: number, pedal: number): void {
+    const v = this.linearSpeed;
+    const throttle = Math.max(0, pedal);
+    const brake = Math.max(0, -pedal);
+    let accel = 0;
+    let driving = false;
+
+    if (v > STOP_EPSILON) {
+      // Andando para frente: S freia, W acelera.
+      if (brake > 0) accel -= BRAKE_DECEL * brake;
+      else {
+        accel += ENGINE_ACCEL * throttle * Math.max(0, 1 - (v / MAX_SPEED) ** 2);
+        driving = throttle > 0;
+      }
+    } else if (v < -STOP_EPSILON) {
+      // Dando ré: W freia, S acelera para trás.
+      if (throttle > 0) accel += BRAKE_DECEL * throttle;
+      else {
+        accel -= REVERSE_ACCEL * brake * Math.max(0, 1 - (v / MAX_REVERSE) ** 2);
+        driving = brake > 0;
+      }
+    } else {
+      // Parado: escolhe o sentido.
+      accel += ENGINE_ACCEL * throttle - REVERSE_ACCEL * brake;
+    }
+
+    // Arrasto (rolagem + ar), sempre contra o movimento, sem inverter o sentido.
+    const drag = driving ? 0 : (ROLLING_DRAG + AERO_DRAG * v * v) * Math.sign(v);
+    let next = v + accel * dt;
+
+    if (Math.abs(drag * dt) >= Math.abs(next) && Math.sign(next) === Math.sign(v)) next = 0;
+    else next -= drag * dt;
+
+    // Freio não vira ré no mesmo toque: ao chegar a zero, para.
+    if ((v > 0 && next < 0 && throttle === 0) || (v < 0 && next > 0 && brake === 0)) next = 0;
+
+    this.linearSpeed = clamp(next, -MAX_REVERSE, MAX_SPEED);
+  }
+
+  /** Direção: parado não vira, em velocidade média vira bem, em alta vira cada vez menos. */
+  private _updateSteering(dt: number): void {
+    const step = STEER_INPUT_RATE * dt;
+
+    this._steer += clamp(this.inputX - this._steer, -step, step);
+
+    const speed = Math.abs(this.linearSpeed);
+    const direction = this.linearSpeed >= 0 ? 1 : -1;
+    const lowGrip = clamp(speed / STEER_MIN_SPEED, 0, 1);
+    const t = speed / MAX_SPEED;
+    const highFalloff = 1 / (1 + STEER_HIGH_SPEED_FALLOFF * t * t);
+    const targetAngular = -this._steer * STEER_RATE * lowGrip * highFalloff * direction;
+
+    this.angularSpeed = lerp(this.angularSpeed, targetAngular, clamp(dt * YAW_RESPONSE, 0, 1));
+    this.yaw += this.angularSpeed * dt;
+  }
+
   private _updateBody(dt: number): void {
     if (!this.bodyNode) return;
 
     this._bodyPitch = lerpAngle(this._bodyPitch, -(this.linearSpeed - this.acceleration) / 6, dt * 10);
-    this._bodyRoll = lerpAngle(this._bodyRoll, -(this.inputX / 5) * this.linearSpeed, dt * 5);
+    this._bodyRoll = lerpAngle(this._bodyRoll, -(this._steer / 5) * this.linearSpeed, dt * 5);
 
     _qPitch.setFromAxisAngle(_xAxis, this._bodyPitch);
     _qRoll.setFromAxisAngle(_zAxis, this._bodyRoll);
@@ -218,7 +288,7 @@ export class Vehicle {
       this._wheelSpinAngle[i] += this.acceleration;
     }
 
-    const targetSteer = -this.inputX / 1.5;
+    const targetSteer = -this._steer / 1.5;
 
     if (this.wheelFL) {
       this._wheelSteerAngle.fl = lerpAngle(this._wheelSteerAngle.fl, targetSteer, dt * 10);
