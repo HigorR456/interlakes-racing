@@ -176,9 +176,24 @@ const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spaw
 
 view3d.root.addChild(vehicle.container);
 
+// O som de batida toca a cada contato novo. No piso, isso só pode valer quando o carro volta a
+// tocá-lo depois de estar no ar: o chão é uma caixa só, mas a malha do elevado tem um triângulo
+// novo a cada palmo, e cada um conta como contato novo (era o barulho repetido no elevado).
+let onFloor = false; // tocava o piso no passo anterior da física
+let onFloorNow = false;
+
 physics.listener = {
   onContactAdded(bodyA, bodyB) {
     if (bodyA !== physics.sphereBody && bodyB !== physics.sphereBody) return;
+
+    const other = bodyA === physics.sphereBody ? bodyB : bodyA;
+
+    if (physics.floors.has(other)) {
+      const landed = !onFloor && !onFloorNow;
+
+      onFloorNow = true;
+      if (!landed) return;
+    }
 
     const fx = Math.sin(vehicle.yaw);
     const fz = Math.cos(vehicle.yaw);
@@ -186,6 +201,10 @@ physics.listener = {
     const impactVelocity = Math.abs(mv.x * fx + mv.z * fz);
 
     audio.playImpact(impactVelocity);
+  },
+  onContactPersisted(bodyA, bodyB) {
+    if (bodyA !== physics.sphereBody && bodyB !== physics.sphereBody) return;
+    if (physics.floors.has(bodyA === physics.sphereBody ? bodyB : bodyA)) onFloorNow = true;
   },
 };
 
@@ -213,7 +232,7 @@ const particles = new SmokeTrails(view3d.root, smokeTexture);
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody, lapTimer };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody, lapTimer, audio };
 
 // -- Painel de teste das sombras (teclas 1 a 9, H esconde) --
 //
@@ -295,7 +314,9 @@ app.ticker.add(() => {
 
   const input = controls.update();
 
+  onFloorNow = false;
   physics.step(dt);
+  onFloor = onFloorNow;
   vehicle.update(dt, input);
 
   sun.position.set(vehicle.spherePos.x + 11.4, 15, vehicle.spherePos.z - 5.3);
