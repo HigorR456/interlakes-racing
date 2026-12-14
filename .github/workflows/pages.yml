@@ -1,0 +1,106 @@
+name: Build e GitHub Pages
+
+# O site fica na branch gh-pages:
+#   /          -> jogo da main
+#   /pr-N/     -> prévia do PR número N (apagada quando o PR fecha)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jogo
+          path: index.html
+
+  publish:
+    needs: build
+    # Roda depois do build, ou sozinho quando o PR fecha (para apagar a prévia).
+    # PRs de forks ficam de fora: não têm permissão de escrita e não devem publicar no seu site.
+    if: >-
+      !cancelled() &&
+      (needs.build.result == 'success' || github.event.action == 'closed') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      ACTION: ${{ github.event.action }}
+    steps:
+      - if: github.event.action != 'closed'
+        uses: actions/download-artifact@v8
+        with:
+          name: jogo
+          path: jogo
+
+      - name: Atualiza a branch gh-pages
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # Repete se outra execução tiver publicado ao mesmo tempo.
+          for tentativa in 1 2 3 4 5; do
+            rm -rf site
+            if git ls-remote --exit-code --heads "$url" gh-pages >/dev/null; then
+              git clone --quiet --depth 1 --branch gh-pages "$url" site
+            else
+              git init --quiet -b gh-pages site
+              git -C site remote add origin "$url"
+            fi
+
+            if [ -z "$PR" ]; then
+              cp jogo/index.html site/index.html
+            elif [ "$ACTION" = "closed" ]; then
+              rm -rf "site/pr-$PR"
+            else
+              mkdir -p "site/pr-$PR"
+              cp jogo/index.html "site/pr-$PR/index.html"
+            fi
+            touch site/.nojekyll
+
+            cd site
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if git diff --cached --quiet; then echo "Nada mudou."; exit 0; fi
+            git commit --quiet -m "Publica ${PR:+PR $PR }($GITHUB_SHA)"
+            if git push --quiet origin gh-pages; then exit 0; fi
+            cd ..
+            sleep $((tentativa * 5))
+          done
+          echo "Não consegui publicar na gh-pages." >&2
+          exit 1
+
+      - name: Pede ao GitHub Pages para atualizar o site
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo "::warning::Ative o Pages em Settings > Pages, usando a branch gh-pages."
+
+      - name: Comenta o link da prévia no PR
+        if: github.event.action == 'opened'
+        run: |
+          link="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/pr-$PR/"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Prévia deste PR: $link (leva um ou dois minutos para aparecer)"
