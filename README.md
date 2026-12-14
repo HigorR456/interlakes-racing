@@ -37,9 +37,27 @@ O padrão é um único mapa fixo sobre a pista, que não pisca. As cascatas orig
 
 ## Pista
 
-A pista é montada em uma grade de peças prontas (reta, curva de 90°, largada, lombada). Largura, raio de curva e ângulos fazem parte dos modelos 3D, não são parâmetros. Mudar o traçado é editar a lista `TRACK_CELLS` em `src/Track.ts`.
+O traçado segue o esboço (sentido anti-horário): reta elevada à esquerda com a largada, bico embaixo, lado direito subindo, o "V" no meio e o lóbulo de cima. Dois lagos azuis e dois prédios brancos com janelas completam o cenário.
 
-## Créditos e licenças
+A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts`: cada peça começa onde a anterior termina, na mesma direção. Por isso as retas ficam em qualquer ângulo, inclusive na diagonal, sem "escadinha" de curvas.
 
-- Código do exemplo Racing: PixiJS, licença MIT (veja `LICENSE`), a partir do port em three.js de mrdoob (MIT).
-- Modelos e sons: [Kenney Starter Kit Racing](https://kenney.nl) (CC0). O som de derrapagem tem crédito a Landeplage no exemplo original; confira a licença dele antes de distribuir publicamente.
+| Peça | O que é |
+|---|---|
+| `straight` | reta de qualquer comprimento e ângulo (modelo `track-straight`, repetido a cada ~10 e esticado para fechar a medida) |
+| `curve` | curva com raio 8, 12, 18, 26 ou 36; `turn` em graus, múltiplo de 7,5 (positivo vira à esquerda). Montada com os módulos `track-curve-r{raio}-{l\|r}`, de 7,5° cada |
+| `finish` | largada |
+| `slope: "up"` / `"down"` | peças de rampa. Peças seguidas com o mesmo `slope` formam uma rampa só, longa e de perfil arredondado (começa e termina na horizontal), que pode incluir curvas. Cada rampa tem seu modelo (`track-ramp-up`, `track-ramp-down`) |
+| `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
+| `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
+| `decoration-building` | prédio branco com janelas pretas |
+
+A zebra (verde e amarela) e a linha lateral (azul clara) vêm da paleta `assets/Textures/colormap-track.png`, usada só pelas peças `track-*`.
+
+As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista.
+
+### Ferramentas
+
+- `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O comprimento das rampas fica em `RAMP_UP_LEN` e `RAMP_DOWN_CURVE`.
+- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), lagos e prédio. Os contornos dos lagos e a posição dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
+
+Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.

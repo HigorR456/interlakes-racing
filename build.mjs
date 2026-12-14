@@ -1,8 +1,10 @@
 import {build} from 'esbuild';import fs from 'fs';
 const D='./assets/';const T={glb:'model/gltf-binary',png:'image/png',ogg:'audio/ogg'};
-const png=fs.readFileSync(D+'Textures/colormap.png');
-function embed(b){ // coloca a textura dentro do próprio .glb
+const png0=fs.readFileSync(D+'Textures/colormap.png');
+const pngT=fs.readFileSync(D+'Textures/colormap-track.png'); // zebra verde/amarela e linha lateral azul, só nas peças track-*
+function embed(b,png){ // coloca a textura dentro do próprio .glb (modelos que já a trazem embutida ficam como estão)
  const jl=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+jl));const bl=b.readUInt32LE(20+jl);
+ if(j.images&&j.images[0]&&j.images[0].bufferView!==undefined)return b;
  let bin=b.subarray(28+jl,28+jl+bl);const pad=n=>(4-n%4)%4;
  bin=Buffer.concat([bin,Buffer.alloc(pad(bin.length))]);
  j.bufferViews.push({buffer:0,byteOffset:bin.length,byteLength:png.length});
@@ -11,7 +13,7 @@ function embed(b){ // coloca a textura dentro do próprio .glb
  let js=Buffer.from(JSON.stringify(j));js=Buffer.concat([js,Buffer.alloc(pad(js.length),32)]);
  const u=(...a)=>{const x=Buffer.alloc(a.length*4);a.forEach((v,i)=>x.writeUInt32LE(v,i*4));return x};
  return Buffer.concat([u(0x46546C67,2,28+js.length+bin.length,js.length,0x4E4F534A),js,u(bin.length,0x004E4942),bin]);}
-const A={};for(const f of fs.readdirSync(D)){const e=f.split('.').pop();if(!T[e])continue;let b=fs.readFileSync(D+f);if(e==='glb')b=embed(b);A[f]={t:T[e],d:b.toString('base64')};}
+const A={};for(const f of fs.readdirSync(D)){const e=f.split('.').pop();if(!T[e])continue;let b=fs.readFileSync(D+f);if(e==='glb')b=embed(b,f.startsWith('track-')?pngT:png0);A[f]={t:T[e],d:b.toString('base64')};}
 for(const test of [true,false]){
 const r=await build({entryPoints:['src/racing.example.ts'],bundle:true,minify:!process.env.NM,format:'esm',target:'es2022',write:false,charset:'utf8',define:test?{__TEST__:'true'}:{},
  plugins:[{name:'csp',setup(b){b.onLoad({filter:/generateUniformsSyncPolyfill\.mjs$/},a=>({contents:fs.readFileSync(a.path,'utf8').replace('templateType[uniform.type];','templateType[uniform.type] || generic(uniform.type);').replace('functionMap[i] = uniformParserFunctions[j];','functionMap[i] = uniformParserFunctions[j] || generic(uniform.type);')+`

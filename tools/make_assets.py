@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+"""Gera os modelos e texturas novos da pista (rode da raiz do projeto: python3 tools/make_assets.py).
+
+Saídas em assets/:
+  Textures/colormap-track.png   paleta das peças de pista (zebra verde/amarela, linha lateral azul clara)
+  Textures/lake.png             água do lago
+  Textures/building.png         fachada branca com janelas pretas
+  track-ramp-up.glb, track-ramp-down.glb   rampas arredondadas, montadas sobre as peças com
+                                "slope" em src/track.json (podem incluir curvas)
+  track-straight-high.glb       reta elevada
+  track-finish-high.glb         largada elevada
+  track-curve-r{R}-{l|r}.glb    módulo de curva de 7,5° com raio R (l = esquerda, r = direita)
+  track-curve-r{R}-{l|r}-high.glb   o mesmo módulo, elevado
+  decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
+  decoration-lake-right.glb     lago da direita
+  decoration-building.glb       prédio branco
+
+ELEV, CURVE_RADII e CURVE_STEP precisam bater com src/Track.ts e tools/design_track.py.
+Requer Pillow.
+"""
+import io
+import json
+import math
+import struct
+
+from PIL import Image
+
+A = 'assets/'
+ELEV = 3.0  # altura da parte elevada, em unidades do modelo (a célula tem 10)
+CURVE_RADII = [8, 12, 18, 26, 36]  # raios do eixo da pista, em unidades do modelo
+CURVE_STEP = 7.5  # graus de cada módulo de curva
+# Lagos: contornos em pixels do esboço, em src/scenery.json (o mesmo arquivo que src/Track.ts lê).
+SCENERY = json.load(open('src/scenery.json'))
+LAKE_SCALE = SCENERY['scale']
+LAKES = SCENERY['lakes']
+
+
+# --------------------------------------------------------------------------- texturas
+
+def recolor_track_palette():
+    """Copia a paleta original e troca só os blocos usados pela zebra e pela linha lateral."""
+    im = Image.open(A + 'Textures/colormap.png').convert('RGBA')
+    src = im.copy()
+
+    def paste(sx, sy, w, h, dx, dy):
+        im.paste(src.crop((sx, sy, sx + w, sy + h)), (dx, dy))
+
+    # Os blocos da paleta são colunas de 32 px (cor lisa + degradê). A coluna 352..383 guarda
+    # o vermelho (y 256..383) e o branco (y 384..511) da zebra; a coluna 224..255 guarda o
+    # amarelo da linha lateral.
+    paste(160, 256, 32, 128, 352, 256)   # vermelho -> verde (degradê)
+    paste(224, 256, 32, 128, 352, 384)   # branco   -> amarelo (degradê)
+    paste(480, 256, 32, 128, 224, 256)   # amarelo  -> azul claro (degradê)
+    im.save(A + 'Textures/colormap-track.png')
+    return png_bytes(im)
+
+
+def png_bytes(im):
+    buf = io.BytesIO()
+    im.save(buf, 'PNG')
+    return buf.getvalue()
+
+
+def make_lake_texture():
+    n = 128
+    im = Image.new('RGBA', (n, n))
+    px = im.load()
+    for y in range(n):
+        for x in range(n):
+            # padrão periódico: as ondas emendam entre blocos vizinhos
+            w = math.sin(2 * math.pi * (x / n * 2 + math.sin(2 * math.pi * y / n * 2) * 0.15))
+            w2 = math.sin(2 * math.pi * (y / n * 3 + x / n))
+            t = 0.5 + 0.25 * w + 0.15 * w2
+            r = int(34 + 40 * t)
+            g = int(100 + 55 * t)
+            b = int(205 + 35 * t)
+            px[x, y] = (r, g, min(b, 255), 255)
+    im.save(A + 'Textures/lake.png')
+    return png_bytes(im)
+
+
+def make_building_texture():
+    """256x256. Esquerda (128x256): fachada. Direita: amostras lisas (branco, grama, cinza, cinza escuro)."""
+    im = Image.new('RGBA', (256, 256), (245, 245, 245, 255))
+    px = im.load()
+    white = (245, 245, 245, 255)
+    black = (18, 18, 22, 255)
+
+    def rect(x0, y0, x1, y1, c):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                px[x, y] = c
+
+    cols, rows = 3, 7
+    cw, rh = 128 // cols, 256 // rows
+    for r in range(rows):
+        for c in range(cols):
+            x0 = c * cw + 8
+            y0 = r * rh + 8
+            rect(x0, y0, x0 + cw - 16, y0 + rh - 18, black)
+    # janela de baixo do meio vira porta (mais alta)
+    # amostras lisas
+    rect(128, 0, 192, 128, white)
+    rect(192, 0, 256, 128, (96, 170, 78, 255))    # grama
+    rect(128, 128, 192, 256, (150, 154, 168, 255))  # cinza claro
+    rect(192, 128, 256, 256, (70, 72, 82, 255))   # cinza escuro
+    im.save(A + 'Textures/building.png')
+    return png_bytes(im)
+
+
+# --------------------------------------------------------------------------- GLB
+
+def read_glb(path):
+    b = open(path, 'rb').read()
+    jl = struct.unpack('<I', b[12:16])[0]
+    j = json.loads(b[20:20 + jl])
+    binb = b[28 + jl:]
+
+    def acc(i):
+        a = j['accessors'][i]
+        bv = j['bufferViews'][a['bufferView']]
+        off = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
+        n = {'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'SCALAR': 1}[a['type']]
+        f = {5126: 'f', 5121: 'B', 5123: 'H', 5125: 'I'}[a['componentType']]
+        cnt = a['count'] * n
+        vals = struct.unpack('<' + f * cnt, binb[off:off + struct.calcsize('<' + f * cnt)])
+        if n == 1:
+            return list(vals)
+        return [tuple(vals[i * n:(i + 1) * n]) for i in range(a['count'])]
+
+    at = j['meshes'][0]['primitives'][0]
+    return {
+        'pos': acc(at['attributes']['POSITION']),
+        'nor': acc(at['attributes']['NORMAL']),
+        'uv': acc(at['attributes']['TEXCOORD_0']),
+        'idx': acc(at['indices']),
+        'sampler': (j.get('samplers') or [None])[0],
+    }
+
+
+class Mesh:
+    def __init__(self):
+        self.pos, self.nor, self.uv, self.idx = [], [], [], []
+
+    def add_mesh(self, m, fn):
+        base = len(self.pos)
+        for p, n, t in zip(m['pos'], m['nor'], m['uv']):
+            pp, nn = fn(p, n)
+            self.pos.append(pp)
+            self.nor.append(nn)
+            self.uv.append(t)
+        self.idx += [i + base for i in m['idx']]
+
+    def quad(self, p0, p1, p2, p3, n, uv):
+        """Quadrilátero p0..p3 (anti-horário visto de fora), todos os vértices com a mesma uv (ou lista de 4)."""
+        base = len(self.pos)
+        uvs = uv if isinstance(uv[0], tuple) else [uv] * 4
+        for p, t in zip((p0, p1, p2, p3), uvs):
+            self.pos.append(p)
+            self.nor.append(n)
+            self.uv.append(t)
+        self.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+
+    def box(self, x0, y0, z0, x1, y1, z1, uv_for_face, top=True, bottom=True):
+        """Caixa alinhada aos eixos. uv_for_face(nome) devolve a uv (ou 4 uvs) de cada face."""
+        faces = {
+            '+x': ((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (1, 0, 0)),
+            '-x': ((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), (-1, 0, 0)),
+            '+z': ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), (0, 0, 1)),
+            '-z': ((x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (0, 0, -1)),
+            '+y': ((x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), (0, 1, 0)),
+            '-y': ((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), (0, -1, 0)),
+        }
+        for name, (a, b, c, d, n) in faces.items():
+            if (name == '+y' and not top) or (name == '-y' and not bottom):
+                continue
+            self.quad(a, b, c, d, n, uv_for_face(name))
+
+
+def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
+    pos, nor, uv, idx = mesh.pos, mesh.nor, mesh.uv, mesh.idx
+    pb = b''.join(struct.pack('<3f', *p) for p in pos)
+    nb = b''.join(struct.pack('<3f', *n) for n in nor)
+    ub = b''.join(struct.pack('<2f', *t) for t in uv)
+    wide = len(pos) > 65535
+    ib = b''.join(struct.pack('<I' if wide else '<H', i) for i in idx)
+    chunks = []
+    views = []
+    off = 0
+
+    def add(data, target=None):
+        nonlocal off
+        pad = (4 - len(data) % 4) % 4
+        v = {'buffer': 0, 'byteOffset': off, 'byteLength': len(data)}
+        if target:
+            v['target'] = target
+        views.append(v)
+        chunks.append(data + b'\0' * pad)
+        off += len(data) + pad
+        return len(views) - 1
+
+    vp, vn, vu = add(pb, 34962), add(nb, 34962), add(ub, 34962)
+    vi = add(ib, 34963)
+    vimg = add(texture_png)
+    mn = [min(p[k] for p in pos) for k in range(3)]
+    mx = [max(p[k] for p in pos) for k in range(3)]
+    j = {
+        'asset': {'version': '2.0', 'generator': 'tools/make_assets.py'},
+        'scene': 0,
+        'scenes': [{'nodes': [0]}],
+        'nodes': [{'mesh': 0, 'name': path.split('/')[-1][:-4]}],
+        'meshes': [{'name': path.split('/')[-1][:-4], 'primitives': [{
+            'attributes': {'POSITION': 0, 'NORMAL': 1, 'TEXCOORD_0': 2}, 'indices': 3, 'material': 0}]}],
+        'materials': [{'name': 'texture', 'doubleSided': True, 'pbrMetallicRoughness': {
+            'baseColorTexture': {'index': 0}, 'metallicFactor': 0.0, 'roughnessFactor': rough}}],
+        'textures': [{'sampler': 0, 'source': 0}],
+        'samplers': [sampler or {'magFilter': 9729, 'minFilter': 9987, 'wrapS': 10497, 'wrapT': 10497}],
+        'images': [{'mimeType': 'image/png', 'bufferView': vimg}],
+        'accessors': [
+            {'bufferView': vp, 'componentType': 5126, 'count': len(pos), 'type': 'VEC3', 'min': mn, 'max': mx},
+            {'bufferView': vn, 'componentType': 5126, 'count': len(nor), 'type': 'VEC3'},
+            {'bufferView': vu, 'componentType': 5126, 'count': len(uv), 'type': 'VEC2'},
+            {'bufferView': vi, 'componentType': 5125 if wide else 5123, 'count': len(idx), 'type': 'SCALAR'},
+        ],
+        'bufferViews': views,
+        'buffers': [{'byteLength': off}],
+    }
+    jb = json.dumps(j, separators=(',', ':')).encode()
+    jb += b' ' * ((4 - len(jb) % 4) % 4)
+    binb = b''.join(chunks)
+    total = 12 + 8 + len(jb) + 8 + len(binb)
+    with open(path, 'wb') as f:
+        f.write(struct.pack('<4sII', b'glTF', 2, total))
+        f.write(struct.pack('<I4s', len(jb), b'JSON') + jb)
+        f.write(struct.pack('<I4s', len(binb), b'BIN\0') + binb)
+    print(f'{path}: {len(pos)} vértices, {total} bytes')
+
+
+# --------------------------------------------------------------------------- peças de pista
+
+def lift(dy):
+    return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
+
+
+def make_track_pieces(track_png):
+    gray = (140 / 512, 450 / 512)  # cinza liso da paleta (concreto)
+    half = 4.995
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+
+    def concrete(_name):
+        return gray
+
+    for name, src in (('straight', 'track-straight'), ('finish', 'track-finish')):
+        m = read_glb(A + src + '.glb')
+        out = Mesh()
+        out.add_mesh(m, lift(ELEV))
+        # bloco de apoio sob a peça elevada
+        out.box(-half, -0.4, -half, half, ELEV - 0.03, half, concrete, top=False, bottom=False)
+        write_glb(A + f'track-{name}-high.glb', out, track_png, sampler=sampler)
+
+
+# --------------------------------------------------------------------------- curvas
+
+# Perfil da pista, tirado de track-straight.glb (metade de x >= 0; a outra metade é espelhada).
+# Cada face: (x0, y0, x1, y1, uv0, uv1, normal 2D (nx, ny)); uv em pixels da paleta 512x512.
+# 'Z' marca a zebra: a cor alterna ao longo da pista.
+ASPHALT = (112, 499)
+PROFILE = [
+    (0.0, 0.0, 3.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.0, 0.0, 3.25, 0.0, (304, 499), (304, 499), (0, 1)),            # linha branca
+    (3.25, 0.0, 3.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.5, 0.0, 3.6, 0.1, (240, 371), (240, 269), (-0.71, 0.71)),       # linha lateral (azul clara)
+    (3.6, 0.1, 3.9, 0.1, (240, 269), (240, 269), (0, 1)),
+    (3.9, 0.1, 4.0, 0.0, (240, 269), (240, 371), (0.71, 0.71)),
+    (4.0, 0.0, 4.5, 0.0, 'Z', 'Z', (0, 1)),                             # zebra verde e amarela
+    (4.5, 0.0, 4.6, 0.75, (304, 499), (304, 397), (-0.85, 0.5)),      # muro
+    (4.6, 0.75, 4.9, 0.75, (304, 397), (304, 397), (0, 1)),
+    (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
+]
+ZEBRA = [(368, 371), (368, 499)]  # verde, amarelo (depois da troca de cores da paleta)
+STRIPE = 10.0 / 6.0  # comprimento de uma listra da zebra na reta original
+GRAY = (140, 450)
+
+
+def curve_module(R, high):
+    """Módulo de curva para a esquerda (centro em +X): entra na origem rumo a +Z e gira CURVE_STEP."""
+    a = math.radians(CURVE_STEP)
+    dy = ELEV if high else 0.0
+    # listras: meia listra verde em cada ponta e um número ímpar de listras inteiras no meio,
+    # como na reta original, para as peças emendarem sem quebrar a alternância
+    k = max(1, int(round(R * a / STRIPE - 1)))
+    if k % 2 == 0:
+        k += 1
+    edges = [0.0, 0.5 / (k + 1)] + [(1.5 + j) / (k + 1) for j in range(k)] + [1.0]
+    edges = sorted(set(round(e, 9) for e in edges))
+    out = Mesh()
+
+    def at(t, x, y):
+        phi = a * t
+        return (R - (R - x) * math.cos(phi), y + dy, (R - x) * math.sin(phi))
+
+    def nrm(t, nx, ny):
+        phi = a * t
+        return (nx * math.cos(phi), ny, -nx * math.sin(phi))
+
+    for side in (1, -1):
+        for x0, y0, x1, y1, uv0, uv1, (nx, ny) in PROFILE:
+            if x0 == 0.0 and side < 0:
+                x0s, x1s = 0.0, -x1
+            else:
+                x0s, x1s = side * x0, side * x1
+            nxs = side * nx
+            r_out = R + max(abs(x0s), abs(x1s))
+            # subdivisões: bordas das listras mais passos de no máximo 0,6 no lado de fora
+            steps = max(2, int(math.ceil(r_out * a / 0.6)))
+            ts = sorted(set([round(j / steps, 9) for j in range(steps + 1)] + edges))
+            for j in range(len(ts) - 1):
+                t0, t1 = ts[j], ts[j + 1]
+                if uv0 == 'Z':
+                    mid = (t0 + t1) / 2
+                    stripe = next(i for i in range(len(edges) - 1) if edges[i] <= mid <= edges[i + 1])
+                    c = ZEBRA[0] if (stripe % 2 == 0) else ZEBRA[1]
+                    u0 = u1 = (c[0] / 512, c[1] / 512)
+                else:
+                    u0, u1 = (uv0[0] / 512, uv0[1] / 512), (uv1[0] / 512, uv1[1] / 512)
+                p = [at(t0, x0s, y0), at(t0, x1s, y1), at(t1, x1s, y1), at(t1, x0s, y0)]
+                uvs = [u0, u1, u1, u0]
+                base = len(out.pos)
+                for q, (tt, uu) in zip(p, ((t0, u0), (t0, u1), (t1, u1), (t1, u0))):
+                    out.pos.append(q)
+                    out.nor.append(nrm(tt, nxs, ny))
+                    out.uv.append(uu)
+                if side > 0:
+                    out.idx += [base, base + 2, base + 1, base, base + 3, base + 2]
+                else:
+                    out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+        if high:
+            # parede de concreto embaixo do muro, do chão até o tabuleiro
+            xs = side * 5.0
+            steps = max(2, int(math.ceil((R + 5) * a / 1.0)))
+            for j in range(steps):
+                t0, t1 = j / steps, (j + 1) / steps
+                p = [at(t0, xs, -0.4 - dy), at(t1, xs, -0.4 - dy), at(t1, xs, -0.03), at(t0, xs, -0.03)]
+                base = len(out.pos)
+                for q, tt in zip(p, (t0, t1, t1, t0)):
+                    out.pos.append(q)
+                    out.nor.append(nrm(tt, side, 0))
+                    out.uv.append((GRAY[0] / 512, GRAY[1] / 512))
+                out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return out
+
+
+def mirror(m):
+    out = Mesh()
+    out.pos = [(-p[0], p[1], p[2]) for p in m.pos]
+    out.nor = [(-n[0], n[1], n[2]) for n in m.nor]
+    out.uv = list(m.uv)
+    for t in range(0, len(m.idx), 3):
+        a, b, c = m.idx[t:t + 3]
+        out.idx += [a, c, b]
+    return out
+
+
+def make_curves(track_png):
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    for R in CURVE_RADII:
+        for high in (False, True):
+            left = curve_module(R, high)
+            suffix = '-high' if high else ''
+            write_glb(A + f'track-curve-r{R}-l{suffix}.glb', left, track_png, sampler=sampler)
+            write_glb(A + f'track-curve-r{R}-r{suffix}.glb', mirror(left), track_png, sampler=sampler)
+
+
+# --------------------------------------------------------------------------- rampas
+
+def ramp_height(t, up):
+    """Altura arredondada (cosseno): começa e termina na horizontal."""
+    k = (1 - math.cos(math.pi * t)) / 2
+    return ELEV * (k if up else 1 - k)
+
+
+def ramp_slope(t, up, length):
+    d = ELEV * math.pi * math.sin(math.pi * t) / (2 * length)
+    return d if up else -d
+
+
+def path_at(parts, s):
+    """Posição (x, z) e direção (rad) a uma distância s da entrada, para retas e curvas encadeadas."""
+    x = z = yaw = 0.0
+    for p in parts:
+        if p['piece'] == 'curve':
+            sign = 1 if p['turn'] > 0 else -1
+            R = p['radius']
+            length = R * math.radians(abs(p['turn']))
+        else:
+            length = p['length']
+        u = min(s, length)
+        if p['piece'] == 'curve':
+            cx, cz = x + sign * R * math.cos(yaw), z - sign * R * math.sin(yaw)
+            ny = yaw + sign * u / R
+            px, pz = cx - sign * R * math.cos(ny), cz + sign * R * math.sin(ny)
+        else:
+            ny = yaw
+            px, pz = x + math.sin(yaw) * u, z + math.cos(yaw) * u
+        if s <= length + 1e-9:
+            return px, pz, ny
+        s -= length
+        x, z, yaw = px, pz, ny
+    return x, z, yaw
+
+
+def ramp_run(parts, up):
+    """Rampa sobre um trecho de retas e curvas, com o perfil da pista e base de concreto."""
+    total = sum(p['length'] if p['piece'] == 'straight' else p['radius'] * math.radians(abs(p['turn']))
+                for p in parts)
+    k = max(1, int(round(total / STRIPE - 1)))
+    if k % 2 == 0:
+        k += 1
+    edges = [0.0, 0.5 / (k + 1)] + [(1.5 + j) / (k + 1) for j in range(k)] + [1.0]
+    cuts = [0.0]
+    acc = 0.0
+    for p in parts:
+        acc += p['length'] if p['piece'] == 'straight' else p['radius'] * math.radians(abs(p['turn']))
+        cuts.append(acc / total)
+    steps = int(math.ceil(total / 0.8))
+    ts = sorted(set([round(j / steps, 9) for j in range(steps + 1)] + [round(e, 9) for e in edges + cuts]))
+
+    def frame(t):
+        x, z, yaw = path_at(parts, t * total)
+        h = ramp_height(t, up)
+        dh = ramp_slope(t, up, total)
+        T = (math.sin(yaw), dh, math.cos(yaw))
+        L = (math.cos(yaw), 0.0, -math.sin(yaw))
+        U = (T[1] * L[2] - T[2] * L[1], T[2] * L[0] - T[0] * L[2], T[0] * L[1] - T[1] * L[0])
+        lu = math.sqrt(sum(c * c for c in U))
+        return x, z, h, L, (U[0] / lu, U[1] / lu, U[2] / lu)
+
+    frames = {t: frame(t) for t in ts}
+    out = Mesh()
+
+    def at(t, lx, ly):
+        x, z, h, L, _ = frames[t]
+        return (x + lx * L[0], ly + h, z + lx * L[2])
+
+    def nrm(t, nx, ny):
+        _, _, _, L, U = frames[t]
+        return tuple(nx * L[i] + ny * U[i] for i in range(3))
+
+    for side in (1, -1):
+        for x0, y0, x1, y1, uv0, uv1, (nx, ny) in PROFILE:
+            x0s, x1s = (0.0, -x1) if (x0 == 0.0 and side < 0) else (side * x0, side * x1)
+            for j in range(len(ts) - 1):
+                t0, t1 = ts[j], ts[j + 1]
+                if uv0 == 'Z':
+                    mid = (t0 + t1) / 2
+                    stripe = next(i for i in range(len(edges) - 1) if edges[i] <= mid <= edges[i + 1])
+                    c = ZEBRA[stripe % 2]
+                    u0 = u1 = (c[0] / 512, c[1] / 512)
+                else:
+                    u0, u1 = (uv0[0] / 512, uv0[1] / 512), (uv1[0] / 512, uv1[1] / 512)
+                p = [at(t0, x0s, y0), at(t0, x1s, y1), at(t1, x1s, y1), at(t1, x0s, y0)]
+                base = len(out.pos)
+                for q, (tt, uu) in zip(p, ((t0, u0), (t0, u1), (t1, u1), (t1, u0))):
+                    out.pos.append(q)
+                    out.nor.append(nrm(tt, side * nx, ny))
+                    out.uv.append(uu)
+                out.idx += [base, base + 2, base + 1, base, base + 3, base + 2] if side > 0 else \
+                    [base, base + 1, base + 2, base, base + 2, base + 3]
+        # parede de concreto do chão até o tabuleiro
+        for j in range(len(ts) - 1):
+            t0, t1 = ts[j], ts[j + 1]
+            x0_, z0_, h0, L0, _ = frames[t0]
+            x1_, z1_, h1, L1, _ = frames[t1]
+            if max(h0, h1) < 0.05:
+                continue
+            xs = side * 5.0
+            p = [(x0_ + xs * L0[0], -0.4, z0_ + xs * L0[2]), (x1_ + xs * L1[0], -0.4, z1_ + xs * L1[2]),
+                 (x1_ + xs * L1[0], h1 - 0.03, z1_ + xs * L1[2]), (x0_ + xs * L0[0], h0 - 0.03, z0_ + xs * L0[2])]
+            base = len(out.pos)
+            for q, L in zip(p, (L0, L1, L1, L0)):
+                out.pos.append(q)
+                out.nor.append((side * L[0], 0.0, side * L[2]))
+                out.uv.append((GRAY[0] / 512, GRAY[1] / 512))
+            out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return out
+
+
+def ramp_runs(pieces):
+    """Trechos seguidos de peças com "slope" (o laço pode dar a volta no fim da lista)."""
+    n = len(pieces)
+    first = next(i for i in range(n) if not pieces[i].get('slope'))
+    runs = []
+    cur = None
+    for k in range(n):
+        p = pieces[(first + k) % n]
+        if p.get('slope') and cur and cur[0] == p['slope']:
+            cur[1].append(p)
+        elif p.get('slope'):
+            cur = (p['slope'], [p])
+            runs.append(cur)
+        else:
+            cur = None
+    return runs
+
+
+def make_ramps(track_png):
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    track = json.load(open('src/track.json'))
+    count = {}
+    for slope, parts in ramp_runs(track['pieces']):
+        count[slope] = count.get(slope, 0) + 1
+        name = f'track-ramp-{slope}' + (f'-{count[slope]}' if count[slope] > 1 else '')
+        write_glb(A + name + '.glb', ramp_run(parts, slope == 'up'), track_png, sampler=sampler)
+
+
+# --------------------------------------------------------------------------- lago e prédio
+
+def chaikin(pts, rounds=3):
+    """Arredonda um polígono fechado."""
+    for _ in range(rounds):
+        out = []
+        for i in range(len(pts)):
+            (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % len(pts)]
+            out += [(0.75 * x0 + 0.25 * x1, 0.75 * z0 + 0.25 * z1), (0.25 * x0 + 0.75 * x1, 0.25 * z0 + 0.75 * z1)]
+        pts = out
+    return pts
+
+
+def make_lake(name, outline, tex):
+    """Lago em coordenadas absolutas (unidades do modelo): água lisa até o contorno, com borda."""
+    pts = chaikin([(x * LAKE_SCALE, z * LAKE_SCALE) for x, z in outline])
+    cx = sum(p[0] for p in pts) / len(pts)
+    cz = sum(p[1] for p in pts) / len(pts)
+    out = Mesh()
+    water_y = 0.05
+    tile = 6.0  # a textura da água repete a cada 6 unidades
+
+    def wuv(x, z):
+        return (x / tile, z / tile)
+
+    # água (leque a partir do centro: os contornos são convexos o bastante)
+    base = len(out.pos)
+    out.pos.append((cx, water_y, cz))
+    out.nor.append((0, 1, 0))
+    out.uv.append(wuv(cx, cz))
+    for x, z in pts:
+        out.pos.append((x, water_y, z))
+        out.nor.append((0, 1, 0))
+        out.uv.append(wuv(x, z))
+    n = len(pts)
+    for i in range(n):
+        out.idx += [base, base + 1 + (i + 1) % n, base + 1 + i]
+    # borda até abaixo do chão, para não aparecer fresta
+    for i in range(n):
+        b0, b1 = pts[i], pts[(i + 1) % n]
+        out.quad((b0[0], water_y, b0[1]), (b1[0], water_y, b1[1]), (b1[0], -0.4, b1[1]), (b0[0], -0.4, b0[1]),
+                 (0, 1, 0), [wuv(*b0), wuv(*b1), wuv(*b1), wuv(*b0)])
+    write_glb(A + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
+
+
+def make_building(tex):
+    out = Mesh()
+    W, H = 4.2, 16.0  # meia largura e altura do corpo
+    pad = 0.004
+
+    def facade(name):
+        u0, u1 = pad, 0.5 - pad
+        return [(u0, 1 - pad), (u1, 1 - pad), (u1, pad), (u0, pad)]
+
+    def solid(cx, cy):
+        return lambda _n: (cx, cy)
+
+    white = (160 / 256, 64 / 256)
+    grass = (224 / 256, 64 / 256)
+    dark = (224 / 256, 192 / 256)
+
+    # base de grama (preenche a célula)
+    out.box(-4.995, -0.4, -4.995, 4.995, 0.0, 4.995, solid(*grass), bottom=False)
+    # corpo
+    def body(name):
+        return white if name in ('+y', '-y') else facade(name)
+    out.box(-W, 0.0, -W, W, H, W, body, bottom=False)
+    # platibanda e caixa de máquinas no telhado
+    out.box(-W - 0.2, H, -W - 0.2, W + 0.2, H + 0.5, W + 0.2, solid(*white), bottom=False)
+    out.box(-1.5, H + 0.5, -1.5, 1.5, H + 1.8, 1.5, solid(*dark), bottom=False)
+    write_glb(A + 'decoration-building.glb', out, tex, rough=0.8,
+              sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
+
+
+if __name__ == '__main__':
+    track_png = recolor_track_palette()
+    make_track_pieces(track_png)
+    make_curves(track_png)
+    make_ramps(track_png)
+    lake_png = make_lake_texture()
+    for name, outline in LAKES.items():
+        make_lake(name, outline, lake_png)
+    make_building(make_building_texture())

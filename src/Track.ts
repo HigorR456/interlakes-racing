@@ -2,8 +2,8 @@ import type { Scene3DSource } from '@pixi/3d';
 import { Container3D, Model3D, Quaternion, Vector3 } from '@pixi/3d';
 
 import type { WallSpec } from './Physics';
-
-const ORIENT_DEG: Record<number, number> = { 0: 0, 10: 180, 16: 90, 22: 270 };
+import scenery from './scenery.json';
+import trackData from './track.json';
 
 // Interruptor de teste: false remove as árvores (usado para investigar as sombras).
 const SHOW_TREES = true;
@@ -11,182 +11,247 @@ const SHOW_TREES = true;
 const CELL_RAW = 9.99;
 const GRID_SCALE = 0.75;
 
-type TrackCell = [number, number, string, number];
+// Altura dos trechos elevados, em unidades do modelo. Tem de ser igual a ELEV em tools/make_assets.py.
+const ELEV = 3.0;
+// Topo do chão físico (mesmo valor que PhysicsWorld.addStaticGround usa em racing.example.ts).
+const GROUND_TOP = -0.115;
 
-const TRACK_CELLS: TrackCell[] = [
-  [-3, -3, 'track-corner', 16],
-  [-2, -3, 'track-straight', 22],
-  [-1, -3, 'track-straight', 22],
-  [0, -3, 'track-corner', 0],
-  [-3, -2, 'track-straight', 0],
-  [0, -2, 'track-straight', 0],
-  [-3, -1, 'track-corner', 10],
-  [-2, -1, 'track-corner', 0],
-  [0, -1, 'track-straight', 0],
-  [-2, 0, 'track-straight', 10],
-  [0, 0, 'track-finish', 0],
-  [-2, 1, 'track-straight', 10],
-  [0, 1, 'track-straight', 0],
-  [-2, 2, 'track-corner', 10],
-  [-1, 2, 'track-straight', 16],
-  [0, 2, 'track-corner', 22],
-];
+/** Comprimento das peças retas originais (reta, largada), em unidades do modelo. */
+const PIECE_LEN = 10;
+/** Cada módulo de curva gira 7,5°. Tem de ser igual a CURVE_STEP em tools/make_assets.py. */
+const CURVE_STEP_DEG = 7.5;
+/** Raios do catálogo de curvas (eixo da pista), em unidades do modelo. */
+export type CurveRadius = 8 | 12 | 18 | 26 | 36;
+type Slope = 'up' | 'down';
 
-const DECO_CELLS: TrackCell[] = [
-  [-4, -2, 'decoration-tents', 10],
-  [-1, -4, 'decoration-tents', 22],
-  [-1, 1, 'decoration-tents', 22],
-  [-8, -9, 'decoration-forest', 0],
-  [-7, -9, 'decoration-forest', 0],
-  [-6, -9, 'decoration-forest', 0],
-  [-5, -9, 'decoration-forest', 0],
-  [-4, -9, 'decoration-forest', 0],
-  [-3, -9, 'decoration-forest', 0],
-  [-2, -9, 'decoration-forest', 0],
-  [-1, -9, 'decoration-forest', 0],
-  [0, -9, 'decoration-forest', 0],
-  [1, -9, 'decoration-forest', 0],
-  [2, -9, 'decoration-forest', 0],
-  [-8, -8, 'decoration-forest', 0],
-  [-7, -8, 'decoration-forest', 0],
-  [-6, -8, 'decoration-forest', 0],
-  [-5, -8, 'decoration-forest', 0],
-  [-4, -8, 'decoration-forest', 0],
-  [-3, -8, 'decoration-forest', 0],
-  [-2, -8, 'decoration-forest', 0],
-  [-1, -8, 'decoration-forest', 0],
-  [0, -8, 'decoration-forest', 0],
-  [1, -8, 'decoration-forest', 0],
-  [2, -8, 'decoration-forest', 0],
-  [-8, -7, 'decoration-forest', 0],
-  [-7, -7, 'decoration-forest', 0],
-  [-6, -7, 'decoration-forest', 0],
-  [-5, -7, 'decoration-forest', 0],
-  [-4, -7, 'decoration-forest', 0],
-  [-3, -7, 'decoration-forest', 0],
-  [-2, -7, 'decoration-forest', 0],
-  [-1, -7, 'decoration-forest', 0],
-  [0, -7, 'decoration-forest', 0],
-  [1, -7, 'decoration-forest', 0],
-  [2, -7, 'decoration-forest', 0],
-  [-8, -6, 'decoration-forest', 0],
-  [-7, -6, 'decoration-forest', 0],
-  [-6, -6, 'decoration-forest', 0],
-  [-5, -6, 'decoration-forest', 0],
-  [-4, -6, 'decoration-forest', 0],
-  [-3, -6, 'decoration-empty', 0],
-  [-2, -6, 'decoration-empty', 0],
-  [-1, -6, 'decoration-empty', 0],
-  [0, -6, 'decoration-empty', 0],
-  [1, -6, 'decoration-forest', 0],
-  [2, -6, 'decoration-forest', 0],
-  [-8, -5, 'decoration-forest', 0],
-  [-7, -5, 'decoration-forest', 0],
-  [-6, -5, 'decoration-forest', 0],
-  [-5, -5, 'decoration-forest', 0],
-  [-4, -5, 'decoration-empty', 0],
-  [-3, -5, 'decoration-empty', 0],
-  [-2, -5, 'decoration-empty', 0],
-  [-1, -5, 'decoration-empty', 0],
-  [0, -5, 'decoration-empty', 0],
-  [1, -5, 'decoration-forest', 0],
-  [2, -5, 'decoration-forest', 0],
-  [-8, -4, 'decoration-forest', 0],
-  [-7, -4, 'decoration-forest', 0],
-  [-6, -4, 'decoration-forest', 0],
-  [-5, -4, 'decoration-forest', 0],
-  [-4, -4, 'decoration-empty', 0],
-  [1, -4, 'decoration-forest', 0],
-  [2, -4, 'decoration-forest', 0],
-  [-8, -3, 'decoration-forest', 0],
-  [-7, -3, 'decoration-forest', 0],
-  [-6, -3, 'decoration-forest', 0],
-  [-5, -3, 'decoration-forest', 0],
-  [-4, -3, 'decoration-empty', 0],
-  [1, -3, 'decoration-forest', 0],
-  [2, -3, 'decoration-forest', 0],
-  [-8, -2, 'decoration-forest', 0],
-  [-7, -2, 'decoration-forest', 0],
-  [-6, -2, 'decoration-forest', 0],
-  [-5, -2, 'decoration-forest', 0],
-  [1, -2, 'decoration-forest', 0],
-  [2, -2, 'decoration-forest', 0],
-  [-8, -1, 'decoration-forest', 0],
-  [-7, -1, 'decoration-forest', 0],
-  [-6, -1, 'decoration-forest', 0],
-  [-5, -1, 'decoration-forest', 0],
-  [-4, -1, 'decoration-empty', 0],
-  [-1, -1, 'decoration-empty', 0],
-  [1, -1, 'decoration-forest', 0],
-  [2, -1, 'decoration-forest', 0],
-  [-8, 0, 'decoration-forest', 0],
-  [-7, 0, 'decoration-forest', 0],
-  [-6, 0, 'decoration-forest', 0],
-  [-5, 0, 'decoration-forest', 0],
-  [-4, 0, 'decoration-empty', 0],
-  [-3, 0, 'decoration-empty', 0],
-  [-1, 0, 'decoration-empty', 0],
-  [1, 0, 'decoration-forest', 0],
-  [2, 0, 'decoration-forest', 0],
-  [-8, 1, 'decoration-forest', 0],
-  [-7, 1, 'decoration-forest', 0],
-  [-6, 1, 'decoration-forest', 0],
-  [-5, 1, 'decoration-forest', 0],
-  [-4, 1, 'decoration-empty', 0],
-  [-3, 1, 'decoration-empty', 0],
-  [1, 1, 'decoration-forest', 0],
-  [2, 1, 'decoration-forest', 0],
-  [-8, 2, 'decoration-forest', 0],
-  [-7, 2, 'decoration-forest', 0],
-  [-6, 2, 'decoration-forest', 0],
-  [-5, 2, 'decoration-forest', 0],
-  [-4, 2, 'decoration-empty', 0],
-  [-3, 2, 'decoration-empty', 0],
-  [1, 2, 'decoration-forest', 0],
-  [2, 2, 'decoration-forest', 0],
-  [-8, 3, 'decoration-forest', 0],
-  [-7, 3, 'decoration-forest', 0],
-  [-6, 3, 'decoration-forest', 0],
-  [-5, 3, 'decoration-forest', 0],
-  [-4, 3, 'decoration-forest', 0],
-  [-3, 3, 'decoration-forest', 0],
-  [-2, 3, 'decoration-forest', 0],
-  [-1, 3, 'decoration-forest', 0],
-  [0, 3, 'decoration-forest', 0],
-  [1, 3, 'decoration-forest', 0],
-  [2, 3, 'decoration-forest', 0],
-  [-8, 4, 'decoration-forest', 0],
-  [-7, 4, 'decoration-forest', 0],
-  [-6, 4, 'decoration-forest', 0],
-  [-5, 4, 'decoration-forest', 0],
-  [-4, 4, 'decoration-forest', 0],
-  [-3, 4, 'decoration-forest', 0],
-  [-2, 4, 'decoration-forest', 0],
-  [-1, 4, 'decoration-forest', 0],
-  [0, 4, 'decoration-forest', 0],
-  [1, 4, 'decoration-forest', 0],
-  [2, 4, 'decoration-forest', 0],
-];
+/**
+ * Peças de pista. Cada peça começa onde a anterior termina, na mesma direção, então as
+ * retas podem ficar em qualquer ângulo (diagonais sem "escadinha") e as curvas têm vários raios.
+ *
+ *   straight   reta de qualquer comprimento (modelo track-straight, esticado ou repetido)
+ *   curve      curva de raio `radius`; `turn` em graus, múltiplo de 7,5. Positivo vira à esquerda.
+ *              É montada com módulos track-curve-r{raio}-{l|r} de 7,5° cada.
+ *   finish     largada (10 de comprimento)
+ *   high       peça elevada (ELEV acima do chão), com base de concreto
+ *   slope      peça de rampa ('up' sobe do chão ao elevado, 'down' desce). Peças seguidas com o
+ *              mesmo slope formam uma rampa só, de perfil arredondado (começa e termina na
+ *              horizontal), desenhada pelo modelo track-ramp-up / track-ramp-down.
+ */
+export type TrackPiece =
+  | { piece: 'straight'; length: number; high?: boolean; slope?: Slope }
+  | { piece: 'curve'; radius: CurveRadius; turn: number; high?: boolean; slope?: Slope }
+  | { piece: 'finish'; high?: boolean };
+
+/**
+ * Traçado em src/track.json, gerado por tools/design_track.py a partir do esboço (sentido
+ * anti-horário). Começa na largada, no trecho elevado da esquerda, descendo.
+ * Coordenadas em unidades do modelo; yaw em graus (0 = +Z, 90 = +X).
+ */
+const TRACK_START: { x: number; z: number; yaw: number } = trackData.start;
+const TRACK_PIECES = trackData.pieces as TrackPiece[];
 
 interface NpcTruck {
   key: string;
-  x: number;
+  /** Célula da grade (de 10 unidades) com a barraca onde o caminhão fica. */
+  cell: [number, number];
+  /** Giro da barraca, em quartos de volta. */
+  tentQuarters: number;
   y: number;
-  z: number;
   rotDeg: number;
 }
 
+// Caminhões estacionados nas barracas do meio da pista.
 const NPC_TRUCKS: NpcTruck[] = [
-  { key: 'vehicle-truck-green', x: -3.51, y: -0.01, z: 12.7, rotDeg: 98.0 },
-  { key: 'vehicle-truck-purple', x: -23.78, y: -0.14, z: -13.56, rotDeg: 0.0 },
-  { key: 'vehicle-truck-red', x: -1.36, y: -0.15, z: -23.8, rotDeg: 155.9 },
+  { key: 'vehicle-truck-green', cell: [10, 14], tentQuarters: 2, y: -0.01, rotDeg: 98.0 },
+  { key: 'vehicle-truck-purple', cell: [12, 16], tentQuarters: 3, y: -0.14, rotDeg: 0.0 },
+  { key: 'vehicle-truck-red', cell: [9, 17], tentQuarters: 3, y: -0.15, rotDeg: 155.9 },
 ];
 
-function pieceWorldPosition(gx: number, gz: number): { x: number; z: number } {
-  return {
-    x: (gx + 0.5) * CELL_RAW * GRID_SCALE,
-    z: (gz + 0.5) * CELL_RAW * GRID_SCALE,
-  };
+/** Uma peça já posicionada: entrada (x, z) em unidades do modelo e direção yaw (rad). */
+interface PlacedPiece {
+  kind: 'straight' | 'finish' | 'curve';
+  x: number;
+  z: number;
+  yaw: number;
+  length: number;
+  high: boolean;
+  radius: number;
+  /** +1 vira à esquerda, -1 à direita (só curvas). */
+  sign: number;
+  /** Ângulo da curva, em radianos (só curvas). */
+  angle: number;
+  /** Rampa a que a peça pertence (só peças com slope). */
+  ramp: RampRun | null;
+  /** Distância do começo da rampa até a entrada desta peça. */
+  rampS0: number;
+}
+
+interface RampRun {
+  slope: Slope;
+  /** Nome do modelo da rampa (track-ramp-up, track-ramp-down, ...). */
+  key: string;
+  length: number;
+}
+
+/** Altura da pista (unidades do modelo) na peça `p`, a uma distância `u` da entrada dela. */
+function heightAt(p: PlacedPiece, u: number): number {
+  if (p.ramp) {
+    const k = (1 - Math.cos((Math.PI * (p.rampS0 + u)) / p.ramp.length)) / 2;
+
+    return ELEV * (p.ramp.slope === 'up' ? k : 1 - k);
+  }
+
+  return p.high ? ELEV : 0;
+}
+
+const DEG = Math.PI / 180;
+
+/** Direção da pista (para frente) e o vetor lateral (+X local) para um yaw. */
+function fwd(yaw: number): [number, number] {
+  return [Math.sin(yaw), Math.cos(yaw)];
+}
+
+function lat(yaw: number): [number, number] {
+  return [Math.cos(yaw), -Math.sin(yaw)];
+}
+
+/** Percorre a lista de peças e devolve cada uma posicionada, mais o ponto onde o laço termina. */
+function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; yaw: number } } {
+  let x = TRACK_START.x;
+  let z = TRACK_START.z;
+  let yaw = TRACK_START.yaw * DEG;
+  const placed: PlacedPiece[] = [];
+
+  for (const p of TRACK_PIECES) {
+    const high = p.piece !== 'finish' && p.slope ? false : !!p.high;
+    const base = { high, ramp: null, rampS0: 0 };
+
+    if (p.piece === 'curve') {
+      const sign = p.turn > 0 ? 1 : -1;
+      const steps = Math.round(Math.abs(p.turn) / CURVE_STEP_DEG);
+      const a = CURVE_STEP_DEG * DEG;
+
+      for (let i = 0; i < steps; i++) {
+        placed.push({ ...base, kind: 'curve', x, z, yaw, length: p.radius * a, radius: p.radius, sign, angle: a });
+        // centro da curva fica do lado de dentro
+        const [lx, lz] = lat(yaw);
+        const cx = x + sign * p.radius * lx;
+        const cz = z + sign * p.radius * lz;
+
+        yaw += sign * a;
+        const [nx, nz] = lat(yaw);
+
+        x = cx - sign * p.radius * nx;
+        z = cz - sign * p.radius * nz;
+      }
+      continue;
+    }
+
+    const length = p.piece === 'straight' ? p.length : PIECE_LEN;
+    // retas longas viram várias peças de ~10; cada uma é esticada um pouco para fechar o comprimento
+    const count = p.piece === 'straight' ? Math.max(1, Math.round(length / PIECE_LEN)) : 1;
+    const each = length / count;
+    const [fx, fz] = fwd(yaw);
+
+    for (let i = 0; i < count; i++) {
+      placed.push({ ...base, kind: p.piece, x, z, yaw, length: each, radius: 0, sign: 0, angle: 0 });
+      x += fx * each;
+      z += fz * each;
+    }
+  }
+
+  // rampas: peças seguidas com o mesmo slope (o laço pode dar a volta no fim da lista)
+  const slopes: (Slope | undefined)[] = [];
+
+  for (const p of TRACK_PIECES) {
+    const n = p.piece === 'curve' ? Math.round(Math.abs(p.turn) / CURVE_STEP_DEG) : p.piece === 'straight' ? Math.max(1, Math.round(p.length / PIECE_LEN)) : 1;
+    const slope = p.piece === 'finish' ? undefined : p.slope;
+
+    for (let i = 0; i < n; i++) slopes.push(slope);
+  }
+
+  const first = slopes.findIndex((s) => !s);
+  const count: Record<string, number> = {};
+  let run: RampRun | null = null;
+
+  for (let k = 0; k < placed.length; k++) {
+    const i = (first + k) % placed.length;
+    const slope = slopes[i];
+
+    if (!slope) {
+      run = null;
+      continue;
+    }
+
+    if (!run || run.slope !== slope) {
+      count[slope] = (count[slope] ?? 0) + 1;
+      run = { slope, key: `track-ramp-${slope}${count[slope] > 1 ? `-${count[slope]}` : ''}`, length: 0 };
+    }
+
+    placed[i].ramp = run;
+    placed[i].rampS0 = run.length;
+    run.length += placed[i].length;
+  }
+
+  return { placed, end: { x, z, yaw } };
+}
+
+function modelKey(p: PlacedPiece): string {
+  const hi = p.high ? '-high' : '';
+
+  switch (p.kind) {
+    case 'curve':
+      return `track-curve-r${p.radius}-${p.sign > 0 ? 'l' : 'r'}${hi}`;
+    case 'finish':
+      return `track-finish${hi}`;
+    default:
+      return `track-straight${hi}`;
+  }
+}
+
+interface CenterSample {
+  x: number;
+  z: number;
+  /** Direção da pista (rad). */
+  yaw: number;
+  /** Altura da pista, em unidades do modelo. */
+  y: number;
+  /** Trecho elevado ou rampa. */
+  high: boolean;
+  ramp: boolean;
+}
+
+/** Ponto do eixo da peça `p` a uma fração `t` do comprimento dela. */
+function pointOn(p: PlacedPiece, t: number): CenterSample {
+  const high = p.high || !!p.ramp;
+  const y = heightAt(p, p.length * t);
+
+  if (p.kind === 'curve') {
+    const [lx, lz] = lat(p.yaw);
+    const cx = p.x + p.sign * p.radius * lx;
+    const cz = p.z + p.sign * p.radius * lz;
+    const yaw = p.yaw + p.sign * p.angle * t;
+    const [nx, nz] = lat(yaw);
+
+    return { x: cx - p.sign * p.radius * nx, z: cz - p.sign * p.radius * nz, yaw, y, high, ramp: !!p.ramp };
+  }
+
+  const [fx, fz] = fwd(p.yaw);
+
+  return { x: p.x + fx * p.length * t, z: p.z + fz * p.length * t, yaw: p.yaw, y, high, ramp: !!p.ramp };
+}
+
+/** Pontos do eixo da pista a cada ~`ds` unidades do modelo. */
+function sampleCenterline(placed: PlacedPiece[], ds: number): CenterSample[] {
+  const out: CenterSample[] = [];
+
+  for (const p of placed) {
+    const n = Math.max(1, Math.ceil(p.length / ds));
+
+    for (let i = 0; i < n; i++) out.push(pointOn(p, i / n));
+  }
+
+  return out;
 }
 
 const _q = new Quaternion();
@@ -210,13 +275,52 @@ function placeModel(
   return root;
 }
 
+export interface DeckMesh {
+  positions: number[];
+  indices: number[];
+}
+
 export interface BuiltTrack {
   walls: WallSpec[];
+  /** Piso físico contínuo de cada trecho elevado, rampas incluídas (malha de triângulos, em coordenadas do mundo). */
+  decks: DeckMesh[];
+  /** Onde o carro nasce: logo depois da linha de largada. */
+  spawn: [number, number, number];
+  /** Direção do carro ao nascer (rad). */
+  spawnYaw: number;
+  /** Retângulo (em coordenadas do mundo) que cobre a pista e a decoração em volta. */
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   finishCenter: Vector3;
   finishForward: Vector3;
   finishRight: Vector3;
-  requiredCellKeys: Set<string>;
+  /** Pontos do eixo da pista (mundo) por onde o carro tem de passar para a volta valer. */
+  checkpoints: { x: number; z: number }[];
+  /** Raio (mundo) em volta de cada checkpoint que conta como passagem. */
+  checkpointRadius: number;
+  /** Eixo da pista (mundo), um ponto a cada ~0,75; `y` = altura do piso; `high` = trecho elevado ou rampa. */
+  path: { x: number; z: number; y: number; high: boolean; ramp: boolean }[];
   cellSize: number;
+}
+
+/** Distância de um ponto a um polígono fechado (0 dentro dele). */
+function distToPolygon(x: number, z: number, poly: [number, number][]): number {
+  let inside = false;
+  let best = Infinity;
+
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i];
+    const [xj, zj] = poly[j];
+
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+
+    const dx = xj - xi;
+    const dz = zj - zi;
+    const t = Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / (dx * dx + dz * dz || 1)));
+
+    best = Math.min(best, Math.hypot(x - (xi + dx * t), z - (zi + dz * t)));
+  }
+
+  return inside ? 0 : best;
 }
 
 export function buildTrack(parent: Container3D, sources: Record<string, Scene3DSource>): BuiltTrack {
@@ -226,71 +330,113 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
   trackGroup.position.set(0, -0.5, 0);
   parent.addChild(trackGroup);
 
-  for (const [gx, gz, key, orient] of TRACK_CELLS) {
+  const { placed, end } = layoutPieces();
+  const gap = Math.hypot(end.x - TRACK_START.x, end.z - TRACK_START.z);
+
+  if (gap > 0.05) console.warn(`A pista não fecha: sobra ${gap.toFixed(3)} unidades entre o fim e a largada.`);
+
+  for (const p of placed) {
+    // cada rampa é um modelo só, colocado na entrada da primeira peça dela
+    if (p.ramp && p.rampS0 > 0) continue;
+    const key = p.ramp ? p.ramp.key : modelKey(p);
     const source = sources[key];
 
-    if (!source) continue;
+    if (!source) {
+      console.warn(`Modelo de pista ausente: ${key}`);
+      continue;
+    }
 
-    const px = (gx + 0.5) * CELL_RAW;
-    const pz = (gz + 0.5) * CELL_RAW;
-    const yaw = ((ORIENT_DEG[orient] ?? 0) * Math.PI) / 180;
+    if (p.kind === 'curve' || p.ramp) {
+      placeModel(source, trackGroup, p.x, 0.5, p.z, p.yaw);
+    } else {
+      // reta e largada têm o centro na origem do modelo
+      const [fx, fz] = fwd(p.yaw);
+      const m = placeModel(source, trackGroup, p.x + (fx * p.length) / 2, 0.5, p.z + (fz * p.length) / 2, p.yaw);
 
-    placeModel(source, trackGroup, px, 0.5, pz, yaw);
+      if (p.kind === 'straight') m.scale.z = p.length / PIECE_LEN;
+    }
   }
 
-  // Decorations
-  const occupied = new Set<string>();
+  // -- Decoração --
+
+  const samples = sampleCenterline(placed, 1);
+  const S = scenery.scale;
+  const lakes = Object.values(scenery.lakes).map((poly) => poly.map(([x, z]) => [x * S, z * S] as [number, number]));
+
+  for (const name of Object.keys(scenery.lakes)) {
+    const source = sources[`decoration-lake-${name}`];
+
+    if (source) placeModel(source, trackGroup, 0, 0.5, 0, 0);
+  }
+
+  const buildings = scenery.buildings.map((b) => ({ x: b.x * S, z: b.y * S, half: b.half * S }));
+
+  for (const b of buildings) {
+    const source = sources['decoration-building'];
+
+    if (!source) continue;
+    const m = placeModel(source, trackGroup, b.x, 0.5, b.z, 0);
+    const k = b.half / 5;
+
+    m.scale.set(k, k, k);
+  }
+
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
 
-  for (const [gx, gz] of TRACK_CELLS) {
-    occupied.add(`${gx},${gz}`);
-    if (gx < minX) minX = gx;
-    if (gx > maxX) maxX = gx;
-    if (gz < minZ) minZ = gz;
-    if (gz > maxZ) maxZ = gz;
+  for (const s of samples) {
+    minX = Math.min(minX, s.x);
+    maxX = Math.max(maxX, s.x);
+    minZ = Math.min(minZ, s.z);
+    maxZ = Math.max(maxZ, s.z);
   }
 
-  for (const [gx, gz, key, orient] of DECO_CELLS) {
-    occupied.add(`${gx},${gz}`);
-    if (gx < minX) minX = gx;
-    if (gx > maxX) maxX = gx;
-    if (gz < minZ) minZ = gz;
-    if (gz > maxZ) maxZ = gz;
+  const gMinX = Math.floor(minX / CELL_RAW);
+  const gMaxX = Math.floor(maxX / CELL_RAW);
+  const gMinZ = Math.floor(minZ / CELL_RAW);
+  const gMaxZ = Math.floor(maxZ / CELL_RAW);
+  const pad = 4;
+  const half = CELL_RAW / 2;
 
-    const source = sources[key];
-
-    if (!source || (!SHOW_TREES && (key === 'decoration-forest' || key === 'decoration-empty'))) continue;
-
-    const px = (gx + 0.5) * CELL_RAW;
-    const pz = (gz + 0.5) * CELL_RAW;
-    const yaw = ((ORIENT_DEG[orient] ?? 0) * Math.PI) / 180;
-
-    placeModel(source, trackGroup, px, 0.5, pz, yaw);
-  }
-
-  const pad = 3;
-
-  for (let gz = minZ - pad; gz <= maxZ + pad; gz++) {
-    for (let gx = minX - pad; gx <= maxX + pad; gx++) {
-      if (occupied.has(`${gx},${gz}`)) continue;
-
-      const distX = gx < minX ? minX - gx : gx > maxX ? gx - maxX : 0;
-      const distZ = gz < minZ ? minZ - gz : gz > maxZ ? gz - maxZ : 0;
-      const dist = Math.max(distX, distZ);
-
+  for (let gz = gMinZ - pad; gz <= gMaxZ + pad; gz++) {
+    for (let gx = gMinX - pad; gx <= gMaxX + pad; gx++) {
       const px = (gx + 0.5) * CELL_RAW;
       const pz = (gz + 0.5) * CELL_RAW;
+
+      // célula livre só se o quadrado inteiro fica fora da pista (com folga), dos lagos e dos prédios
+      let free = true;
+
+      for (const s of samples) {
+        const dx = Math.max(Math.abs(s.x - px) - half, 0);
+        const dz = Math.max(Math.abs(s.z - pz) - half, 0);
+
+        if (dx * dx + dz * dz < 5.6 * 5.6) {
+          free = false;
+          break;
+        }
+      }
+
+      if (free && lakes.some((poly) => distToPolygon(px, pz, poly) < half * Math.SQRT2)) free = false;
+      if (free && buildings.some((b) => Math.abs(b.x - px) < b.half + half && Math.abs(b.z - pz) < b.half + half)) free = false;
+      if (!free) continue;
+
+      const distX = gx < gMinX ? gMinX - gx : gx > gMaxX ? gx - gMaxX : 0;
+      const distZ = gz < gMinZ ? gMinZ - gz : gz > gMaxZ ? gz - gMaxZ : 0;
+      const dist = Math.max(distX, distZ);
 
       let key = 'decoration-forest';
       let yawQuarters = 0;
 
       if (dist <= 1) {
         const h = pseudoHash(gx, gz);
+        const truck = NPC_TRUCKS.find((t) => t.cell[0] === gx && t.cell[1] === gz);
 
-        if (h % 7 === 0) {
+        if (truck) {
+          key = 'decoration-tents';
+          yawQuarters = truck.tentQuarters;
+        } else if (h % 11 === 0) {
           key = 'decoration-tents';
           yawQuarters = h % 4;
         } else {
@@ -306,42 +452,72 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
     }
   }
 
-  // Parked trucks go in `parent`, outside the scaled track group
+  // Caminhões estacionados ficam em `parent`, fora do grupo escalado da pista
   for (const npc of NPC_TRUCKS) {
     const source = sources[npc.key];
 
     if (!source) continue;
 
-    const npcRoot = placeModel(source, parent, npc.x, npc.y, npc.z, ((npc.rotDeg + 180) * Math.PI) / 180);
+    const npcRoot = placeModel(
+      source,
+      parent,
+      (npc.cell[0] + 0.5) * CELL_RAW * GRID_SCALE,
+      npc.y,
+      (npc.cell[1] + 0.5) * CELL_RAW * GRID_SCALE,
+      ((npc.rotDeg + 180) * Math.PI) / 180,
+    );
 
     npcRoot.scale.set(0.5, 0.5, 0.5);
   }
 
-  // Walls
-  const walls = buildWallColliders();
+  // -- Colisões --
 
-  // Finish line frame for lap detection (matches `track-finish` cell at gx=0, gz=0)
-  const finishCell = TRACK_CELLS.find(([, , key]) => key === 'track-finish')!;
-  const finishOrient = finishCell[3];
-  const finishYaw = ((ORIENT_DEG[finishOrient] ?? 0) * Math.PI) / 180;
-  const finishWorld = pieceWorldPosition(finishCell[0], finishCell[1]);
+  const { walls, decks } = buildColliders(placed);
+
+  // -- Largada e checkpoints --
+
+  const finish = placed.find((p) => p.kind === 'finish')!;
+  const [ffx, ffz] = fwd(finish.yaw);
+  const finishWorld = {
+    x: (finish.x + (ffx * finish.length) / 2) * GRID_SCALE,
+    z: (finish.z + (ffz * finish.length) / 2) * GRID_SCALE,
+  };
   const finishCenter = new Vector3(finishWorld.x, 0, finishWorld.z);
-  const finishForward = new Vector3(Math.sin(finishYaw), 0, Math.cos(finishYaw));
+  const finishForward = new Vector3(ffx, 0, ffz);
   const finishRight = new Vector3(finishForward.z, 0, -finishForward.x);
 
-  const requiredCellKeys = new Set<string>();
+  // um checkpoint a cada ~15 unidades, menos perto da largada
+  const checkpoints: { x: number; z: number }[] = [];
 
-  for (const [gx, gz, key] of TRACK_CELLS) {
-    if (key !== 'track-finish') requiredCellKeys.add(`${gx},${gz}`);
+  for (let i = 15; i < samples.length - 10; i += 15) {
+    checkpoints.push({ x: samples[i].x * GRID_SCALE, z: samples[i].z * GRID_SCALE });
   }
+
+  const spawn: [number, number, number] = [
+    finishWorld.x + finishForward.x * 1.25,
+    0.5 + (finish.high ? ELEV * GRID_SCALE : 0),
+    finishWorld.z + finishForward.z * 1.25,
+  ];
+  const cell = CELL_RAW * GRID_SCALE;
 
   return {
     walls,
+    decks,
+    spawn,
+    spawnYaw: finish.yaw,
+    bounds: {
+      minX: (gMinX - pad) * cell,
+      maxX: (gMaxX + pad + 1) * cell,
+      minZ: (gMinZ - pad) * cell,
+      maxZ: (gMaxZ + pad + 1) * cell,
+    },
     finishCenter,
     finishForward,
     finishRight,
-    requiredCellKeys,
-    cellSize: CELL_RAW * GRID_SCALE,
+    checkpoints,
+    checkpointRadius: 4,
+    path: samples.map((s) => ({ x: s.x * GRID_SCALE, z: s.z * GRID_SCALE, y: GROUND_TOP + s.y * GRID_SCALE, high: s.high, ramp: s.ramp })),
+    cellSize: cell,
   };
 }
 
@@ -353,89 +529,132 @@ function pseudoHash(gx: number, gz: number): number {
   return (h ^ (h >> 16)) >>> 0;
 }
 
-function buildWallColliders(): WallSpec[] {
+function yawQuat(yaw: number): [number, number, number, number] {
+  return [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
+}
+
+/**
+ * Colisões geradas a partir das peças posicionadas:
+ *   muros  caixas dos dois lados de cada peça (nas curvas, uma caixa por trecho de arco);
+ *          nas peças elevadas e nas rampas vão do chão até acima do muro
+ *   decks  piso de cada trecho elevado, da base da rampa de subida até a base da de descida,
+ *          numa malha só de triângulos: sem emendas entre os blocos, o carro não pula
+ */
+function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: DeckMesh[] } {
   const S = GRID_SCALE;
-  const CELL_HALF = CELL_RAW / 2;
   const WALL_HALF_THICK = 0.25;
   const WALL_X = 4.75;
   const WALL_HALF_H = 1.5;
+  const DECK_HALF_W = 5;
+  const OVERLAP = 0.06;
 
-  const wallY = (0.5 + WALL_HALF_H) * S - 0.5;
   const hThick = WALL_HALF_THICK * S;
-  const hHeight = WALL_HALF_H * S;
-  const hLen = CELL_HALF * S;
-
-  const ARC_SPAN = -Math.PI / 2;
-  const ARC_CENTER_X = -CELL_HALF;
-  const ARC_CENTER_Z = CELL_HALF;
-  const OUTER_R = 2 * CELL_HALF - WALL_HALF_THICK;
-  const OUTER_SEG = 8;
-  const OUTER_SEG_HALF_LEN = ((OUTER_R * (Math.PI / 2)) / OUTER_SEG / 2) * S;
-  const INNER_R = WALL_HALF_THICK;
-  const INNER_SEG = 3;
-  const INNER_SEG_HALF_LEN = ((INNER_R * (Math.PI / 2)) / INNER_SEG / 2) * S;
+  const groundY = 0.5 * S - 0.5;
 
   const walls: WallSpec[] = [];
 
-  for (const [gx, gz, key, orient] of TRACK_CELLS) {
-    if (key === 'track-bump') continue;
+  /** Muro com o pé no chão; `tall` estica até acima do elevado. */
+  const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean): void => {
+    const hH = (WALL_HALF_H + (tall ? ELEV / 2 : 0)) * S;
 
-    const cx = (gx + 0.5) * CELL_RAW * S;
-    const cz = (gz + 0.5) * CELL_RAW * S;
-    const deg = ORIENT_DEG[orient] ?? 0;
-    const rad = (deg * Math.PI) / 180;
-    const cr = Math.cos(rad);
-    const sr = Math.sin(rad);
+    walls.push({
+      halfExtents: [hThick, hH, halfLen * S],
+      position: [x * S, groundY + hH, z * S],
+      quaternion: yawQuat(yaw),
+    });
+  };
 
-    if (key === 'track-straight' || key === 'track-finish') {
-      for (const side of [-1, 1]) {
-        const lx = side * WALL_X;
-        const wx = cx + lx * cr * S;
-        const wz = cz + -lx * sr * S;
+  for (const p of placed) {
+    const tall = p.high || !!p.ramp;
 
-        walls.push({
-          halfExtents: [hThick, hHeight, hLen],
-          position: [wx, wallY, wz],
-          quaternion: [0, Math.sin(rad / 2), 0, Math.cos(rad / 2)],
-        });
+    if (p.kind === 'curve') {
+      const [lx, lz] = lat(p.yaw);
+      const cx = p.x + p.sign * p.radius * lx;
+      const cz = p.z + p.sign * p.radius * lz;
+      const outer = (p.radius + WALL_X) * p.angle;
+      const n = Math.max(1, Math.ceil(outer / 1.5));
+      const da = p.angle / n;
+
+      for (let i = 0; i < n; i++) {
+        const hm = p.yaw + p.sign * da * (i + 0.5);
+        const [mx, mz] = lat(hm);
+        const c = Math.cos(da / 2);
+
+        for (const side of [-1, 1]) {
+          // distância do centro da curva até o muro (com sinal, no eixo lateral)
+          const r = side * WALL_X - p.sign * p.radius;
+          const halfLen = Math.abs(r) * Math.sin(da / 2) + OVERLAP;
+
+          wall(cx + r * mx * c, cz + r * mz * c, hm, halfLen, tall);
+        }
       }
-    } else if (key === 'track-corner') {
-      const wcx = cx + (ARC_CENTER_X * cr + ARC_CENTER_Z * sr) * S;
-      const wcz = cz + (-ARC_CENTER_X * sr + ARC_CENTER_Z * cr) * S;
-      const arcStart = -rad;
+      continue;
+    }
 
-      addArcWalls(walls, wcx, wcz, arcStart, OUTER_R, OUTER_SEG, OUTER_SEG_HALF_LEN, hThick, hHeight, ARC_SPAN, S);
-      addArcWalls(walls, wcx, wcz, arcStart, INNER_R, INNER_SEG, INNER_SEG_HALF_LEN, hThick, hHeight, ARC_SPAN, S);
+    const [fx, fz] = fwd(p.yaw);
+    const [lx, lz] = lat(p.yaw);
+    const mx = p.x + (fx * p.length) / 2;
+    const mz = p.z + (fz * p.length) / 2;
+
+    for (const side of [-1, 1]) {
+      wall(mx + side * WALL_X * lx, mz + side * WALL_X * lz, p.yaw, p.length / 2 + OVERLAP, tall);
     }
   }
 
-  return walls;
-}
+  // Piso: grupos seguidos de peças elevadas ou de rampa (o laço pode dar a volta no fim da lista)
+  const decks: DeckMesh[] = [];
+  const raised = placed.map((p) => p.high || !!p.ramp);
+  const start = raised.findIndex((r) => !r);
+  let mesh: DeckMesh | null = null;
+  let last: PlacedPiece | null = null;
 
-function addArcWalls(
-  walls: WallSpec[],
-  wcx: number,
-  wcz: number,
-  arcStart: number,
-  radius: number,
-  numSeg: number,
-  segHalfLen: number,
-  hThick: number,
-  hHeight: number,
-  arcSpan: number,
-  scale: number,
-): void {
-  for (let i = 0; i < numSeg; i++) {
-    const aMid = arcStart + ((i + 0.5) / numSeg) * arcSpan;
-    const wx = wcx + radius * Math.cos(aMid) * scale;
-    const wz = wcz + radius * Math.sin(aMid) * scale;
-    const wallY = (0.5 + 1.5) * scale - 0.5;
-    const halfAng = -aMid / 2;
+  const addRow = (s: CenterSample): void => {
+    const m = mesh!;
+    const [lx, lz] = lat(s.yaw);
+    const y = GROUND_TOP + s.y * S;
+    const row = m.positions.length / 3;
 
-    walls.push({
-      halfExtents: [hThick, hHeight, segHalfLen],
-      position: [wx, wallY, wz],
-      quaternion: [0, Math.sin(halfAng), 0, Math.cos(halfAng)],
-    });
+    m.positions.push(
+      (s.x - lx * DECK_HALF_W) * S, y, (s.z - lz * DECK_HALF_W) * S,
+      (s.x + lx * DECK_HALF_W) * S, y, (s.z + lz * DECK_HALF_W) * S,
+    );
+    // triângulos com a face para cima (anti-horário visto de cima)
+    if (row >= 2) m.indices.push(row - 2, row, row - 1, row - 1, row, row + 1);
+  };
+
+  /** Ponto 1 unidade antes (dir = -1) ou depois (dir = 1), afundado abaixo do chão. */
+  const sunk = (s: CenterSample, dir: number): CenterSample => {
+    const [fx, fz] = fwd(s.yaw);
+
+    return { ...s, x: s.x + fx * dir, z: s.z + fz * dir, y: -0.06 / S };
+  };
+
+  for (let k = 0; k <= placed.length; k++) {
+    const i = (start + k) % placed.length;
+    const p = placed[i];
+
+    if (k < placed.length && raised[i]) {
+      if (!mesh) {
+        mesh = { positions: [], indices: [] };
+        // a borda da malha fica um pouco abaixo e antes do chão: a esfera não tropeça nela
+        const s = pointOn(p, 0);
+
+        if (s.y < 0.01) addRow(sunk(s, -1));
+      }
+      const n = Math.max(1, Math.ceil(p.length / 0.5));
+
+      for (let j = 0; j < n; j++) addRow(pointOn(p, j / n));
+      last = p;
+    } else if (mesh && last) {
+      const s = pointOn(last, 1);
+
+      addRow(s);
+      if (s.y < 0.01) addRow(sunk(s, 1));
+      decks.push(mesh);
+      mesh = null;
+      last = null;
+    }
   }
+
+  return { walls, decks };
 }

@@ -12,6 +12,7 @@ import {
   registerAll,
   rigidBody,
   sphere,
+  triangleMesh,
   updateWorld,
 } from 'crashcat';
 
@@ -28,6 +29,8 @@ export class PhysicsWorld {
   public readonly sphereBody: RigidBody;
   public readonly OL_STATIC: number;
   public listener: Listener | undefined = undefined;
+  /** Corpos que são piso (o chão e a malha do elevado): o carro rola sobre eles o tempo todo. */
+  public readonly floors = new Set<RigidBody>();
 
   constructor(spawn: Vector3) {
     if (!_registered) {
@@ -62,11 +65,13 @@ export class PhysicsWorld {
       angularDamping: 4.0,
       gravityFactor: 1.5,
       motionQuality: MotionQuality.LINEAR_CAST,
+      // evita trancos nas arestas entre triângulos e caixas vizinhas
+      enhancedInternalEdgeRemoval: true,
     });
   }
 
   public addStaticGround(position: [number, number, number], halfExtents: [number, number, number]): void {
-    rigidBody.create(this.world, {
+    const body = rigidBody.create(this.world, {
       shape: box.create({ halfExtents }),
       motionType: MotionType.STATIC,
       objectLayer: this.OL_STATIC,
@@ -74,6 +79,26 @@ export class PhysicsWorld {
       friction: 5.0,
       restitution: 0.0,
     });
+
+    this.floors.add(body);
+  }
+
+  /**
+   * Piso em malha de triângulos (trecho elevado com as rampas), em coordenadas do mundo.
+   * Uma malha só, sem emendas: as arestas internas são lisas e a esfera do carro não tropeça nelas.
+   * Tem o mesmo atrito do chão, senão a esfera gira sem sair do lugar.
+   */
+  public addStaticMesh(positions: number[], indices: number[]): void {
+    const body = rigidBody.create(this.world, {
+      shape: triangleMesh.create({ positions, indices }),
+      motionType: MotionType.STATIC,
+      objectLayer: this.OL_STATIC,
+      position: [0, 0, 0],
+      friction: 5.0,
+      restitution: 0.0,
+    });
+
+    this.floors.add(body);
   }
 
   public addStaticBox(spec: WallSpec): void {
