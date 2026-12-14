@@ -8,6 +8,10 @@ import type { PhysicsWorld } from './Physics';
 
 const LINEAR_DAMP = 0.1;
 export const MAX_SPEED = 1.5;
+/** Fora da pista (na grama), a velocidade máxima cai para esta fração. */
+const GRASS_SPEED = 0.45;
+/** Quão rápido o carro perde a velocidade a mais ao entrar na grama (maior = freia mais forte). */
+const GRASS_DRAG = 2.5;
 
 const _forward = new Vector3();
 const _up = new Vector3(0, 1, 0);
@@ -58,6 +62,8 @@ export class Vehicle {
   public inputX = 0;
   public inputZ = 0;
   public driftIntensity = 0;
+  /** O carro está na grama, fora do asfalto (definido pelo laço do jogo antes de update). */
+  public offTrack = false;
 
   public readonly physics: PhysicsWorld;
   /** Onde o carro nasce e volta a nascer ao cair da pista. */
@@ -106,6 +112,8 @@ export class Vehicle {
     this.inputX = input.x;
     this.inputZ = input.z;
 
+    const topSpeed = MAX_SPEED * (this.offTrack ? GRASS_SPEED : 1);
+
     if (input.touchActive && (this.inputX !== 0 || this.inputZ !== 0)) {
       const targetAngle = Math.atan2(this.inputX, this.inputZ);
       const slerpT = 1 - Math.exp(-3 * dt);
@@ -116,7 +124,7 @@ export class Vehicle {
       const cross = _forward.x * this.inputZ - _forward.z * this.inputX;
 
       this.inputX = clamp(-cross * 2, -1, 1);
-      this.linearSpeed = lerp(this.linearSpeed, MAX_SPEED, dt * 1.5);
+      this.linearSpeed = lerp(this.linearSpeed, topSpeed, dt * 1.5);
     } else {
       let direction = Math.sign(this.linearSpeed);
 
@@ -135,8 +143,13 @@ export class Vehicle {
       } else if (targetSpeed < 0) {
         this.linearSpeed = lerp(this.linearSpeed, targetSpeed / 2, dt * 2);
       } else {
-        this.linearSpeed = lerp(this.linearSpeed, targetSpeed * MAX_SPEED, dt * 1.5);
+        this.linearSpeed = lerp(this.linearSpeed, targetSpeed * topSpeed, dt * 1.5);
       }
+    }
+
+    // na grama: o que passa da velocidade máxima de lá vai embora depressa
+    if (this.offTrack && Math.abs(this.linearSpeed) > topSpeed) {
+      this.linearSpeed = lerp(this.linearSpeed, Math.sign(this.linearSpeed) * topSpeed, dt * GRASS_DRAG);
     }
 
     this.linearSpeed *= Math.max(0, 1 - LINEAR_DAMP * dt);

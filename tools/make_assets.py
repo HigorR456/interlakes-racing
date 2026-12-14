@@ -11,6 +11,10 @@ Saídas em assets/:
   track-finish-high.glb         largada elevada
   track-curve-r{R}-{l|r}.glb    módulo de curva de 7,5° com raio R (l = esquerda, r = direita)
   track-curve-r{R}-{l|r}-high.glb   o mesmo módulo, elevado
+  track-straight-open-{l|r|lr}.glb, track-curve-r{R}-{l|r}-open-{l|r|lr}.glb
+                                peças sem o muro da esquerda (l), da direita (r) ou dos dois (lr),
+                                para as áreas de escape de src/barriers.json (só as que a pista usa)
+  track-barriers.glb            barreiras novas das áreas de escape (src/barriers.json)
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
   decoration-building.glb       prédio branco
@@ -522,6 +526,118 @@ def make_ramps(track_png):
         write_glb(A + name + '.glb', ramp_run(parts, slope == 'up'), track_png, sampler=sampler)
 
 
+# --------------------------------------------------------------------------- áreas de escape
+
+WALL_IN = 4.49  # o muro ocupa de 4,5 a 5,0 do eixo; a zebra termina em 4,5
+
+
+def strip_walls(m, lateral, sides):
+    """Tira os triângulos do muro dos lados pedidos (+1 = esquerda de quem dirige = +X local)."""
+    out = Mesh()
+    out.pos, out.nor, out.uv = list(m.pos), list(m.nor), list(m.uv)
+    lat = [lateral(p) for p in m.pos]
+    for t in range(0, len(m.idx), 3):
+        tri = m.idx[t:t + 3]
+        if any(all(side * lat[i] >= WALL_IN for i in tri) for side in sides):
+            continue
+        out.idx += tri
+    return out
+
+
+def open_variants_needed():
+    """Modelos sem muro que a pista usa, como em src/Track.ts: {chave base: {sufixos}}."""
+    import sys
+    sys.path.insert(0, 'tools')
+    from design_barriers import layout
+    track = json.load(open('src/track.json'))
+    runs = json.load(open('src/barriers.json'))['open']
+    need = {}
+    for p in layout(track):
+        mid = p['s0'] + p['length'] / 2
+        left = any(r['side'] == 1 and r['from'] <= mid < r['to'] for r in runs)
+        right = any(r['side'] == -1 and r['from'] <= mid < r['to'] for r in runs)
+        if p['raised'] or p['kind'] == 'finish' or not (left or right):
+            continue
+        key = 'track-straight' if p['kind'] == 'straight' else \
+            f"track-curve-r{p['radius']}-{'l' if p['sign'] > 0 else 'r'}"
+        need.setdefault(key, set()).add('l' * left + 'r' * right)
+    return need
+
+
+def make_open_pieces(track_png):
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    for key, variants in sorted(open_variants_needed().items()):
+        if key == 'track-straight':
+            src = Mesh()
+            src.add_mesh(read_glb(A + 'track-straight.glb'), lambda p, n: (p, n))
+            lateral = lambda p: p[0]  # noqa: E731
+        else:
+            R = int(key.split('-r')[1].split('-')[0])
+            left = curve_module(R, False)
+            if key.endswith('-l'):
+                src = left
+                lateral = lambda p, R=R: R - math.hypot(p[0] - R, p[2])  # noqa: E731
+            else:
+                src = mirror(left)
+                lateral = lambda p, R=R: math.hypot(p[0] + R, p[2]) - R  # noqa: E731
+        for v in sorted(variants):
+            sides = [s for c, s in (('l', 1), ('r', -1)) if c in v]
+            write_glb(A + f'{key}-open-{v}.glb', strip_walls(src, lateral, sides), track_png, sampler=sampler)
+
+
+def make_barriers(track_png):
+    """Barreiras novas: o perfil do muro da pista (meia largura 0,25, altura 0,75) ao longo de cada linha."""
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    walls = json.load(open('src/barriers.json'))['walls']
+    # perfil: (deslocamento lateral, altura, uv em pixels); a base fica um pouco abaixo do chão
+    prof = [(-0.25, -0.1, (304, 499)), (-0.15, 0.75, (304, 397)), (0.15, 0.75, (304, 397)), (0.25, -0.1, (304, 499))]
+    out = Mesh()
+    for line in walls:
+        pts = [tuple(p) for p in line]
+        n = len(pts)
+        dirs = []
+        for a, b in zip(pts, pts[1:]):
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            d = math.hypot(dx, dz) or 1e-9
+            dirs.append((dx / d, dz / d))
+        # lado (+X local da linha) em cada vértice, com esquadria nas dobras
+        sides = []
+        for i in range(n):
+            d0 = dirs[max(0, i - 1)]
+            d1 = dirs[min(len(dirs) - 1, i)]
+            l0, l1 = (d0[1], -d0[0]), (d1[1], -d1[0])
+            mx, mz = l0[0] + l1[0], l0[1] + l1[1]
+            ml = math.hypot(mx, mz) or 1e-9
+            mx, mz = mx / ml, mz / ml
+            k = 1 / max(0.5, mx * l1[0] + mz * l1[1])
+            sides.append((mx * k, mz * k))
+        for i in range(n - 1):
+            (ax, az), (bx, bz) = pts[i], pts[i + 1]
+            sa, sb = sides[i], sides[i + 1]
+            lx, lz = dirs[i][1], -dirs[i][0]
+            for (o0, y0, u0), (o1, y1, u1) in zip(prof, prof[1:]):
+                # normal da face: perpendicular ao trecho do perfil
+                ny, nl = o1 - o0, -(y1 - y0)
+                nn = math.hypot(ny, nl)
+                nrm = (lx * nl / nn, ny / nn, lz * nl / nn)
+                p = [(ax + sa[0] * o0, y0, az + sa[1] * o0), (bx + sb[0] * o0, y0, bz + sb[1] * o0),
+                     (bx + sb[0] * o1, y1, bz + sb[1] * o1), (ax + sa[0] * o1, y1, az + sa[1] * o1)]
+                uv = [(u0[0] / 512, u0[1] / 512), (u0[0] / 512, u0[1] / 512),
+                      (u1[0] / 512, u1[1] / 512), (u1[0] / 512, u1[1] / 512)]
+                out.quad(*p, nrm, uv)
+        # tampas nas pontas
+        for i, sgn in ((0, -1), (n - 1, 1)):
+            (x, z), (sx, sz) = pts[i], sides[i]
+            d = dirs[0] if i == 0 else dirs[-1]
+            ring = [(x + sx * o, y, z + sz * o) for o, y, _ in prof]
+            if sgn < 0:
+                ring = ring[::-1]
+            uv = (GRAY[0] / 512, GRAY[1] / 512)
+            nrm = (d[0] * sgn, 0.0, d[1] * sgn)
+            out.quad(ring[0], ring[1], ring[2], ring[3], nrm, uv)
+    write_glb(A + 'track-barriers.glb', out, track_png, sampler=sampler)
+
+
 # --------------------------------------------------------------------------- lago e prédio
 
 def chaikin(pts, rounds=3):
@@ -601,6 +717,8 @@ if __name__ == '__main__':
     make_track_pieces(track_png)
     make_curves(track_png)
     make_ramps(track_png)
+    make_open_pieces(track_png)
+    make_barriers(track_png)
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():
         make_lake(name, outline, lake_png)

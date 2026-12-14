@@ -1,6 +1,7 @@
 import type { Scene3DSource } from '@pixi/3d';
 import { Container3D, Model3D, Quaternion, Vector3 } from '@pixi/3d';
 
+import barriers from './barriers.json';
 import type { WallSpec } from './Physics';
 import scenery from './scenery.json';
 import trackData from './track.json';
@@ -50,6 +51,18 @@ export type TrackPiece =
 const TRACK_START: { x: number; z: number; yaw: number } = trackData.start;
 const TRACK_PIECES = trackData.pieces as TrackPiece[];
 
+/**
+ * Áreas de escape, em src/barriers.json (gerado por tools/design_barriers.py):
+ *   open        lados da pista sem muro. side 1 = esquerda de quem dirige (+X local), -1 = direita;
+ *               from/to = distância (unidades do modelo) desde a entrada da largada, ao longo do eixo.
+ *               Uma peça fica sem muro naquele lado se o meio dela cai no intervalo.
+ *   walls       barreiras novas, linhas em unidades do modelo (modelo track-barriers)
+ *   clearCells  células da grade de decoração dentro das áreas de escape: ficam sem árvores
+ */
+const OPEN_SIDES = barriers.open as { side: number; from: number; to: number }[];
+const ESCAPE_WALLS = barriers.walls as [number, number][][];
+const CLEAR_CELLS = new Set((barriers.clearCells as [number, number][]).map(([x, z]) => `${x},${z}`));
+
 interface NpcTruck {
   key: string;
   /** Célula da grade (de 10 unidades) onde o caminhão deveria ficar; ele vai para a célula livre mais próxima. */
@@ -84,6 +97,11 @@ interface PlacedPiece {
   ramp: RampRun | null;
   /** Distância do começo da rampa até a entrada desta peça. */
   rampS0: number;
+  /** Distância da entrada da largada até a entrada desta peça. */
+  s0: number;
+  /** Lado sem muro (área de escape): esquerdo (+X local) e direito. */
+  openL: boolean;
+  openR: boolean;
 }
 
 interface RampRun {
@@ -124,7 +142,7 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
 
   for (const p of TRACK_PIECES) {
     const high = p.piece !== 'finish' && p.slope ? false : !!p.high;
-    const base = { high, ramp: null, rampS0: 0 };
+    const base = { high, ramp: null, rampS0: 0, s0: 0, openL: false, openR: false };
 
     if (p.piece === 'curve') {
       const sign = p.turn > 0 ? 1 : -1;
@@ -193,19 +211,35 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
     run.length += placed[i].length;
   }
 
+  // lados sem muro: só em peças no chão (no elevado e nas rampas o carro cairia)
+  let s = 0;
+
+  for (const p of placed) {
+    p.s0 = s;
+    s += p.length;
+    const mid = p.s0 + p.length / 2;
+    const isOpen = (side: number): boolean => OPEN_SIDES.some((r) => r.side === side && r.from <= mid && mid < r.to);
+
+    if (p.high || p.ramp || p.kind === 'finish') continue;
+    p.openL = isOpen(1);
+    p.openR = isOpen(-1);
+  }
+
   return { placed, end: { x, z, yaw } };
 }
 
 function modelKey(p: PlacedPiece): string {
   const hi = p.high ? '-high' : '';
+  // peças sem muro de um lado: track-...-open-l, -open-r ou -open-lr
+  const open = p.openL || p.openR ? `-open-${p.openL ? 'l' : ''}${p.openR ? 'r' : ''}` : '';
 
   switch (p.kind) {
     case 'curve':
-      return `track-curve-r${p.radius}-${p.sign > 0 ? 'l' : 'r'}${hi}`;
+      return `track-curve-r${p.radius}-${p.sign > 0 ? 'l' : 'r'}${hi}${open}`;
     case 'finish':
       return `track-finish${hi}`;
     default:
-      return `track-straight${hi}`;
+      return `track-straight${hi}${open}`;
   }
 }
 
@@ -293,12 +327,17 @@ export interface BuiltTrack {
   finishCenter: Vector3;
   finishForward: Vector3;
   finishRight: Vector3;
-  /** Pontos do eixo da pista (mundo) por onde o carro tem de passar para a volta valer. */
-  checkpoints: { x: number; z: number }[];
-  /** Raio (mundo) em volta de cada checkpoint que conta como passagem. */
+  /**
+   * Portões ao longo do eixo da pista (mundo) por onde o carro tem de passar para a volta valer:
+   * ponto do eixo e direção da pista (fx, fz). O portão atravessa a pista e as áreas de escape.
+   */
+  checkpoints: { x: number; z: number; fx: number; fz: number }[];
+  /** Meia largura (mundo) de cada portão: cobre a pista e as áreas de escape. */
   checkpointRadius: number;
   /** Eixo da pista (mundo), um ponto a cada ~0,75; `y` = altura do piso; `high` = trecho elevado ou rampa. */
   path: { x: number; z: number; y: number; high: boolean; ramp: boolean }[];
+  /** Meia largura da pista (mundo), da linha do eixo até o começo do muro: além disso é grama. */
+  roadHalfWidth: number;
   cellSize: number;
 }
 
@@ -363,6 +402,9 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
   const S = scenery.scale;
   const lakes = Object.values(scenery.lakes).map((poly) => poly.map(([x, z]) => [x * S, z * S] as [number, number]));
 
+  // barreiras das áreas de escape: um modelo só, em coordenadas absolutas
+  if (sources['track-barriers']) placeModel(sources['track-barriers'], trackGroup, 0, 0.5, 0, 0);
+
   for (const name of Object.keys(scenery.lakes)) {
     const source = sources[`decoration-lake-${name}`];
 
@@ -420,6 +462,8 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
         }
       }
 
+      // áreas de escape ficam só com o chão de grama, sem árvores nem barracas
+      if (free && CLEAR_CELLS.has(`${gx},${gz}`)) free = false;
       if (free && lakes.some((poly) => distToPolygon(px, pz, poly) < half * Math.SQRT2)) free = false;
       // prédio girado: a célula fica ocupada se o centro dela está a menos de meia diagonal do quadrado do prédio
       if (free && buildings.some((b) => Math.hypot(b.x - px, b.z - pz) < (b.half + half) * Math.SQRT2)) free = false;
@@ -519,11 +563,13 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
   const finishForward = new Vector3(ffx, 0, ffz);
   const finishRight = new Vector3(finishForward.z, 0, -finishForward.x);
 
-  // um checkpoint a cada ~15 unidades, menos perto da largada
-  const checkpoints: { x: number; z: number }[] = [];
+  // um portão a cada ~15 unidades, menos perto da largada
+  const checkpoints: { x: number; z: number; fx: number; fz: number }[] = [];
 
   for (let i = 15; i < samples.length - 10; i += 15) {
-    checkpoints.push({ x: samples[i].x * GRID_SCALE, z: samples[i].z * GRID_SCALE });
+    const [fx, fz] = fwd(samples[i].yaw);
+
+    checkpoints.push({ x: samples[i].x * GRID_SCALE, z: samples[i].z * GRID_SCALE, fx, fz });
   }
 
   const spawn: [number, number, number] = [
@@ -548,8 +594,10 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
     finishForward,
     finishRight,
     checkpoints,
-    checkpointRadius: 4,
+    checkpointRadius: 16,
     path: samples.map((s) => ({ x: s.x * GRID_SCALE, z: s.z * GRID_SCALE, y: GROUND_TOP + s.y * GRID_SCALE, high: s.high, ramp: s.ramp })),
+    // a zebra termina a 4,5 do eixo (unidades do modelo); o muro começa ali
+    roadHalfWidth: 4.5 * GRID_SCALE,
     cellSize: cell,
   };
 }
@@ -569,7 +617,8 @@ function yawQuat(yaw: number): [number, number, number, number] {
 /**
  * Colisões geradas a partir das peças posicionadas:
  *   muros  caixas dos dois lados de cada peça (nas curvas, uma caixa por trecho de arco);
- *          nas peças elevadas e nas rampas vão do chão até acima do muro
+ *          nas peças elevadas e nas rampas vão do chão até acima do muro. Os lados abertos
+ *          (áreas de escape) não têm muro; as barreiras novas viram caixas por trecho reto
  *   decks  piso de cada trecho elevado, da base da rampa de subida até a base da de descida,
  *          numa malha só de triângulos: sem emendas entre os blocos, o carro não pula
  */
@@ -614,6 +663,7 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
         const c = Math.cos(da / 2);
 
         for (const side of [-1, 1]) {
+          if (side > 0 ? p.openL : p.openR) continue;
           // distância do centro da curva até o muro (com sinal, no eixo lateral)
           const r = side * WALL_X - p.sign * p.radius;
           const halfLen = Math.abs(r) * Math.sin(da / 2) + OVERLAP;
@@ -630,7 +680,20 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
     const mz = p.z + (fz * p.length) / 2;
 
     for (const side of [-1, 1]) {
+      if (side > 0 ? p.openL : p.openR) continue;
       wall(mx + side * WALL_X * lx, mz + side * WALL_X * lz, p.yaw, p.length / 2 + OVERLAP, tall);
+    }
+  }
+
+  // barreiras das áreas de escape: uma caixa por trecho reto de cada linha
+  for (const line of ESCAPE_WALLS) {
+    for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1];
+      const [bx, bz] = line[i];
+      const len = Math.hypot(bx - ax, bz - az);
+
+      if (len < 1e-3) continue;
+      wall((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), len / 2 + OVERLAP, false);
     }
   }
 

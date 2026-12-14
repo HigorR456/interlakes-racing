@@ -152,14 +152,17 @@ export class LapTimer {
     this._currentText.text = formatTime(this._currentLapTime);
 
     const cellSize = this._track.cellSize;
-    const r2 = this._track.checkpointRadius * this._track.checkpointRadius;
+    const halfWidth = this._track.checkpointRadius;
 
-    // checkpoints ao longo do eixo da pista: a volta só vale se o carro passou por todos
+    // portões ao longo do eixo da pista: a volta só vale se o carro passou por todos. Cada portão
+    // atravessa a pista e as áreas de escape, então vale também passar pela grama ao lado.
     this._track.checkpoints.forEach((c, i) => {
       const cx = position.x - c.x;
       const cz = position.z - c.z;
+      const along = cx * c.fx + cz * c.fz;
+      const across = cx * c.fz - cz * c.fx;
 
-      if (cx * cx + cz * cz < r2) this._visited.add(i);
+      if (Math.abs(along) < 1.5 && Math.abs(across) < halfWidth) this._visited.add(i);
     });
 
     const dx = position.x - this._track.finishCenter.x;
