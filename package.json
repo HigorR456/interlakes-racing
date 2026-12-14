@@ -1,0 +1,18 @@
+{
+  "name": "interlakes-racing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jogo de corrida 3D no navegador (PixiJS 3D) com câmera de perseguição.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@pixi/3d": "^0.1.0",
+    "crashcat": "^0.0.5",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
