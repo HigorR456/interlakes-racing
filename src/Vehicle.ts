@@ -9,8 +9,6 @@ import type { PhysicsWorld } from './Physics';
 const LINEAR_DAMP = 0.1;
 export const MAX_SPEED = 1.5;
 
-const SPAWN: [number, number, number] = [3.5, 0.5, 5];
-
 const _forward = new Vector3();
 const _up = new Vector3(0, 1, 0);
 const _xAxis = new Vector3(1, 0, 0);
@@ -52,7 +50,7 @@ export class Vehicle {
   public acceleration = 0;
   public yaw = 0;
 
-  public readonly spherePos = new Vector3(SPAWN[0], SPAWN[1], SPAWN[2]);
+  public readonly spherePos = new Vector3();
   public readonly sphereVel = new Vector3();
   public readonly modelVelocity = new Vector3();
   private readonly _prevModelPos = new Vector3();
@@ -62,9 +60,13 @@ export class Vehicle {
   public driftIntensity = 0;
 
   public readonly physics: PhysicsWorld;
+  /** Onde o carro nasce e volta a nascer ao cair da pista. */
+  private readonly _spawn: [number, number, number];
 
-  constructor(source: Scene3DSource, physics: PhysicsWorld) {
+  constructor(source: Scene3DSource, physics: PhysicsWorld, spawn: [number, number, number]) {
     this.physics = physics;
+    this._spawn = spawn;
+    this.spherePos.set(spawn[0], spawn[1], spawn[2]);
 
     this.container = new Container3D();
 
@@ -92,8 +94,8 @@ export class Vehicle {
     if (wheelBL) this.wheels.push(wheelBL);
     if (wheelBR) this.wheels.push(wheelBR);
 
-    this.container.position.set(SPAWN[0], SPAWN[1] - 0.5, SPAWN[2]);
-    this._prevModelPos.set(SPAWN[0], 0, SPAWN[2]);
+    this.container.position.set(spawn[0], spawn[1] - 0.5, spawn[2]);
+    this._prevModelPos.set(spawn[0], 0, spawn[2]);
   }
 
   public update(dt: number, input: ControlsState): void {
@@ -162,10 +164,10 @@ export class Vehicle {
     );
 
     if (this.spherePos.y < -10) {
-      rigidBody.setPosition(this.physics.world, body, SPAWN, false);
+      rigidBody.setPosition(this.physics.world, body, this._spawn, false);
       rigidBody.setLinearVelocity(this.physics.world, body, [0, 0, 0]);
       rigidBody.setAngularVelocity(this.physics.world, body, [0, 0, 0]);
-      this.spherePos.set(SPAWN[0], SPAWN[1], SPAWN[2]);
+      this.spherePos.set(this._spawn[0], this._spawn[1], this._spawn[2]);
       this.sphereVel.set(0, 0, 0);
       this.linearSpeed = 0;
       this.angularSpeed = 0;

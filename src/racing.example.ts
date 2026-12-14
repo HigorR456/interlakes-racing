@@ -12,6 +12,7 @@ declare const __TEST__: boolean;
 import type { Scene3DSource } from '@pixi/3d';
 import { Box, DirectionalLight, Material3D, Mesh3D, PlaneGeometry, Vector3, View3D } from '@pixi/3d';
 import type { Texture } from 'pixi.js';
+import { rigidBody } from 'crashcat';
 import { Application, Assets, Container } from 'pixi.js';
 
 import { model, models, texture } from './manifest';
@@ -77,6 +78,15 @@ app.stage.addChild(view3d);
 
 const camera = view3d.camera;
 
+// -- Track --
+
+const track = buildTrack(view3d.root, sources);
+
+const trackW = track.bounds.maxX - track.bounds.minX;
+const trackD = track.bounds.maxZ - track.bounds.minZ;
+const trackCX = (track.bounds.minX + track.bounds.maxX) / 2;
+const trackCZ = (track.bounds.minZ + track.bounds.maxZ) / 2;
+
 // -- Lights --
 //
 // One directional sun. Hemisphere fill lives on `view3d.environment` above.
@@ -91,7 +101,7 @@ const sun = new DirectionalLight({
   shadow: {
     bias: 0.0008,
     normalBias: 0.05,
-    bounds: Box.fromCenterSize({ x: -11, y: 3, z: -22 }, { x: 85, y: 20, z: 105 }),
+    bounds: Box.fromCenterSize({ x: trackCX, y: 4, z: trackCZ }, { x: trackW + 10, y: 30, z: trackD + 10 }),
   },
 
   // SOMBRA ORIGINAL (cascatas que seguem a câmera): é a que piscava nas sombras distantes.
@@ -112,7 +122,7 @@ view3d.root.addChild(sun);
 // -- Ground plane (catches shadows) --
 
 const ground = new Mesh3D({
-  geometry: new PlaneGeometry({ width: 300, height: 300 }),
+  geometry: new PlaneGeometry({ width: trackW + 200, height: trackD + 200 }),
   material: new Material3D({
     baseColor: 0x6b7268,
     metallic: 0.0,
@@ -123,23 +133,25 @@ const ground = new Mesh3D({
 });
 
 ground.rotation.set(-Math.PI / 2, 0, 0);
-ground.position.set(-11, -0.13, -22);
+ground.position.set(trackCX, -0.13, trackCZ);
 view3d.root.addChild(ground);
 
-// -- Track --
-
-const track = buildTrack(view3d.root, sources);
+// -- Track (já montada acima, junto das luzes) --
 
 const followCamera = new ChaseCamera(camera, track.walls);
 
 // -- Physics --
 
-const physics = new PhysicsWorld(new Vector3(3.5, 0.5, 5));
+const physics = new PhysicsWorld(new Vector3(track.spawn[0], track.spawn[1], track.spawn[2]));
 
-physics.addStaticGround([-11, -0.125, -22], [80, 0.01, 90]);
+physics.addStaticGround([trackCX, -0.125, trackCZ], [trackW / 2 + 20, 0.01, trackD / 2 + 20]);
 
 for (const wall of track.walls) {
   physics.addStaticBox(wall);
+}
+
+for (const deck of track.decks) {
+  physics.addStaticBox(deck);
 }
 
 // -- Audio --
@@ -159,7 +171,7 @@ window.addEventListener('pointerdown', unlockAudio);
 
 // -- Vehicle --
 
-const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics);
+const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spawn);
 
 view3d.root.addChild(vehicle.container);
 
@@ -200,7 +212,7 @@ const particles = new SmokeTrails(view3d.root, smokeTexture);
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody };
 
 // -- Painel de teste das sombras (teclas 1 a 9, H esconde) --
 //
@@ -223,7 +235,7 @@ const SHADOW_TESTS: { key: string; label: string; apply: (on: boolean) => void }
     label: 'Sombra antiga com cascatas (a que piscava)',
     apply: (on) => {
       // Ligado: volta às cascatas que seguem a câmera. Desligado: sombra fixa sobre a pista (padrão).
-      sun.shadow.bounds = on ? undefined : Box.fromCenterSize({ x: -11, y: 3, z: -22 }, { x: 85, y: 20, z: 105 });
+      sun.shadow.bounds = on ? undefined : Box.fromCenterSize({ x: trackCX, y: 4, z: trackCZ }, { x: trackW + 10, y: 30, z: trackD + 10 });
       sun.shadow.cascades = on ? 3 : undefined;
     },
   },

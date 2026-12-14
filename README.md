@@ -37,9 +37,16 @@ O padrão é um único mapa fixo sobre a pista, que não pisca. As cascatas orig
 
 ## Pista
 
-A pista é montada em uma grade de peças prontas (reta, curva de 90°, largada, lombada). Largura, raio de curva e ângulos fazem parte dos modelos 3D, não são parâmetros. Mudar o traçado é editar a lista `TRACK_CELLS` em `src/Track.ts`.
+A pista é montada em uma grade de peças prontas, listadas em `TRACK_CELLS` (`src/Track.ts`). O sentido da corrida é anti-horário e a largada fica na reta elevada do lado esquerdo.
 
-## Créditos e licenças
+| Peça | O que é |
+|---|---|
+| `track-straight`, `track-corner`, `track-finish` | reta, curva de 90° e largada, no chão |
+| `track-straight-high`, `track-corner-high`, `track-finish-high` | as mesmas peças, elevadas 3 unidades, com base de concreto |
+| `track-ramp` | reta em rampa; sem giro, sobe em direção a +Z |
+| `decoration-lake` | um bloco de lago (célula inteira) |
+| `decoration-building` | prédio branco com janelas pretas |
 
-- Código do exemplo Racing: PixiJS, licença MIT (veja `LICENSE`), a partir do port em three.js de mrdoob (MIT).
-- Modelos e sons: [Kenney Starter Kit Racing](https://kenney.nl) (CC0). O som de derrapagem tem crédito a Landeplage no exemplo original; confira a licença dele antes de distribuir publicamente.
+Largura, raio de curva e ângulos fazem parte dos modelos 3D, não são parâmetros. A zebra (verde e amarela) e a linha lateral (azul clara) vêm da paleta `assets/Textures/colormap-track.png`, usada só pelas peças `track-*`.
+
+Os modelos e texturas novos são gerados por `python3 tools/make_assets.py` (precisa do Pillow). Se mudar a altura `ELEV` no script, mude também em `src/Track.ts`. O carro nasce na célula de largada (`spawn` em `buildTrack`); lagos, prédios e barracas ficam em `DECO_CELLS`.
