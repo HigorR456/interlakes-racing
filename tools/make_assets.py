@@ -5,7 +5,8 @@ Saídas em assets/:
   Textures/colormap-track.png   paleta das peças de pista (zebra verde/amarela, linha lateral azul clara)
   Textures/lake.png             água do lago
   Textures/building.png         fachada branca com janelas pretas
-  track-ramp.glb                reta em rampa (sobe em direção a +Z local)
+  track-ramp-up.glb, track-ramp-down.glb   rampas arredondadas, montadas sobre as peças com
+                                "slope" em src/track.json (podem incluir curvas)
   track-straight-high.glb       reta elevada
   track-finish-high.glb         largada elevada
   track-curve-r{R}-{l|r}.glb    módulo de curva de 7,5° com raio R (l = esquerda, r = direita)
@@ -241,16 +242,6 @@ def lift(dy):
     return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
 
 
-def ramp(k):
-    # cisalhamento y' = y + k*z ; normais pela inversa transposta
-    def f(p, n):
-        pp = (p[0], p[1] + k * (p[2] + 5.0), p[2])
-        nn = (n[0], n[1], n[2] - k * n[1])
-        l = math.sqrt(nn[0] ** 2 + nn[1] ** 2 + nn[2] ** 2) or 1
-        return pp, (nn[0] / l, nn[1] / l, nn[2] / l)
-    return f
-
-
 def make_track_pieces(track_png):
     gray = (140 / 512, 450 / 512)  # cinza liso da paleta (concreto)
     half = 4.995
@@ -266,21 +257,6 @@ def make_track_pieces(track_png):
         # bloco de apoio sob a peça elevada
         out.box(-half, -0.4, -half, half, ELEV - 0.03, half, concrete, top=False, bottom=False)
         write_glb(A + f'track-{name}-high.glb', out, track_png, sampler=sampler)
-
-    m = read_glb(A + 'track-straight.glb')
-    out = Mesh()
-    out.add_mesh(m, ramp(ELEV / 10.0))
-    # cunha de apoio (laterais e extremidades)
-    for sx in (-half, half):
-        n = (1 if sx > 0 else -1, 0, 0)
-        a, b, c, d = (sx, -0.4, -5.0), (sx, -0.4, 5.0), (sx, ELEV - 0.03, 5.0), (sx, -0.03, -5.0)
-        if sx > 0:
-            out.quad(b, a, d, c, n, gray)
-        else:
-            out.quad(a, b, c, d, n, gray)
-    out.quad((half, -0.4, 5.0), (-half, -0.4, 5.0), (-half, ELEV - 0.03, 5.0), (half, ELEV - 0.03, 5.0), (0, 0, 1), gray)
-    out.quad((-half, -0.4, -5.0), (half, -0.4, -5.0), (half, -0.03, -5.0), (-half, -0.03, -5.0), (0, 0, -1), gray)
-    write_glb(A + 'track-ramp.glb', out, track_png, sampler=sampler)
 
 
 # --------------------------------------------------------------------------- curvas
@@ -395,6 +371,148 @@ def make_curves(track_png):
             write_glb(A + f'track-curve-r{R}-r{suffix}.glb', mirror(left), track_png, sampler=sampler)
 
 
+# --------------------------------------------------------------------------- rampas
+
+def ramp_height(t, up):
+    """Altura arredondada (cosseno): começa e termina na horizontal."""
+    k = (1 - math.cos(math.pi * t)) / 2
+    return ELEV * (k if up else 1 - k)
+
+
+def ramp_slope(t, up, length):
+    d = ELEV * math.pi * math.sin(math.pi * t) / (2 * length)
+    return d if up else -d
+
+
+def path_at(parts, s):
+    """Posição (x, z) e direção (rad) a uma distância s da entrada, para retas e curvas encadeadas."""
+    x = z = yaw = 0.0
+    for p in parts:
+        if p['piece'] == 'curve':
+            sign = 1 if p['turn'] > 0 else -1
+            R = p['radius']
+            length = R * math.radians(abs(p['turn']))
+        else:
+            length = p['length']
+        u = min(s, length)
+        if p['piece'] == 'curve':
+            cx, cz = x + sign * R * math.cos(yaw), z - sign * R * math.sin(yaw)
+            ny = yaw + sign * u / R
+            px, pz = cx - sign * R * math.cos(ny), cz + sign * R * math.sin(ny)
+        else:
+            ny = yaw
+            px, pz = x + math.sin(yaw) * u, z + math.cos(yaw) * u
+        if s <= length + 1e-9:
+            return px, pz, ny
+        s -= length
+        x, z, yaw = px, pz, ny
+    return x, z, yaw
+
+
+def ramp_run(parts, up):
+    """Rampa sobre um trecho de retas e curvas, com o perfil da pista e base de concreto."""
+    total = sum(p['length'] if p['piece'] == 'straight' else p['radius'] * math.radians(abs(p['turn']))
+                for p in parts)
+    k = max(1, int(round(total / STRIPE - 1)))
+    if k % 2 == 0:
+        k += 1
+    edges = [0.0, 0.5 / (k + 1)] + [(1.5 + j) / (k + 1) for j in range(k)] + [1.0]
+    cuts = [0.0]
+    acc = 0.0
+    for p in parts:
+        acc += p['length'] if p['piece'] == 'straight' else p['radius'] * math.radians(abs(p['turn']))
+        cuts.append(acc / total)
+    steps = int(math.ceil(total / 0.8))
+    ts = sorted(set([round(j / steps, 9) for j in range(steps + 1)] + [round(e, 9) for e in edges + cuts]))
+
+    def frame(t):
+        x, z, yaw = path_at(parts, t * total)
+        h = ramp_height(t, up)
+        dh = ramp_slope(t, up, total)
+        T = (math.sin(yaw), dh, math.cos(yaw))
+        L = (math.cos(yaw), 0.0, -math.sin(yaw))
+        U = (T[1] * L[2] - T[2] * L[1], T[2] * L[0] - T[0] * L[2], T[0] * L[1] - T[1] * L[0])
+        lu = math.sqrt(sum(c * c for c in U))
+        return x, z, h, L, (U[0] / lu, U[1] / lu, U[2] / lu)
+
+    frames = {t: frame(t) for t in ts}
+    out = Mesh()
+
+    def at(t, lx, ly):
+        x, z, h, L, _ = frames[t]
+        return (x + lx * L[0], ly + h, z + lx * L[2])
+
+    def nrm(t, nx, ny):
+        _, _, _, L, U = frames[t]
+        return tuple(nx * L[i] + ny * U[i] for i in range(3))
+
+    for side in (1, -1):
+        for x0, y0, x1, y1, uv0, uv1, (nx, ny) in PROFILE:
+            x0s, x1s = (0.0, -x1) if (x0 == 0.0 and side < 0) else (side * x0, side * x1)
+            for j in range(len(ts) - 1):
+                t0, t1 = ts[j], ts[j + 1]
+                if uv0 == 'Z':
+                    mid = (t0 + t1) / 2
+                    stripe = next(i for i in range(len(edges) - 1) if edges[i] <= mid <= edges[i + 1])
+                    c = ZEBRA[stripe % 2]
+                    u0 = u1 = (c[0] / 512, c[1] / 512)
+                else:
+                    u0, u1 = (uv0[0] / 512, uv0[1] / 512), (uv1[0] / 512, uv1[1] / 512)
+                p = [at(t0, x0s, y0), at(t0, x1s, y1), at(t1, x1s, y1), at(t1, x0s, y0)]
+                base = len(out.pos)
+                for q, (tt, uu) in zip(p, ((t0, u0), (t0, u1), (t1, u1), (t1, u0))):
+                    out.pos.append(q)
+                    out.nor.append(nrm(tt, side * nx, ny))
+                    out.uv.append(uu)
+                out.idx += [base, base + 2, base + 1, base, base + 3, base + 2] if side > 0 else \
+                    [base, base + 1, base + 2, base, base + 2, base + 3]
+        # parede de concreto do chão até o tabuleiro
+        for j in range(len(ts) - 1):
+            t0, t1 = ts[j], ts[j + 1]
+            x0_, z0_, h0, L0, _ = frames[t0]
+            x1_, z1_, h1, L1, _ = frames[t1]
+            if max(h0, h1) < 0.05:
+                continue
+            xs = side * 5.0
+            p = [(x0_ + xs * L0[0], -0.4, z0_ + xs * L0[2]), (x1_ + xs * L1[0], -0.4, z1_ + xs * L1[2]),
+                 (x1_ + xs * L1[0], h1 - 0.03, z1_ + xs * L1[2]), (x0_ + xs * L0[0], h0 - 0.03, z0_ + xs * L0[2])]
+            base = len(out.pos)
+            for q, L in zip(p, (L0, L1, L1, L0)):
+                out.pos.append(q)
+                out.nor.append((side * L[0], 0.0, side * L[2]))
+                out.uv.append((GRAY[0] / 512, GRAY[1] / 512))
+            out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return out
+
+
+def ramp_runs(pieces):
+    """Trechos seguidos de peças com "slope" (o laço pode dar a volta no fim da lista)."""
+    n = len(pieces)
+    first = next(i for i in range(n) if not pieces[i].get('slope'))
+    runs = []
+    cur = None
+    for k in range(n):
+        p = pieces[(first + k) % n]
+        if p.get('slope') and cur and cur[0] == p['slope']:
+            cur[1].append(p)
+        elif p.get('slope'):
+            cur = (p['slope'], [p])
+            runs.append(cur)
+        else:
+            cur = None
+    return runs
+
+
+def make_ramps(track_png):
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    track = json.load(open('src/track.json'))
+    count = {}
+    for slope, parts in ramp_runs(track['pieces']):
+        count[slope] = count.get(slope, 0) + 1
+        name = f'track-ramp-{slope}' + (f'-{count[slope]}' if count[slope] > 1 else '')
+        write_glb(A + name + '.glb', ramp_run(parts, slope == 'up'), track_png, sampler=sampler)
+
+
 # --------------------------------------------------------------------------- lago e prédio
 
 def chaikin(pts, rounds=3):
@@ -473,6 +591,7 @@ if __name__ == '__main__':
     track_png = recolor_track_palette()
     make_track_pieces(track_png)
     make_curves(track_png)
+    make_ramps(track_png)
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():
         make_lake(name, outline, lake_png)

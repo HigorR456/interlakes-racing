@@ -152,7 +152,7 @@ for (const wall of track.walls) {
 }
 
 for (const deck of track.decks) {
-  physics.addStaticFloor(deck);
+  physics.addStaticMesh(deck.positions, deck.indices);
 }
 
 // -- Audio --

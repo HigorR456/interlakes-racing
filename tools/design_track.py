@@ -10,14 +10,16 @@ Como funciona
      módulos de 15°) e os comprimentos são corrigidos por mínimos quadrados para o laço fechar.
   3. Cada vértice vira uma curva tangente às duas retas (concordância) com o raio do catálogo
      mais próximo (RADII). O que sobra de cada lado vira reta, em qualquer ângulo (diagonal).
-  4. O trecho elevado começa com uma rampa na reta da esquerda e termina com outra rampa
-     logo depois do bico de baixo, como a linha verde do esboço.
+  4. O trecho elevado começa com uma rampa longa na reta da esquerda e termina com outra que
+     começa no fim da curva do bico de baixo, como a linha verde do esboço. As rampas têm
+     perfil arredondado (peças com "slope").
 
 Saídas
-  - imprime o bloco TRACK_PIECES para colar em src/Track.ts
+  - grava src/track.json (início e lista de peças), lido por src/Track.ts e tools/make_assets.py
   - imprime a folga mínima entre trechos vizinhos da pista
   - com o esboço, grava tools/design_track_overlay.png (traçado gerado sobre o desenho)
 """
+import json
 import math
 import sys
 
@@ -26,7 +28,9 @@ SCALE = 0.22
 # Raios disponíveis no catálogo de curvas (unidades do modelo, até o eixo da pista).
 RADII = [8, 12, 18, 26, 36]
 STEP = 7.5  # graus de cada módulo de curva
-RAMP_LEN = 10.0
+# Rampas: perfil arredondado (cosseno), começam e terminam na horizontal.
+RAMP_UP_LEN = 36.0  # comprimento da subida, na reta da esquerda
+RAMP_DOWN_CURVE = 45.0  # graus do fim da curva do bico em que a descida já começa
 FINISH_LEN = 10.0
 
 # Polígono de controle: (x, y, raio) em pixels do esboço, na ordem da corrida.
@@ -51,8 +55,8 @@ VERTICES = [
 ]
 # Onde fica a largada (ponto vermelho), em pixels: é projetada na reta da esquerda.
 FINISH_AT = (285, 598)
-# Índices dos vértices que limitam o trecho elevado: a rampa de subida fica no começo da reta
-# que sai de ELEV_FROM; a rampa de descida fica no começo da reta que sai de ELEV_TO.
+# Índices dos vértices que limitam o trecho elevado: a subida ocupa o começo da reta que sai de
+# ELEV_FROM; a descida começa no fim da curva de ELEV_TO e segue pela reta seguinte.
 ELEV_FROM = 0
 ELEV_TO = 3
 
@@ -116,7 +120,14 @@ def build_pieces(v, yaw, turns, radii, tang, straights):
     fx, fz = FINISH_AT[0] * SCALE, FINISH_AT[1] * SCALE
     for i in range(n):
         if turns[i] != 0:
-            pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': turns[i], 'vertex': i})
+            t = turns[i]
+            sign = 1 if t > 0 else -1
+            if i == ELEV_TO and abs(t) > RAMP_DOWN_CURVE:
+                # a descida começa no fim desta curva
+                pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': t - sign * RAMP_DOWN_CURVE})
+                pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': sign * RAMP_DOWN_CURVE, 'slope': 'down'})
+            else:
+                pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': t})
         # reta i, do fim da curva i ao começo da curva i+1
         s = straights[i]
         if s <= 1e-6:
@@ -126,41 +137,39 @@ def build_pieces(v, yaw, turns, radii, tang, straights):
             sx = v[i][0] + math.sin(math.radians(yaw[i])) * tang[i]
             sz = v[i][1] + math.cos(math.radians(yaw[i])) * tang[i]
             along = (fx - sx) * math.sin(math.radians(yaw[i])) + (fz - sz) * math.cos(math.radians(yaw[i]))
-            a = max(0.0, along - FINISH_LEN / 2 - RAMP_LEN)
-            b = s - RAMP_LEN - a - FINISH_LEN
+            a = max(0.0, along - FINISH_LEN / 2 - RAMP_UP_LEN)
+            b = s - RAMP_UP_LEN - a - FINISH_LEN
             assert b >= 0, 'a reta da largada é curta demais'
-            pieces.append({'piece': 'ramp-up'})
+            pieces.append({'piece': 'straight', 'length': RAMP_UP_LEN, 'slope': 'up'})
             if a > 1e-6:
                 pieces.append({'piece': 'straight', 'length': a})
             pieces.append({'piece': 'finish'})
             if b > 1e-6:
                 pieces.append({'piece': 'straight', 'length': b})
         elif i == ELEV_TO:
-            assert s >= RAMP_LEN, 'a reta da rampa de descida é curta demais'
-            pieces.append({'piece': 'ramp-down'})
-            if s - RAMP_LEN > 1e-6:
-                pieces.append({'piece': 'straight', 'length': s - RAMP_LEN})
+            # a descida segue pela reta inteira até a próxima curva
+            pieces.append({'piece': 'straight', 'length': s, 'slope': 'down'})
         else:
             pieces.append({'piece': 'straight', 'length': s})
-    # junta retas seguidas
-    merged = []
-    for p in pieces:
-        if merged and p['piece'] == 'straight' and merged[-1]['piece'] == 'straight':
-            merged[-1]['length'] += p['length']
-        else:
-            merged.append(p)
-    pieces = merged
-    # elevado: tudo entre a rampa de subida e a de descida
+    # elevado: tudo entre a subida e a descida
     high = False
     for p in pieces:
-        if p['piece'] == 'ramp-up':
+        if p.get('slope') == 'up':
             high = True
-            continue
-        if p['piece'] == 'ramp-down':
+        elif p.get('slope') == 'down':
             high = False
-            continue
-        p['high'] = high
-    return pieces
+        else:
+            p['high'] = high
+    # junta retas seguidas iguais
+    merged = []
+    for p in pieces:
+        q = merged[-1] if merged else None
+        if (q and p['piece'] == 'straight' and q['piece'] == 'straight'
+                and q.get('high') == p.get('high') and q.get('slope') == p.get('slope')):
+            q['length'] += p['length']
+        else:
+            merged.append(p)
+    return merged
 
 
 def walk(pieces, x, z, yaw_deg, ds=0.5):
@@ -188,7 +197,7 @@ def walk(pieces, x, z, yaw_deg, ds=0.5):
             x, z = cx - sign * R * math.cos(yr), cz + sign * R * math.sin(yr)
             s0 += length
         else:
-            length = p.get('length', RAMP_LEN if kind.startswith('ramp') else FINISH_LEN)
+            length = p.get('length', FINISH_LEN)
             yr = math.radians(yaw_deg)
             m = max(1, int(length / ds))
             for j in range(1, m + 1):
@@ -214,14 +223,18 @@ def clearance(pts, skip=25.0):
     return best
 
 
-def fmt(p):
-    kind = p['piece']
-    hi = ', high: true' if p.get('high') else ''
-    if kind == 'curve':
-        return f"  {{ piece: 'curve', radius: {p['radius']}, turn: {p['turn']:g}{hi} }},"
-    if kind == 'straight':
-        return f"  {{ piece: 'straight', length: {p['length']:.3f}{hi} }},"
-    return f"  {{ piece: '{kind}'{hi} }},"
+def clean(p):
+    out = {'piece': p['piece']}
+    if p['piece'] == 'straight':
+        out['length'] = round(p['length'], 3)
+    if p['piece'] == 'curve':
+        out['radius'] = p['radius']
+        out['turn'] = p['turn']
+    if p.get('high'):
+        out['high'] = True
+    if p.get('slope'):
+        out['slope'] = p['slope']
+    return out
 
 
 def main():
@@ -245,11 +258,19 @@ def main():
     d, a, b = clearance(pts)
     print(f'// menor distância entre eixos de trechos vizinhos: {d:.2f} (a pista tem 10 muro a muro)')
     print(f'//   perto de ({a[0] / SCALE:.0f}, {a[1] / SCALE:.0f}) e ({b[0] / SCALE:.0f}, {b[1] / SCALE:.0f}) px')
-    print(f'const TRACK_START = {{ x: {sx:.3f}, z: {sz:.3f}, yaw: {start_yaw:g} }};')
-    print('const TRACK_PIECES: TrackPiece[] = [')
-    for p in pieces:
-        print(fmt(p))
-    print('];')
+    data = {
+        'comment': 'Gerado por tools/design_track.py. Lido por src/Track.ts e tools/make_assets.py.',
+        'start': {'x': round(sx, 3), 'z': round(sz, 3), 'yaw': start_yaw},
+        'pieces': [clean(p) for p in pieces],
+    }
+    with open('src/track.json', 'w') as f:
+        f.write('{\n')
+        f.write(f'  "comment": {json.dumps(data["comment"], ensure_ascii=False)},\n')
+        f.write(f'  "start": {json.dumps(data["start"])},\n')
+        f.write('  "pieces": [\n')
+        f.write(',\n'.join('    ' + json.dumps(p) for p in data['pieces']))
+        f.write('\n  ]\n}\n')
+    print('// src/track.json gravado')
 
     if len(sys.argv) > 1:
         from PIL import Image, ImageDraw

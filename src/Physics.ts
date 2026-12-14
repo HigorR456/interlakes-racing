@@ -12,6 +12,7 @@ import {
   registerAll,
   rigidBody,
   sphere,
+  triangleMesh,
   updateWorld,
 } from 'crashcat';
 
@@ -62,6 +63,8 @@ export class PhysicsWorld {
       angularDamping: 4.0,
       gravityFactor: 1.5,
       motionQuality: MotionQuality.LINEAR_CAST,
+      // evita trancos nas arestas entre triângulos e caixas vizinhas
+      enhancedInternalEdgeRemoval: true,
     });
   }
 
@@ -76,14 +79,17 @@ export class PhysicsWorld {
     });
   }
 
-  /** Piso (trecho elevado ou rampa): tem o mesmo atrito do chão, senão a esfera do carro gira sem sair do lugar. */
-  public addStaticFloor(spec: WallSpec): void {
+  /**
+   * Piso em malha de triângulos (trecho elevado com as rampas), em coordenadas do mundo.
+   * Uma malha só, sem emendas: as arestas internas são lisas e a esfera do carro não tropeça nelas.
+   * Tem o mesmo atrito do chão, senão a esfera gira sem sair do lugar.
+   */
+  public addStaticMesh(positions: number[], indices: number[]): void {
     rigidBody.create(this.world, {
-      shape: box.create({ halfExtents: spec.halfExtents }),
+      shape: triangleMesh.create({ positions, indices }),
       motionType: MotionType.STATIC,
       objectLayer: this.OL_STATIC,
-      position: spec.position,
-      quaternion: spec.quaternion,
+      position: [0, 0, 0],
       friction: 5.0,
       restitution: 0.0,
     });
