@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Desenha o traçado da pista a partir do esboço e gera a lista de peças de src/Track.ts.
+"""Desenha o traçado da pista a partir do esboço e grava src/track.json.
 
 Rode da raiz do projeto:  python3 tools/design_track.py [esboco.png]
 
 Como funciona
   1. VERTICES é o polígono de controle do traçado, em pixels do esboço (sentido da corrida).
      Cada vértice tem o raio da curva que o arredonda (também em pixels).
-  2. As direções das retas são arredondadas para múltiplos de 15° (as curvas são feitas com
-     módulos de 15°) e os comprimentos são corrigidos por mínimos quadrados para o laço fechar.
+  2. As direções das retas são arredondadas para múltiplos de 7,5° (as curvas são feitas com
+     módulos de 7,5°) e os comprimentos são corrigidos por mínimos quadrados para o laço fechar.
   3. Cada vértice vira uma curva tangente às duas retas (concordância) com o raio do catálogo
      mais próximo (RADII). O que sobra de cada lado vira reta, em qualquer ângulo (diagonal).
-  4. O trecho elevado começa com uma rampa longa na reta da esquerda e termina com outra que
-     começa no fim da curva do bico de baixo, como a linha verde do esboço. As rampas têm
-     perfil arredondado (peças com "slope").
+  4. As transições entre o chão e o elevado (faixas amarelas do esboço) vão de RAMP_UP[0] a
+     RAMP_UP[1] e de RAMP_DOWN[0] a RAMP_DOWN[1]. Podem atravessar curvas; dentro de uma curva
+     o corte cai no módulo de 7,5° mais próximo. Entre as duas fica o trecho elevado, com a
+     largada no ponto FINISH_AT. As rampas têm perfil arredondado (peças com "slope").
 
 Saídas
   - grava src/track.json (início e lista de peças), lido por src/Track.ts e tools/make_assets.py
@@ -28,37 +29,31 @@ SCALE = 0.22
 # Raios disponíveis no catálogo de curvas (unidades do modelo, até o eixo da pista).
 RADII = [8, 12, 18, 26, 36]
 STEP = 7.5  # graus de cada módulo de curva
-# Rampas: perfil arredondado (cosseno), começam e terminam na horizontal.
-RAMP_UP_LEN = 36.0  # comprimento da subida, na reta da esquerda
-RAMP_DOWN_CURVE = 45.0  # graus do fim da curva do bico em que a descida já começa
 FINISH_LEN = 10.0
 
 # Polígono de controle: (x, y, raio) em pixels do esboço, na ordem da corrida.
-# O primeiro vértice é a curva de cima à esquerda; depois dela começa a reta com a largada.
 VERTICES = [
-    (140, 84, 148),  # curva grande de cima à esquerda
-    (286, 624, 160),  # leve dobra da reta da esquerda
-    (397, 952, 22),  # bico de baixo à esquerda
-    (514, 840, 68),  # bico do meio, embaixo
-    (668, 966, 35),  # canto de baixo à direita
-    (790, 512, 200),  # leve dobra do lado direito
-    (862, 336, 30),  # canto de cima à direita
-    (672, 280, 30),  # entrada do V
-    (570, 416, 120),  # leve dobra da perna direita do V
-    (382, 632, 28),  # fundo do V
-    (264, 360, 32),  # perna esquerda do V
-    (256, 286, 26),  # canto de cima da perna esquerda
-    (310, 208, 26),  # topo do morrinho
-    (497, 334, 28),  # fundo do lóbulo de cima
-    (708, 120, 52),  # canto direito do lóbulo
-    (553, 72, 300),  # topo
+    (266, 100, 70),  # curva de cima à esquerda (começo)
+    (126, 246, 152),  # curva de cima à esquerda (fim), entra na reta da largada
+    (297, 807, 20),  # bico de baixo à esquerda
+    (432, 716, 32),  # bico do meio, embaixo
+    (636, 812, 30),  # canto de baixo à direita
+    (827, 363, 30),  # canto de cima à direita
+    (640, 316, 68),  # entrada do W
+    (480, 505, 25),  # fundo direito do W
+    (422, 434, 25),  # pico do meio do W
+    (274, 508, 25),  # fundo esquerdo do W
+    (205, 298, 68),  # canto de cima à esquerda do W
+    (286, 242, 25),  # topo, onde o traçado novo encontra o antigo
+    (458, 401, 30),  # fundo do lóbulo de cima
+    (628, 147, 31),  # canto direito do lóbulo
+    (428, 88, 300),  # topo
 ]
-# Onde fica a largada (ponto vermelho), em pixels: é projetada na reta da esquerda.
-FINISH_AT = (285, 598)
-# Índices dos vértices que limitam o trecho elevado: a subida ocupa o começo da reta que sai de
-# ELEV_FROM; a descida começa no fim da curva de ELEV_TO e segue pela reta seguinte.
-ELEV_FROM = 0
-ELEV_TO = 3
+# Onde fica a largada (ponto vermelho), em pixels: é projetada no eixo da pista e tem de cair numa reta.
+FINISH_AT = (240, 630)
+# Transições (faixas amarelas): começo e fim de cada rampa, em pixels, projetados no eixo da pista.
+RAMP_UP = ((340, 105), (165, 410))
+RAMP_DOWN = ((270, 740), (630, 785))
 
 
 def norm_deg(a):
@@ -113,60 +108,93 @@ def solve():
     return v, yaw, L, turns, radii, tang, straights, problems
 
 
+def piece_len(p):
+    if p['piece'] == 'curve':
+        return p['radius'] * math.radians(abs(p['turn']))
+    return p.get('length', FINISH_LEN)
+
+
 def build_pieces(v, yaw, turns, radii, tang, straights):
     """Lista de peças começando no vértice 0 (antes da curva 0)."""
     n = len(v)
     pieces = []
-    fx, fz = FINISH_AT[0] * SCALE, FINISH_AT[1] * SCALE
     for i in range(n):
         if turns[i] != 0:
-            t = turns[i]
-            sign = 1 if t > 0 else -1
-            if i == ELEV_TO and abs(t) > RAMP_DOWN_CURVE:
-                # a descida começa no fim desta curva
-                pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': t - sign * RAMP_DOWN_CURVE})
-                pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': sign * RAMP_DOWN_CURVE, 'slope': 'down'})
-            else:
-                pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': t})
-        # reta i, do fim da curva i ao começo da curva i+1
-        s = straights[i]
-        if s <= 1e-6:
-            continue
-        if i == ELEV_FROM:
-            # rampa de subida no começo, largada no ponto vermelho
-            sx = v[i][0] + math.sin(math.radians(yaw[i])) * tang[i]
-            sz = v[i][1] + math.cos(math.radians(yaw[i])) * tang[i]
-            along = (fx - sx) * math.sin(math.radians(yaw[i])) + (fz - sz) * math.cos(math.radians(yaw[i]))
-            a = max(0.0, along - FINISH_LEN / 2 - RAMP_UP_LEN)
-            b = s - RAMP_UP_LEN - a - FINISH_LEN
-            assert b >= 0, 'a reta da largada é curta demais'
-            pieces.append({'piece': 'straight', 'length': RAMP_UP_LEN, 'slope': 'up'})
-            if a > 1e-6:
-                pieces.append({'piece': 'straight', 'length': a})
-            pieces.append({'piece': 'finish'})
-            if b > 1e-6:
-                pieces.append({'piece': 'straight', 'length': b})
-        elif i == ELEV_TO:
-            # a descida segue pela reta inteira até a próxima curva
-            pieces.append({'piece': 'straight', 'length': s, 'slope': 'down'})
-        else:
-            pieces.append({'piece': 'straight', 'length': s})
-    # elevado: tudo entre a subida e a descida
-    high = False
+            pieces.append({'piece': 'curve', 'radius': radii[i], 'turn': turns[i]})
+        if straights[i] > 1e-6:
+            pieces.append({'piece': 'straight', 'length': straights[i]})
+
+    # posições do esboço projetadas no eixo (distância desde o começo da lista)
+    y0 = math.radians(yaw[n - 1])
+    x0 = v[0][0] - math.sin(y0) * tang[0]
+    z0 = v[0][1] - math.cos(y0) * tang[0]
+    pts, _, _ = walk(pieces, x0, z0, yaw[n - 1], ds=0.25)
+    total = pts[-1][2]
+
+    def proj(px):
+        x, z = px[0] * SCALE, px[1] * SCALE
+        return min(pts, key=lambda p: (p[0] - x) ** 2 + (p[1] - z) ** 2)[2]
+
+    def split(at):
+        """Corta a peça que contém a distância `at`; numa curva, no módulo mais próximo."""
+        s0 = 0.0
+        for k, p in enumerate(pieces):
+            length = piece_len(p)
+            if s0 < at < s0 + length - 1e-6:
+                u = at - s0
+                if p['piece'] == 'curve':
+                    sign = 1 if p['turn'] > 0 else -1
+                    mods = round(abs(p['turn']) / STEP)
+                    m = round(u / length * mods)
+                    if m <= 0 or m >= mods:
+                        return
+                    a = dict(p, turn=sign * m * STEP)
+                    b = dict(p, turn=sign * (mods - m) * STEP)
+                else:
+                    a = dict(p, length=u)
+                    b = dict(p, length=length - u)
+                pieces[k:k + 1] = [a, b]
+                return
+            s0 += length
+
+    up0, up1 = proj(RAMP_UP[0]), proj(RAMP_UP[1])
+    dn0, dn1 = proj(RAMP_DOWN[0]), proj(RAMP_DOWN[1])
+    fin = proj(FINISH_AT)
+    for at in (up0, up1, dn0, dn1, fin - FINISH_LEN / 2, fin + FINISH_LEN / 2):
+        split(at % total)
+
+    def inside(s, a, b):
+        return (s - a) % total < (b - a) % total
+
+    s0 = 0.0
+    out = []
     for p in pieces:
-        if p.get('slope') == 'up':
-            high = True
-        elif p.get('slope') == 'down':
-            high = False
-        else:
-            p['high'] = high
+        mid = (s0 + piece_len(p) / 2) % total
+        s0 += piece_len(p)
+        if inside(mid, up0, up1):
+            p['slope'] = 'up'
+        elif inside(mid, dn0, dn1):
+            p['slope'] = 'down'
+        elif inside(mid, up1, dn0):
+            p['high'] = True
+        if p['piece'] == 'straight' and inside(mid, fin - FINISH_LEN / 2, fin + FINISH_LEN / 2) \
+                and abs(p['length'] - FINISH_LEN) < 0.01:
+            p = {'piece': 'finish', 'high': p.get('high', False)}
+        out.append(p)
+    assert any(p['piece'] == 'finish' for p in out), 'a largada tem de cair numa reta'
+    assert all(not (p['piece'] == 'finish' and p.get('slope')) for p in out)
+
     # junta retas seguidas iguais
     merged = []
-    for p in pieces:
+    for p in out:
         q = merged[-1] if merged else None
         if (q and p['piece'] == 'straight' and q['piece'] == 'straight'
                 and q.get('high') == p.get('high') and q.get('slope') == p.get('slope')):
             q['length'] += p['length']
+        elif (q and p['piece'] == 'curve' and q['piece'] == 'curve' and q['radius'] == p['radius']
+                and (q['turn'] > 0) == (p['turn'] > 0)
+                and q.get('high') == p.get('high') and q.get('slope') == p.get('slope')):
+            q['turn'] += p['turn']
         else:
             merged.append(p)
     return merged

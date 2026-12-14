@@ -52,8 +52,8 @@ const TRACK_PIECES = trackData.pieces as TrackPiece[];
 
 interface NpcTruck {
   key: string;
-  /** Célula da grade (de 10 unidades) com a barraca onde o caminhão fica. */
-  cell: [number, number];
+  /** Célula da grade (de 10 unidades) onde o caminhão deveria ficar; ele vai para a célula livre mais próxima. */
+  near: [number, number];
   /** Giro da barraca, em quartos de volta. */
   tentQuarters: number;
   y: number;
@@ -62,9 +62,9 @@ interface NpcTruck {
 
 // Caminhões estacionados nas barracas do meio da pista.
 const NPC_TRUCKS: NpcTruck[] = [
-  { key: 'vehicle-truck-green', cell: [10, 14], tentQuarters: 2, y: -0.01, rotDeg: 98.0 },
-  { key: 'vehicle-truck-purple', cell: [12, 16], tentQuarters: 3, y: -0.14, rotDeg: 0.0 },
-  { key: 'vehicle-truck-red', cell: [9, 17], tentQuarters: 3, y: -0.15, rotDeg: 155.9 },
+  { key: 'vehicle-truck-green', near: [8, 13], tentQuarters: 2, y: -0.01, rotDeg: 98.0 },
+  { key: 'vehicle-truck-purple', near: [10, 13], tentQuarters: 3, y: -0.14, rotDeg: 0.0 },
+  { key: 'vehicle-truck-red', near: [9, 14], tentQuarters: 3, y: -0.15, rotDeg: 155.9 },
 ];
 
 /** Uma peça já posicionada: entrada (x, z) em unidades do modelo e direção yaw (rad). */
@@ -369,13 +369,14 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
     if (source) placeModel(source, trackGroup, 0, 0.5, 0, 0);
   }
 
-  const buildings = scenery.buildings.map((b) => ({ x: b.x * S, z: b.y * S, half: b.half * S }));
+  // `angle` é o giro do prédio no esboço (eixo y para baixo = +Z); o giro em Y do modelo é o oposto
+  const buildings = scenery.buildings.map((b) => ({ x: b.x * S, z: b.y * S, half: b.half * S, yaw: -(b.angle ?? 0) * DEG }));
 
   for (const b of buildings) {
     const source = sources['decoration-building'];
 
     if (!source) continue;
-    const m = placeModel(source, trackGroup, b.x, 0.5, b.z, 0);
+    const m = placeModel(source, trackGroup, b.x, 0.5, b.z, b.yaw);
     const k = b.half / 5;
 
     m.scale.set(k, k, k);
@@ -400,12 +401,13 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
   const pad = 4;
   const half = CELL_RAW / 2;
 
+  // 1) células livres: o quadrado inteiro fica fora da pista (com folga), dos lagos e dos prédios
+  const freeCells: { gx: number; gz: number; dist: number }[] = [];
+
   for (let gz = gMinZ - pad; gz <= gMaxZ + pad; gz++) {
     for (let gx = gMinX - pad; gx <= gMaxX + pad; gx++) {
       const px = (gx + 0.5) * CELL_RAW;
       const pz = (gz + 0.5) * CELL_RAW;
-
-      // célula livre só se o quadrado inteiro fica fora da pista (com folga), dos lagos e dos prédios
       let free = true;
 
       for (const s of samples) {
@@ -419,51 +421,82 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
       }
 
       if (free && lakes.some((poly) => distToPolygon(px, pz, poly) < half * Math.SQRT2)) free = false;
-      if (free && buildings.some((b) => Math.abs(b.x - px) < b.half + half && Math.abs(b.z - pz) < b.half + half)) free = false;
+      // prédio girado: a célula fica ocupada se o centro dela está a menos de meia diagonal do quadrado do prédio
+      if (free && buildings.some((b) => Math.hypot(b.x - px, b.z - pz) < (b.half + half) * Math.SQRT2)) free = false;
       if (!free) continue;
 
       const distX = gx < gMinX ? gMinX - gx : gx > gMaxX ? gx - gMaxX : 0;
       const distZ = gz < gMinZ ? gMinZ - gz : gz > gMaxZ ? gz - gMaxZ : 0;
-      const dist = Math.max(distX, distZ);
 
-      let key = 'decoration-forest';
-      let yawQuarters = 0;
-
-      if (dist <= 1) {
-        const h = pseudoHash(gx, gz);
-        const truck = NPC_TRUCKS.find((t) => t.cell[0] === gx && t.cell[1] === gz);
-
-        if (truck) {
-          key = 'decoration-tents';
-          yawQuarters = truck.tentQuarters;
-        } else if (h % 11 === 0) {
-          key = 'decoration-tents';
-          yawQuarters = h % 4;
-        } else {
-          key = 'decoration-empty';
-        }
-      }
-
-      const source = sources[key];
-
-      if (!source || (!SHOW_TREES && (key === 'decoration-forest' || key === 'decoration-empty'))) continue;
-
-      placeModel(source, trackGroup, px, 0.5, pz, (yawQuarters * Math.PI) / 2);
+      freeCells.push({ gx, gz, dist: Math.max(distX, distZ) });
     }
+  }
+
+  // 2) cada caminhão fica na célula livre de dentro da pista mais próxima da desejada, numa barraca
+  const truckCells = new Map<string, NpcTruck>();
+  const truckAt = new Map<NpcTruck, [number, number]>();
+
+  for (const npc of NPC_TRUCKS) {
+    let best: { gx: number; gz: number } | null = null;
+    let bestD = Infinity;
+
+    for (const c of freeCells) {
+      if (c.dist > 0 || truckCells.has(`${c.gx},${c.gz}`)) continue;
+      const d = Math.hypot(c.gx - npc.near[0], c.gz - npc.near[1]);
+
+      if (d < bestD) {
+        bestD = d;
+        best = c;
+      }
+    }
+
+    if (!best) continue;
+    truckCells.set(`${best.gx},${best.gz}`, npc);
+    truckAt.set(npc, [best.gx, best.gz]);
+  }
+
+  // 3) decoração: floresta longe da pista; perto dela, grama e algumas barracas
+  for (const { gx, gz, dist } of freeCells) {
+    const px = (gx + 0.5) * CELL_RAW;
+    const pz = (gz + 0.5) * CELL_RAW;
+    let key = 'decoration-forest';
+    let yawQuarters = 0;
+
+    if (dist <= 1) {
+      const h = pseudoHash(gx, gz);
+      const truck = truckCells.get(`${gx},${gz}`);
+
+      if (truck) {
+        key = 'decoration-tents';
+        yawQuarters = truck.tentQuarters;
+      } else if (h % 11 === 0) {
+        key = 'decoration-tents';
+        yawQuarters = h % 4;
+      } else {
+        key = 'decoration-empty';
+      }
+    }
+
+    const source = sources[key];
+
+    if (!source || (!SHOW_TREES && (key === 'decoration-forest' || key === 'decoration-empty'))) continue;
+
+    placeModel(source, trackGroup, px, 0.5, pz, (yawQuarters * Math.PI) / 2);
   }
 
   // Caminhões estacionados ficam em `parent`, fora do grupo escalado da pista
   for (const npc of NPC_TRUCKS) {
     const source = sources[npc.key];
+    const cell = truckAt.get(npc);
 
-    if (!source) continue;
+    if (!source || !cell) continue;
 
     const npcRoot = placeModel(
       source,
       parent,
-      (npc.cell[0] + 0.5) * CELL_RAW * GRID_SCALE,
+      (cell[0] + 0.5) * CELL_RAW * GRID_SCALE,
       npc.y,
-      (npc.cell[1] + 0.5) * CELL_RAW * GRID_SCALE,
+      (cell[1] + 0.5) * CELL_RAW * GRID_SCALE,
       ((npc.rotDeg + 180) * Math.PI) / 180,
     );
 
