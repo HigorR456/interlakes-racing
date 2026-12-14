@@ -124,7 +124,8 @@ view3d.root.addChild(sun);
 const ground = new Mesh3D({
   geometry: new PlaneGeometry({ width: trackW + 200, height: trackD + 200 }),
   material: new Material3D({
-    baseColor: 0x6b7268,
+    // mesma grama das peças de decoração: aparece entre a pista (que agora tem curvas e diagonais) e a grade
+    baseColor: 0x328260,
     metallic: 0.0,
     roughness: 0.9,
   }),
@@ -151,7 +152,7 @@ for (const wall of track.walls) {
 }
 
 for (const deck of track.decks) {
-  physics.addStaticBox(deck);
+  physics.addStaticFloor(deck);
 }
 
 // -- Audio --
@@ -171,7 +172,7 @@ window.addEventListener('pointerdown', unlockAudio);
 
 // -- Vehicle --
 
-const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spawn);
+const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spawn, track.spawnYaw);
 
 view3d.root.addChild(vehicle.container);
 
@@ -212,7 +213,7 @@ const particles = new SmokeTrails(view3d.root, smokeTexture);
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody, lapTimer };
 
 // -- Painel de teste das sombras (teclas 1 a 9, H esconde) --
 //

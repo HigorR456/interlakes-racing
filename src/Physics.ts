@@ -76,6 +76,19 @@ export class PhysicsWorld {
     });
   }
 
+  /** Piso (trecho elevado ou rampa): tem o mesmo atrito do chão, senão a esfera do carro gira sem sair do lugar. */
+  public addStaticFloor(spec: WallSpec): void {
+    rigidBody.create(this.world, {
+      shape: box.create({ halfExtents: spec.halfExtents }),
+      motionType: MotionType.STATIC,
+      objectLayer: this.OL_STATIC,
+      position: spec.position,
+      quaternion: spec.quaternion,
+      friction: 5.0,
+      restitution: 0.0,
+    });
+  }
+
   public addStaticBox(spec: WallSpec): void {
     rigidBody.create(this.world, {
       shape: box.create({ halfExtents: spec.halfExtents }),

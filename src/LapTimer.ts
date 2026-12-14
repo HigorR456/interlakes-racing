@@ -67,7 +67,7 @@ export class LapTimer {
   private _running = false;
 
   private _prevForwardProj: number | null = null;
-  private readonly _visited = new Set<string>();
+  private readonly _visited = new Set<number>();
 
   private _flashTime = 0;
   private _flashColor = 0xffffff;
@@ -152,11 +152,15 @@ export class LapTimer {
     this._currentText.text = formatTime(this._currentLapTime);
 
     const cellSize = this._track.cellSize;
-    const gx = Math.floor(position.x / cellSize);
-    const gz = Math.floor(position.z / cellSize);
-    const key = `${gx},${gz}`;
+    const r2 = this._track.checkpointRadius * this._track.checkpointRadius;
 
-    if (this._track.requiredCellKeys.has(key)) this._visited.add(key);
+    // checkpoints ao longo do eixo da pista: a volta só vale se o carro passou por todos
+    this._track.checkpoints.forEach((c, i) => {
+      const cx = position.x - c.x;
+      const cz = position.z - c.z;
+
+      if (cx * cx + cz * cz < r2) this._visited.add(i);
+    });
 
     const dx = position.x - this._track.finishCenter.x;
     const dz = position.z - this._track.finishCenter.z;
@@ -170,7 +174,7 @@ export class LapTimer {
       const crossedForward = this._prevForwardProj < 0 && forwardProj >= 0;
 
       if (onLine && noTeleport && crossedForward) {
-        if (this._visited.size === this._track.requiredCellKeys.size) {
+        if (this._visited.size === this._track.checkpoints.length) {
           this._completeLap();
         }
         this._visited.clear();

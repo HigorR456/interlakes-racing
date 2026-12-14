@@ -62,10 +62,14 @@ export class Vehicle {
   public readonly physics: PhysicsWorld;
   /** Onde o carro nasce e volta a nascer ao cair da pista. */
   private readonly _spawn: [number, number, number];
+  /** Direção (rad) em que o carro nasce. */
+  private readonly _spawnYaw: number;
 
-  constructor(source: Scene3DSource, physics: PhysicsWorld, spawn: [number, number, number]) {
+  constructor(source: Scene3DSource, physics: PhysicsWorld, spawn: [number, number, number], spawnYaw = 0) {
     this.physics = physics;
     this._spawn = spawn;
+    this._spawnYaw = spawnYaw;
+    this.yaw = spawnYaw;
     this.spherePos.set(spawn[0], spawn[1], spawn[2]);
 
     this.container = new Container3D();
@@ -172,7 +176,7 @@ export class Vehicle {
       this.linearSpeed = 0;
       this.angularSpeed = 0;
       this.acceleration = 0;
-      this.yaw = 0;
+      this.yaw = this._spawnYaw;
     }
 
     this.container.position.set(this.spherePos.x, this.spherePos.y - 0.5, this.spherePos.z);

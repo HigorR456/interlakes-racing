@@ -7,12 +7,14 @@ Saídas em assets/:
   Textures/building.png         fachada branca com janelas pretas
   track-ramp.glb                reta em rampa (sobe em direção a +Z local)
   track-straight-high.glb       reta elevada
-  track-corner-high.glb         curva elevada
   track-finish-high.glb         largada elevada
-  decoration-lake.glb           um bloco de água (a célula inteira)
+  track-curve-r{R}-{l|r}.glb    módulo de curva de 7,5° com raio R (l = esquerda, r = direita)
+  track-curve-r{R}-{l|r}-high.glb   o mesmo módulo, elevado
+  decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
+  decoration-lake-right.glb     lago da direita
   decoration-building.glb       prédio branco
 
-ELEV precisa ser igual a ELEV em src/Track.ts.
+ELEV, CURVE_RADII e CURVE_STEP precisam bater com src/Track.ts e tools/design_track.py.
 Requer Pillow.
 """
 import io
@@ -24,6 +26,12 @@ from PIL import Image
 
 A = 'assets/'
 ELEV = 3.0  # altura da parte elevada, em unidades do modelo (a célula tem 10)
+CURVE_RADII = [8, 12, 18, 26, 36]  # raios do eixo da pista, em unidades do modelo
+CURVE_STEP = 7.5  # graus de cada módulo de curva
+# Lagos: contornos em pixels do esboço, em src/scenery.json (o mesmo arquivo que src/Track.ts lê).
+SCENERY = json.load(open('src/scenery.json'))
+LAKE_SCALE = SCENERY['scale']
+LAKES = SCENERY['lakes']
 
 
 # --------------------------------------------------------------------------- texturas
@@ -251,7 +259,7 @@ def make_track_pieces(track_png):
     def concrete(_name):
         return gray
 
-    for name, src in (('straight', 'track-straight'), ('corner', 'track-corner'), ('finish', 'track-finish')):
+    for name, src in (('straight', 'track-straight'), ('finish', 'track-finish')):
         m = read_glb(A + src + '.glb')
         out = Mesh()
         out.add_mesh(m, lift(ELEV))
@@ -275,19 +283,161 @@ def make_track_pieces(track_png):
     write_glb(A + 'track-ramp.glb', out, track_png, sampler=sampler)
 
 
+# --------------------------------------------------------------------------- curvas
+
+# Perfil da pista, tirado de track-straight.glb (metade de x >= 0; a outra metade é espelhada).
+# Cada face: (x0, y0, x1, y1, uv0, uv1, normal 2D (nx, ny)); uv em pixels da paleta 512x512.
+# 'Z' marca a zebra: a cor alterna ao longo da pista.
+ASPHALT = (112, 499)
+PROFILE = [
+    (0.0, 0.0, 3.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.0, 0.0, 3.25, 0.0, (304, 499), (304, 499), (0, 1)),            # linha branca
+    (3.25, 0.0, 3.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.5, 0.0, 3.6, 0.1, (240, 371), (240, 269), (-0.71, 0.71)),       # linha lateral (azul clara)
+    (3.6, 0.1, 3.9, 0.1, (240, 269), (240, 269), (0, 1)),
+    (3.9, 0.1, 4.0, 0.0, (240, 269), (240, 371), (0.71, 0.71)),
+    (4.0, 0.0, 4.5, 0.0, 'Z', 'Z', (0, 1)),                             # zebra verde e amarela
+    (4.5, 0.0, 4.6, 0.75, (304, 499), (304, 397), (-0.85, 0.5)),      # muro
+    (4.6, 0.75, 4.9, 0.75, (304, 397), (304, 397), (0, 1)),
+    (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
+]
+ZEBRA = [(368, 371), (368, 499)]  # verde, amarelo (depois da troca de cores da paleta)
+STRIPE = 10.0 / 6.0  # comprimento de uma listra da zebra na reta original
+GRAY = (140, 450)
+
+
+def curve_module(R, high):
+    """Módulo de curva para a esquerda (centro em +X): entra na origem rumo a +Z e gira CURVE_STEP."""
+    a = math.radians(CURVE_STEP)
+    dy = ELEV if high else 0.0
+    # listras: meia listra verde em cada ponta e um número ímpar de listras inteiras no meio,
+    # como na reta original, para as peças emendarem sem quebrar a alternância
+    k = max(1, int(round(R * a / STRIPE - 1)))
+    if k % 2 == 0:
+        k += 1
+    edges = [0.0, 0.5 / (k + 1)] + [(1.5 + j) / (k + 1) for j in range(k)] + [1.0]
+    edges = sorted(set(round(e, 9) for e in edges))
+    out = Mesh()
+
+    def at(t, x, y):
+        phi = a * t
+        return (R - (R - x) * math.cos(phi), y + dy, (R - x) * math.sin(phi))
+
+    def nrm(t, nx, ny):
+        phi = a * t
+        return (nx * math.cos(phi), ny, -nx * math.sin(phi))
+
+    for side in (1, -1):
+        for x0, y0, x1, y1, uv0, uv1, (nx, ny) in PROFILE:
+            if x0 == 0.0 and side < 0:
+                x0s, x1s = 0.0, -x1
+            else:
+                x0s, x1s = side * x0, side * x1
+            nxs = side * nx
+            r_out = R + max(abs(x0s), abs(x1s))
+            # subdivisões: bordas das listras mais passos de no máximo 0,6 no lado de fora
+            steps = max(2, int(math.ceil(r_out * a / 0.6)))
+            ts = sorted(set([round(j / steps, 9) for j in range(steps + 1)] + edges))
+            for j in range(len(ts) - 1):
+                t0, t1 = ts[j], ts[j + 1]
+                if uv0 == 'Z':
+                    mid = (t0 + t1) / 2
+                    stripe = next(i for i in range(len(edges) - 1) if edges[i] <= mid <= edges[i + 1])
+                    c = ZEBRA[0] if (stripe % 2 == 0) else ZEBRA[1]
+                    u0 = u1 = (c[0] / 512, c[1] / 512)
+                else:
+                    u0, u1 = (uv0[0] / 512, uv0[1] / 512), (uv1[0] / 512, uv1[1] / 512)
+                p = [at(t0, x0s, y0), at(t0, x1s, y1), at(t1, x1s, y1), at(t1, x0s, y0)]
+                uvs = [u0, u1, u1, u0]
+                base = len(out.pos)
+                for q, (tt, uu) in zip(p, ((t0, u0), (t0, u1), (t1, u1), (t1, u0))):
+                    out.pos.append(q)
+                    out.nor.append(nrm(tt, nxs, ny))
+                    out.uv.append(uu)
+                if side > 0:
+                    out.idx += [base, base + 2, base + 1, base, base + 3, base + 2]
+                else:
+                    out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+        if high:
+            # parede de concreto embaixo do muro, do chão até o tabuleiro
+            xs = side * 5.0
+            steps = max(2, int(math.ceil((R + 5) * a / 1.0)))
+            for j in range(steps):
+                t0, t1 = j / steps, (j + 1) / steps
+                p = [at(t0, xs, -0.4 - dy), at(t1, xs, -0.4 - dy), at(t1, xs, -0.03), at(t0, xs, -0.03)]
+                base = len(out.pos)
+                for q, tt in zip(p, (t0, t1, t1, t0)):
+                    out.pos.append(q)
+                    out.nor.append(nrm(tt, side, 0))
+                    out.uv.append((GRAY[0] / 512, GRAY[1] / 512))
+                out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return out
+
+
+def mirror(m):
+    out = Mesh()
+    out.pos = [(-p[0], p[1], p[2]) for p in m.pos]
+    out.nor = [(-n[0], n[1], n[2]) for n in m.nor]
+    out.uv = list(m.uv)
+    for t in range(0, len(m.idx), 3):
+        a, b, c = m.idx[t:t + 3]
+        out.idx += [a, c, b]
+    return out
+
+
+def make_curves(track_png):
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    for R in CURVE_RADII:
+        for high in (False, True):
+            left = curve_module(R, high)
+            suffix = '-high' if high else ''
+            write_glb(A + f'track-curve-r{R}-l{suffix}.glb', left, track_png, sampler=sampler)
+            write_glb(A + f'track-curve-r{R}-r{suffix}.glb', mirror(left), track_png, sampler=sampler)
+
+
 # --------------------------------------------------------------------------- lago e prédio
 
-def make_lake(tex):
+def chaikin(pts, rounds=3):
+    """Arredonda um polígono fechado."""
+    for _ in range(rounds):
+        out = []
+        for i in range(len(pts)):
+            (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % len(pts)]
+            out += [(0.75 * x0 + 0.25 * x1, 0.75 * z0 + 0.25 * z1), (0.25 * x0 + 0.75 * x1, 0.25 * z0 + 0.75 * z1)]
+        pts = out
+    return pts
+
+
+def make_lake(name, outline, tex):
+    """Lago em coordenadas absolutas (unidades do modelo): água lisa até o contorno, com borda."""
+    pts = chaikin([(x * LAKE_SCALE, z * LAKE_SCALE) for x, z in outline])
+    cx = sum(p[0] for p in pts) / len(pts)
+    cz = sum(p[1] for p in pts) / len(pts)
     out = Mesh()
-    h = 4.995
+    water_y = 0.05
+    tile = 6.0  # a textura da água repete a cada 6 unidades
 
-    def uv(name):
-        if name == '+y':
-            return [(0, 1), (1, 1), (1, 0), (0, 0)]
-        return (0.05, 0.05)
+    def wuv(x, z):
+        return (x / tile, z / tile)
 
-    out.box(-h, -0.4, -h, h, 0.06, h, uv, bottom=False)
-    write_glb(A + 'decoration-lake.glb', out, tex, rough=0.25)
+    # água (leque a partir do centro: os contornos são convexos o bastante)
+    base = len(out.pos)
+    out.pos.append((cx, water_y, cz))
+    out.nor.append((0, 1, 0))
+    out.uv.append(wuv(cx, cz))
+    for x, z in pts:
+        out.pos.append((x, water_y, z))
+        out.nor.append((0, 1, 0))
+        out.uv.append(wuv(x, z))
+    n = len(pts)
+    for i in range(n):
+        out.idx += [base, base + 1 + (i + 1) % n, base + 1 + i]
+    # borda até abaixo do chão, para não aparecer fresta
+    for i in range(n):
+        b0, b1 = pts[i], pts[(i + 1) % n]
+        out.quad((b0[0], water_y, b0[1]), (b1[0], water_y, b1[1]), (b1[0], -0.4, b1[1]), (b0[0], -0.4, b0[1]),
+                 (0, 1, 0), [wuv(*b0), wuv(*b1), wuv(*b1), wuv(*b0)])
+    write_glb(A + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
 
 
 def make_building(tex):
@@ -322,5 +472,8 @@ def make_building(tex):
 if __name__ == '__main__':
     track_png = recolor_track_palette()
     make_track_pieces(track_png)
-    make_lake(make_lake_texture())
+    make_curves(track_png)
+    lake_png = make_lake_texture()
+    for name, outline in LAKES.items():
+        make_lake(name, outline, lake_png)
     make_building(make_building_texture())
