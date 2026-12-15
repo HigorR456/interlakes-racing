@@ -61,10 +61,41 @@ const TRACK_PIECES = trackData.pieces as TrackPiece[];
  *   clearCells  células da grade de decoração dentro das áreas de escape: ficam sem árvores
  *   terrain     grama elevada das áreas de escape ao lado das rampas: grade de alturas
  *               (modelo decoration-escape-terrain; aqui vira piso físico)
+ *   plateau     chão elevado fora da pista (além dos muros), que acompanha a rampa: mesma grade, só
+ *               visual (modelo decoration-plateau); árvores, barracas e prédios sobem com ele
  */
 const OPEN_SIDES = barriers.open as { side: number; from: number; to: number }[];
 const ESCAPE_WALLS = barriers.walls as [number, number, number][][];
 const ESCAPE_TERRAIN = barriers.terrain as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
+const PLATEAU = barriers.plateau as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
+const PLATEAU_H = new Map<number, number>();
+
+for (const [iz, ix0, hs] of PLATEAU.rows) hs.forEach((h, j) => PLATEAU_H.set(iz * 100000 + ix0 + j, h));
+
+/** Altura do chão elevado (unidades do modelo) no ponto; 0 fora dele. */
+function plateauHeight(x: number, z: number): number {
+  const fx = (x - PLATEAU.x0) / PLATEAU.step;
+  const fz = (z - PLATEAU.z0) / PLATEAU.step;
+  const ix = Math.floor(fx);
+  const iz = Math.floor(fz);
+  const u = fx - ix;
+  const v = fz - iz;
+  const at = (i: number, k: number) => PLATEAU_H.get(k * 100000 + i) ?? 0;
+
+  return (at(ix, iz) * (1 - u) + at(ix + 1, iz) * u) * (1 - v) + (at(ix, iz + 1) * (1 - u) + at(ix + 1, iz + 1) * u) * v;
+}
+
+/** Menor altura do chão elevado num quadrado de meio-lado `half` (o modelo fica todo por baixo da grama). */
+function plateauMin(x: number, z: number, half: number): number {
+  let h = Infinity;
+
+  for (let i = -2; i <= 2; i++) {
+    for (let k = -2; k <= 2; k++) h = Math.min(h, plateauHeight(x + (i * half) / 2, z + (k * half) / 2));
+  }
+
+  return h;
+}
+
 const CLEAR_CELLS = new Set((barriers.clearCells as [number, number][]).map(([x, z]) => `${x},${z}`));
 
 interface NpcTruck {
@@ -409,6 +440,7 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
   // barreiras das áreas de escape: um modelo só, em coordenadas absolutas
   if (sources['track-barriers']) placeModel(sources['track-barriers'], trackGroup, 0, 0.5, 0, 0);
   if (sources['decoration-escape-terrain']) placeModel(sources['decoration-escape-terrain'], trackGroup, 0, 0.5, 0, 0);
+  if (sources['decoration-plateau']) placeModel(sources['decoration-plateau'], trackGroup, 0, 0.5, 0, 0);
 
   for (const name of Object.keys(scenery.lakes)) {
     const source = sources[`decoration-lake-${name}`];
@@ -423,7 +455,7 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
     const source = sources['decoration-building'];
 
     if (!source) continue;
-    const m = placeModel(source, trackGroup, b.x, 0.5, b.z, b.yaw);
+    const m = placeModel(source, trackGroup, b.x, 0.5 + plateauMin(b.x, b.z, b.half), b.z, b.yaw);
     const k = b.half / 5;
 
     m.scale.set(k, k, k);
@@ -530,7 +562,10 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
 
     if (!source || (!SHOW_TREES && (key === 'decoration-forest' || key === 'decoration-empty'))) continue;
 
-    placeModel(source, trackGroup, px, 0.5, pz, (yawQuarters * Math.PI) / 2);
+    // no chão elevado a célula fica logo abaixo da grama (as árvores atravessam a malha dele)
+    const lift = plateauMin(px, pz, CELL_RAW / 2);
+
+    placeModel(source, trackGroup, px, 0.5 + (lift > 0.01 ? lift - 0.03 : 0), pz, (yawQuarters * Math.PI) / 2);
   }
 
   // Caminhões estacionados ficam em `parent`, fora do grupo escalado da pista
@@ -540,11 +575,12 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
 
     if (!source || !cell) continue;
 
+    const lift = plateauMin((cell[0] + 0.5) * CELL_RAW, (cell[1] + 0.5) * CELL_RAW, CELL_RAW / 2);
     const npcRoot = placeModel(
       source,
       parent,
       (cell[0] + 0.5) * CELL_RAW * GRID_SCALE,
-      npc.y,
+      npc.y + (lift > 0.01 ? lift - 0.03 : 0) * GRID_SCALE,
       (cell[1] + 0.5) * CELL_RAW * GRID_SCALE,
       ((npc.rotDeg + 180) * Math.PI) / 180,
     );

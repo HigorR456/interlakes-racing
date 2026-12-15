@@ -678,9 +678,10 @@ def make_barriers(track_png):
     write_glb(A + 'track-barriers.glb', out, track_png, sampler=sampler)
 
 
-def terrain_grid():
-    """Grade de alturas da grama elevada (src/barriers.json): {(ix, iz): altura}, x0, z0, passo."""
-    t = json.load(open('src/barriers.json')).get('terrain')
+def terrain_grid(key='terrain'):
+    """Grade de alturas de src/barriers.json ('terrain': grama das áreas de escape; 'plateau': chão
+    elevado fora da pista): {(ix, iz): altura}, x0, z0, passo."""
+    t = json.load(open('src/barriers.json')).get(key)
     if not t or not t['rows']:
         return None
     nodes = {}
@@ -690,22 +691,51 @@ def terrain_grid():
     return nodes, t['x0'], t['z0'], t['step']
 
 
-def make_terrain():
-    """Grama das áreas de escape que sobe junto com a rampa: malha sobre a grade de alturas, com a
-    mesma cor do chão (0x328260 em src/racing.example.ts)."""
-    g = terrain_grid()
-    if not g:
-        return
+def nearest_on_lines(x, z, lines):
+    """Ponto mais perto (e a distância) nas linhas [(x, z), ...]."""
+    best = (math.inf, None)
+    for line in lines:
+        for a, b in zip(line, line[1:]):
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            t = max(0.0, min(1.0, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz or 1e-9)))
+            q = (a[0] + dx * t, a[1] + dz * t)
+            d = math.hypot(q[0] - x, q[1] - z)
+            if d < best[0]:
+                best = (d, q)
+    return best
+
+
+def height_mesh(g, skirt=False, snap=None):
+    """Malha sobre a grade de alturas, com a mesma cor do chão (0x328260 em src/racing.example.ts).
+    skirt: nas beiras, uma parede da altura da grama até o chão (a beira do mapa não fica oca).
+    snap: linhas das barreiras; os nós da beira da malha perto delas vão para o eixo da barreira, e a
+    grama termina reta embaixo dela (sem degraus da grade aparecendo dos lados)."""
     nodes, x0, z0, step = g
-    im = Image.new('RGBA', (4, 4), (0x32, 0x82, 0x60, 255))
-    tex = png_bytes(im)
     out = Mesh()
     index = {}
 
     def h(ix, iz):
         return nodes[(ix, iz)]
 
-    for (ix, iz), hv in nodes.items():
+    quads = set()
+    for (ix, iz) in nodes:
+        quad = [(ix, iz), (ix + 1, iz), (ix + 1, iz + 1), (ix, iz + 1)]
+        if all(q in nodes for q in quad) and max(h(*q) for q in quad) >= 0.005:
+            quads.add((ix, iz))
+    used = {}
+    for (ix, iz) in quads:
+        for q in ((ix, iz), (ix + 1, iz), (ix + 1, iz + 1), (ix, iz + 1)):
+            used[q] = used.get(q, 0) + 1
+    # só para escolher os nós que encostam numa barreira: perto de alguma linha
+    near_lines = []
+    if snap:
+        xs_ = [x0 + ix * step for ix, _ in used]
+        zs_ = [z0 + iz * step for _, iz in used]
+        box = (min(xs_) - 2, min(zs_) - 2, max(xs_) + 2, max(zs_) + 2)
+        near_lines = [ln for ln in snap if any(box[0] <= x <= box[2] and box[1] <= z <= box[3] for x, z in ln)]
+
+    for (ix, iz) in used:
+        hv = nodes[(ix, iz)]
         # normal pelas diferenças com os vizinhos
         hx0 = nodes.get((ix - 1, iz), hv)
         hx1 = nodes.get((ix + 1, iz), hv)
@@ -713,19 +743,54 @@ def make_terrain():
         hz1 = nodes.get((ix, iz + 1), hv)
         nx, nz = -(hx1 - hx0) / (2 * step), -(hz1 - hz0) / (2 * step)
         nl = math.sqrt(nx * nx + 1 + nz * nz)
+        px, pz = x0 + ix * step, z0 + iz * step
+        if near_lines:
+            # nós da beira e os que caem embaixo da barreira (mesmo os do meio da malha) vão para o eixo
+            d, q = nearest_on_lines(px, pz, near_lines)
+            if d < (max(1.6 * step, 1.15) if used[(ix, iz)] < 4 else 1.15):
+                px, pz = q
         index[(ix, iz)] = len(out.pos)
-        out.pos.append((x0 + ix * step, hv, z0 + iz * step))
+        out.pos.append((px, hv, pz))
         out.nor.append((nx / nl, 1 / nl, nz / nl))
         out.uv.append((0.5, 0.5))
-    for (ix, iz) in nodes:
-        quad = [(ix, iz), (ix + 1, iz), (ix + 1, iz + 1), (ix, iz + 1)]
-        if not all(q in nodes for q in quad) or max(h(*q) for q in quad) < 0.005:
-            continue
-        a, b, c, d = (index[q] for q in quad)
+    for (ix, iz) in quads:
+        a, b, c, d = (index[q] for q in ((ix, iz), (ix + 1, iz), (ix + 1, iz + 1), (ix, iz + 1)))
         # face para cima (x para a direita, z para baixo visto de cima)
         out.idx += [a, d, c, a, c, b]
-    write_glb(A + 'decoration-escape-terrain.glb', out, tex, rough=0.9,
+    if skirt:
+        # cada lado de quadrado sem vizinho do outro lado vira parede até o chão, virada para fora
+        for (ix, iz) in quads:
+            for (dx, dz), (p0, p1), nrm in (((0, -1), ((ix, iz), (ix + 1, iz)), (0, -1)),
+                                            ((1, 0), ((ix + 1, iz), (ix + 1, iz + 1)), (1, 0)),
+                                            ((0, 1), ((ix + 1, iz + 1), (ix, iz + 1)), (0, 1)),
+                                            ((-1, 0), ((ix, iz + 1), (ix, iz)), (-1, 0))):
+                if (ix + dx, iz + dz) in quads or max(h(*p0), h(*p1)) < 0.02:
+                    continue
+                base = len(out.pos)
+                for q, top in ((p0, True), (p1, True), (p1, False), (p0, False)):
+                    px, hv, pz = out.pos[index[q]]
+                    out.pos.append((px, hv if top else -0.2, pz))
+                    out.nor.append((nrm[0], 0.0, nrm[1]))
+                    out.uv.append((0.5, 0.5))
+                out.idx += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return out
+
+
+def write_grass(name, mesh):
+    im = Image.new('RGBA', (4, 4), (0x32, 0x82, 0x60, 255))
+    write_glb(A + name + '.glb', mesh, png_bytes(im), rough=0.9,
               sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
+
+
+def make_terrain():
+    """Grama das áreas de escape que sobe junto com a rampa, e o chão elevado fora da pista."""
+    snap = [[(p[0], p[1]) for p in w] for w in json.load(open('src/barriers.json'))['walls']]
+    g = terrain_grid('terrain')
+    if g:
+        write_grass('decoration-escape-terrain', height_mesh(g, snap=snap))
+    g = terrain_grid('plateau')
+    if g:
+        write_grass('decoration-plateau', height_mesh(g, skirt=True, snap=snap))
 
 
 # --------------------------------------------------------------------------- lago e prédio

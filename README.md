@@ -37,7 +37,7 @@ O padrão é um único mapa fixo sobre a pista, que não pisca. As cascatas orig
 
 ## Pista
 
-O traçado segue o esboço (sentido anti-horário): reta elevada à esquerda com a largada, bico embaixo, reta oposta subindo pela direita, o "W" no meio e o lóbulo de cima. As transições entre o chão e o elevado são longas: a subida ocupa a curva grande de cima à esquerda e a descida começa logo depois da largada e vai até o bico de baixo. Nas rampas a grama das áreas de escape sobe junto com a pista. Dois lagos azuis e dois prédios brancos com janelas, girados na diagonal, completam o cenário.
+O traçado segue o esboço (sentido anti-horário): reta elevada à esquerda com a largada, bico embaixo, reta oposta subindo pela direita, o "W" no meio e o lóbulo de cima. As transições entre o chão e o elevado são longas: a subida ocupa a curva grande de cima à esquerda e a descida começa logo depois da largada e vai até o bico de baixo. Nas rampas a grama das áreas de escape sobe junto com a pista, e todo o chão do lado de fora (à esquerda da reta da largada, em volta da curva de cima à esquerda e abaixo do bico) fica na altura da pista mais próxima, com árvores, barracas e prédios em cima. Dois lagos azuis e dois prédios brancos com janelas, girados na diagonal, completam o cenário.
 
 A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts`: cada peça começa onde a anterior termina, na mesma direção. Por isso as retas ficam em qualquer ângulo, inclusive na diagonal, sem "escadinha" de curvas.
 
@@ -59,7 +59,7 @@ As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas 
 
 Em vários trechos a pista não tem muro de um dos lados (ou dos dois): o carro pode sair para a grama, e uma barreira mais afastada fecha a área. Na grama o carro anda a menos da metade da velocidade máxima (`GRASS_SPEED` e `GRASS_DRAG` em `src/Vehicle.ts`) e perde depressa a velocidade que trazia do asfalto. As áreas de escape ficam sem árvores nem barracas.
 
-Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir dos prints `tools/escape_sketch.webp` e `tools/escape_sketch2.webp`, aplicados nessa ordem: a pista vista de cima com riscos amarelos (muros e barreiras que saem) e vermelhos (barreiras novas; vermelho desenhado em cima de um muro da pista devolve esse muro). O script deixa as barreiras retas onde dá, arredonda os cantos e, onde a barreira encontra o muro da pista, segue reta na linha do muro e faz uma curva suave. Uma abertura que pega o começo de uma curva passa a começar no fim da reta anterior.
+Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir dos prints `tools/escape_sketch.webp` a `tools/escape_sketch4.webp`, aplicados nessa ordem: a pista vista de cima com riscos coloridos. Nos dois primeiros, amarelo tira muros e barreiras e vermelho põe barreiras novas (vermelho em cima de um muro da pista devolve esse muro); no terceiro, amarelo tira barreiras, laranja põe barreiras e a área fechada pelo risco magenta vira chão elevado; no quarto, vermelho em cima do muro da pista tira o muro. O que cada cor faz em cada print fica em `SKETCHES`, e barreiras desenhadas à mão (em unidades do modelo), em `EXTRA_LINES`. O script deixa as barreiras retas onde dá, arredonda os cantos e, onde a barreira encontra o muro da pista, segue reta na linha do muro e faz uma curva suave. Uma abertura que pega o começo de uma curva passa a começar no fim da reta anterior. Nenhuma barreira atravessa a pista: se a emenda no muro cortaria o asfalto, ela é refeita com curvas menores. A grama termina reta embaixo de cada barreira e entra um pouco sob a beira do asfalto, sem frestas.
 
 | Campo | O que é |
 |---|---|
@@ -67,13 +67,14 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 | `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (modelo `track-barriers`, mesmo perfil do muro da pista, sobre uma base de concreto onde a grama está elevada) |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
 | `terrain` | altura da grama das áreas de escape junto às rampas e ao elevado (grade de 0,5 unidade); vira o modelo `decoration-escape-terrain` e um piso de colisão |
+| `plateau` | chão elevado fora da pista, além dos muros e barreiras (grade de 1 unidade); vira o modelo `decoration-plateau`, só visual. As células de decoração em cima dele sobem junto |
 
 As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve-r{raio}-{l,r}-open-{l,r,lr}`.
 
 ### Ferramentas
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`.
-- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir do print anotado e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada). Rode depois do `design_track.py`.
-- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras e a grama elevada (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
+- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
+- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.
