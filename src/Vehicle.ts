@@ -41,25 +41,27 @@ export const VEHICLE_CONFIG = {
   WHEELBASE: 0.76,
   /** Ângulo máximo das rodas da frente parado / em baixa velocidade. */
   MAX_STEER_LOW: 35 * DEG,
-  /** Ângulo máximo das rodas da frente em velocidade muito alta. */
-  MAX_STEER_HIGH: 2.5 * DEG,
+  /** Ângulo máximo das rodas da frente em velocidade muito alta (o volante todo vira só isso). */
+  MAX_STEER_HIGH: 0.3 * DEG,
   /**
    * Velocidade (u/s) em que o ângulo máximo já caiu pela metade do caminho entre LOW e HIGH.
-   * Menor = a direção fica "dura" mais cedo. A transição é suave: 1 / (1 + (v / isto)²).
+   * Menor = a direção fica "dura" mais cedo. A transição é suave: 1 / (1 + (v / isto)^POWER).
    */
-  STEER_FALLOFF_SPEED: 2.5,
+  STEER_FALLOFF_SPEED: 4.5,
+  /** Quão íngreme é a queda: maior = vira bem até a média e fica bem mais duro em alta. */
+  STEER_FALLOFF_POWER: 3,
   /** Velocidade com que o volante vai até a posição pedida (fração do curso por segundo). */
-  STEER_SPEED: 3,
+  STEER_SPEED: 8,
   /** Velocidade com que o volante volta ao centro ao soltar (mais rápido que virar). */
-  STEER_RETURN_SPEED: 5,
+  STEER_RETURN_SPEED: 12,
   /** Inércia de rotação: quão rápido o giro real alcança o giro pedido pela direção (1/s). */
-  YAW_RESPONSE: 6,
+  YAW_RESPONSE: 14,
 
   // -- Aderência --
   /**
    * Força lateral máxima dos pneus (u/s²). Curvas que pedem menos que isso não escorregam;
    * acima disso a frente escorrega para fora (sai de frente, nunca de traseira).
-   * Referência: na velocidade máxima, com a direção toda, a curva pede ~13 (fica no limite).
+   * Referência: com a direção toda, a curva pede ~9 em velocidade média e ~6 na máxima.
    */
   MAX_LATERAL_ACCEL: 13,
   /**
@@ -241,7 +243,7 @@ export class Vehicle {
     this._steer += clamp(this.inputX - this._steer, -steerStep, steerStep);
 
     const speedAbs = Math.abs(vLongBefore);
-    const falloff = 1 / (1 + (speedAbs / C.STEER_FALLOFF_SPEED) ** 2);
+    const falloff = 1 / (1 + (speedAbs / C.STEER_FALLOFF_SPEED) ** C.STEER_FALLOFF_POWER);
     const maxSteer = lerp(C.MAX_STEER_HIGH, C.MAX_STEER_LOW, falloff);
 
     this.steerAngle = -this._steer * maxSteer;
