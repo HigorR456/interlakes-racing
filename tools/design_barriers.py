@@ -10,7 +10,8 @@ que cada cor quer dizer muda de print para print (ver SKETCHES); nos dois primei
   vermelho  barreiras novas (as antigas que ele cobre são trocadas por ele); sobre o muro da pista,
             o muro volta
 No terceiro, amarelo tira barreiras, laranja põe barreiras e a área fechada pelo risco magenta vira
-chão elevado; no quarto, vermelho sobre o muro da pista tira o muro. Barreiras que os prints não
+chão elevado; no quarto, vermelho sobre o muro da pista tira o muro; no quinto,
+amarelo tira barreiras e vermelho põe barreiras (sem mexer nos muros da pista). Barreiras que os prints não
 resolvem bem ficam em EXTRA_LINES (à mão, em unidades do modelo).
 
 Como funciona
@@ -65,13 +66,14 @@ SKETCHES = [
     ('tools/escape_sketch2.webp', {'open': 'yellow', 'remove': 'yellow', 'add': 'red', 'close': 'red'}),
     ('tools/escape_sketch3.webp', {'remove': 'yellow', 'add': 'orange', 'raise': 'magenta'}),
     ('tools/escape_sketch4.webp', {'open': 'red'}),
+    ('tools/escape_sketch5.webp', {'remove': 'yellow', 'add': 'red'}),
 ]
 
 # Barreiras feitas à mão (unidades do modelo), somadas às dos prints antes da limpeza. Cada item é
 # um ponto (x, z) ou um trecho que acompanha a pista: ('track', lado, s inicial, s final, lateral).
 EXTRA_LINES = [
     # contorna por fora o bico de baixo do lóbulo de cima e encontra a reta laranja do print 3
-    [('track', -1, 469.0, 476.0, -7.0), (108.4, 90.7)],
+    [('track', -1, 469.0, 476.0, -7.0), (109.5, 90.2)],
 ]
 
 
@@ -662,6 +664,14 @@ def main():
             drop.append(d < (5.1 if open_at(k, side) else 6.5))
         clipped += [pc for pc in split_where(line, drop) if length_of(pc) >= 2.0]
 
+    def poly_dist(q, line):
+        best = math.inf
+        for p0, p1 in zip(line, line[1:]):
+            dx, dz = p1[0] - p0[0], p1[1] - p0[1]
+            tt = max(0.0, min(1.0, ((q[0] - p0[0]) * dx + (q[1] - p0[1]) * dz) / (dx * dx + dz * dz or 1e-9)))
+            best = min(best, math.hypot(p0[0] + dx * tt - q[0], p0[1] + dz * tt - q[1]))
+        return best
+
     # junta linhas cujas pontas se encontram
     lines = [list(w) for w in clipped]
     while True:
@@ -674,8 +684,10 @@ def main():
                         d = math.hypot(pa[0] - pb[0], pa[1] - pb[1])
                         if best is not None and d >= best[0]:
                             continue
-                        # pontas bem perto juntam sempre; um pouco mais longe, se a emenda não cruza a pista
-                        if d < 3.0 or (d < 10.0 and all(
+                        # pontas bem perto juntam sempre; um pouco mais longe, se a emenda não cruza a pista e
+                        # a ponta não está mais perto do meio da outra linha (aí é um T, não uma emenda)
+                        if d < 3.0 or (d < 10.0 and poly_dist(pa, lines[b]) > 0.7 * d
+                                       and poly_dist(pb, lines[a]) > 0.7 * d and all(
                                 nearest(pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u)[0] > 5.5
                                 for u in np.linspace(0, 1, 9))):
                             best = (d, a, b, ea, eb)
@@ -694,7 +706,7 @@ def main():
     R_MAX = 9.0  # raio máximo das curvas das barreiras
     R_JOIN = 12.0  # raio da curva que emenda a barreira no muro da pista
 
-    def join_end(pts, min_m=0, r_scale=1.0, drop=True):
+    def join_end(pts, min_m=0, r_scale=1.0, drop=True, soft=False):
         """Emenda a última ponta no muro da pista: a barreira segue reta na direção do muro e faz
         uma curva aberta até a direção dela. Devolve a linha e o recuo do arco no penúltimo vértice."""
         x, z = pts[-1]
@@ -734,7 +746,8 @@ def main():
                 X = (J[0] - kdir[0] * T, J[1] - kdir[1] * T)
                 din = unit(X[0] - pts[m][0], X[1] - pts[m][1])
                 th = min(angle_between(din, kdir), math.radians(150))
-                T = min(R * math.tan(th / 2), clear)
+                # dobra pequena: curva mais aberta, para a emenda não parecer um bico
+                T = min(max(R * math.tan(th / 2), min(6.0, R) if soft else 0.0), clear)
             X = (J[0] - kdir[0] * T, J[1] - kdir[1] * T)
             # vértices dentro da curva saem (a reta vai direto até onde a curva começa)
             if drop and m > min_m and math.hypot(X[0] - pts[m][0], X[1] - pts[m][1]) < 1.8 * T:
@@ -756,16 +769,30 @@ def main():
                 best = min(best, math.hypot(p0[0] + dx * tt - q[0], p0[1] + dz * tt - q[1]))
         return best
 
-    def build(line, tee, r_scale, drop):
+    def build(line, tee, r_scale, drop, soft):
         """Uma barreira em retas e arcos. tee: pontas (0, -1) que encostam em outra barreira (não vão
         para o muro da pista). Devolve a linha e as pontas emendadas no muro."""
         pts = rdp(line, 0.9)
+        # dobras pequenas entre dois trechos longos (riscos emendados) somem: fica uma reta só
+        while True:
+            for i in range(1, len(pts) - 1):
+                a = unit(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                b = unit(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+                if angle_between(a, b) < math.radians(15) and length_of(pts[i - 1:i + 1]) > 6.0 \
+                        and length_of(pts[i:i + 2]) > 6.0 and all(
+                            nearest(pts[i - 1][0] + (pts[i + 1][0] - pts[i - 1][0]) * u,
+                                    pts[i - 1][1] + (pts[i + 1][1] - pts[i - 1][1]) * u)[0] > 5.6
+                            for u in np.linspace(0.1, 0.9, 9)):
+                    del pts[i]
+                    break
+            else:
+                break
         fixed = {}  # vértice -> recuo do arco imposto (emenda no muro)
         T1 = T0 = None
         if -1 not in tee:
-            pts, T1 = join_end(pts, 0, r_scale, drop)
+            pts, T1 = join_end(pts, 0, r_scale, drop, soft)
         if 0 not in tee:
-            pts, T0 = join_end(pts[::-1], 1 if T1 is not None else 0, r_scale, drop)
+            pts, T0 = join_end(pts[::-1], 1 if T1 is not None else 0, r_scale, drop, soft)
             pts = pts[::-1]
         if T0 is not None:
             fixed[1] = T0
@@ -811,8 +838,9 @@ def main():
     for a, line in enumerate(lines):
         tee = {e for e in (0, -1) if dist_to_lines(line[e], a) < 6.0}
         # a emenda no muro não pode cortar a pista: se cortar, tenta sem pular vértices e com curva menor
-        for r_scale, drop in ((1.0, True), (1.0, False), (0.5, False), (0.25, False)):
-            w, joined = build(line, tee, r_scale, drop)
+        for r_scale, drop, soft in ((1.0, True, True), (1.0, True, False), (1.0, False, False),
+                                    (0.5, False, False), (0.25, False, False)):
+            w, joined = build(line, tee, r_scale, drop, soft)
             if not intrudes(w, joined):
                 break
         else:
@@ -825,6 +853,29 @@ def main():
         for end in (0, -1):
             x, z = line[end]
             if end in joined_ends[a]:
+                continue
+            # primeiro tenta seguir reto na direção da ponta até a outra barreira (T limpo)
+            back = line[-1:-len(line) - 1:-1] if end == -1 else line
+            k_ = next((i for i, q in enumerate(back) if math.hypot(q[0] - x, q[1] - z) > 2.0), len(back) - 1)
+            ux, uz = unit(x - back[k_][0], z - back[k_][1])
+            ray = None
+            for b, other in enumerate(final):
+                if b == a:
+                    continue
+                for p0, p1 in zip(other, other[1:]):
+                    ex, ez = p1[0] - p0[0], p1[1] - p0[1]
+                    den = ux * ez - uz * ex
+                    if abs(den) < 1e-9:
+                        continue
+                    t_ = ((p0[0] - x) * ez - (p0[1] - z) * ex) / den  # ao longo do raio
+                    v_ = ((p0[0] - x) * uz - (p0[1] - z) * ux) / den  # ao longo do trecho
+                    if 0.0 < t_ < 9.0 and 0.0 <= v_ <= 1.0 and (ray is None or t_ < ray[0]):
+                        ray = (t_, (x + ux * t_, z + uz * t_))
+            if ray and all(nearest(x + ux * ray[0] * u, z + uz * ray[0] * u)[0] > 5.2 for u in np.linspace(0, 1, 9)):
+                if end == 0:
+                    line.insert(0, ray[1])
+                else:
+                    line.append(ray[1])
                 continue
             best = None
             for b, other in enumerate(final):
