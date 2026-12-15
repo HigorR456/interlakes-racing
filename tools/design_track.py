@@ -53,7 +53,7 @@ VERTICES = [
 FINISH_AT = (240, 630)
 # Transições (faixas amarelas): começo e fim de cada rampa, em pixels, projetados no eixo da pista.
 RAMP_UP = ((340, 105), (165, 410))
-RAMP_DOWN = ((244, 657), (272, 761))
+RAMP_DOWN = ((270, 740), (630, 785))
 
 
 def norm_deg(a):

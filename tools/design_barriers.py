@@ -1,26 +1,33 @@
 #!/usr/bin/env python3
-"""Áreas de escape: lê o print anotado da pista vista de cima e grava src/barriers.json.
+"""Áreas de escape: lê os prints anotados da pista vista de cima e grava src/barriers.json.
 
-Rode da raiz do projeto, depois do design_track.py:  python3 tools/design_barriers.py [print.png]
+Rode da raiz do projeto, depois do design_track.py:
+    python3 tools/design_barriers.py [print1.png print2.png ...]
 
-O print (padrão: tools/escape_sketch.webp) é o jogo visto de cima, com riscos por cima:
-  amarelo   muros da pista que saem (a lateral fica aberta para a grama)
-  vermelho  barreiras novas, mais afastadas, que fecham as áreas de escape
+Cada print (padrão: SKETCHES, aplicados em ordem) é o jogo visto de cima, com riscos por cima:
+  amarelo   o que sai: muro da pista (a lateral fica aberta para a grama) ou barreira já existente
+  vermelho  barreiras novas (as antigas que ele cobre são trocadas por ele)
 
 Como funciona
-  1. Acha a escala e o deslocamento do print casando o eixo da pista (src/track.json) com o
+  1. Acha a escala e o deslocamento de cada print casando o eixo da pista (src/track.json) com o
      asfalto escuro da imagem.
   2. Para cada peça da pista (como o src/Track.ts as monta: retas de ~10, módulos de curva de
-     7,5°) e cada lado, vê se o risco amarelo cobre o muro. Peças elevadas e rampas não abrem.
-  3. Os riscos vermelhos viram linhas (afinamento e grafo dos pixels), são suavizados, cortados
-     onde encostam na pista e as pontas são emendadas no muro que ficou.
+     7,5°) e cada lado, vê se o risco amarelo cobre o muro num trecho de pelo menos ~4 de pista.
+     Peças do elevado e a largada não abrem; as rampas abrem (a grama ao lado sobe junto).
+  3. Os riscos vermelhos viram linhas (afinamento e grafo dos pixels). No fim, todas as barreiras
+     são cortadas onde encostam na pista, simplificadas em retas e arredondadas nas dobras com
+     arcos (raio até R_MAX). A ponta que chega na pista vira uma reta que encontra a linha do muro
+     e uma curva aberta (raio até R_JOIN) que termina tangente ao muro que ficou, sem degrau: vista
+     do muro, a barreira continua reta na direção dele e só depois abre em curva.
   4. Um preenchimento a partir da pista, barrado pelos muros, acha as áreas de escape; as células
      da grade de decoração que caem nelas ficam sem árvores.
+  5. Ao lado das rampas a grama sobe com a pista: a altura de cada ponto da área de escape é a
+     média (pelo inverso da distância) da altura da beira aberta da pista que encosta nela.
 
 Saídas
   - src/barriers.json, lido por src/Track.ts e tools/make_assets.py (rode o make_assets.py depois)
-  - tools/escape_overlay.jpg: o resultado sobre o print (azul: lado aberto; branco: muros e
-    barreiras; verde claro: área de escape)
+  - tools/escape_overlay.jpg: o resultado sobre o último print (azul: lado aberto; branco: muros da pista;
+    rosa: barreiras; verde claro: área de escape, mais rosada onde a grama é mais alta)
 """
 import json
 import math
@@ -30,14 +37,15 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, 'tools')
-import design_track as dt  # noqa: E402
+import design_track as dt  # noqa: E402,F401
 
-SKETCH = 'tools/escape_sketch.webp'
+SKETCHES = ['tools/escape_sketch.webp', 'tools/escape_sketch2.webp']
 PIECE_LEN = 10.0  # mesmo valor de src/Track.ts
 STEP = 7.5
 WALL_X = 4.75  # eixo do muro da pista
 CELL = 9.99  # célula da grade de decoração (CELL_RAW em src/Track.ts)
 FINISH_LEN = 10.0
+ELEV = 3.0  # altura do elevado (ELEV em src/Track.ts)
 
 
 # --------------------------------------------------------------------------- pista
@@ -54,7 +62,8 @@ def layout(track):
             a = math.radians(STEP)
             for _ in range(round(abs(p['turn']) / STEP)):
                 out.append(dict(kind='curve', x=x, z=z, yaw=yaw, length=p['radius'] * a, radius=p['radius'],
-                                sign=sign, angle=a, raised=raised, s0=s))
+                                sign=sign, angle=a, raised=raised, s0=s, slope=p.get('slope'),
+                                high=bool(p.get('high')) and not p.get('slope')))
                 cx, cz = x + sign * p['radius'] * math.cos(yaw), z - sign * p['radius'] * math.sin(yaw)
                 yaw += sign * a
                 x, z = cx - sign * p['radius'] * math.cos(yaw), cz + sign * p['radius'] * math.sin(yaw)
@@ -65,7 +74,8 @@ def layout(track):
         each = length / count
         for _ in range(count):
             out.append(dict(kind=p['piece'], x=x, z=z, yaw=yaw, length=each, radius=0, sign=0, angle=0,
-                            raised=raised, s0=s))
+                            raised=raised, s0=s, slope=p.get('slope'),
+                            high=bool(p.get('high')) and not p.get('slope')))
             x += math.sin(yaw) * each
             z += math.cos(yaw) * each
             s += each
@@ -98,10 +108,29 @@ def fit_image(img, P):
     dark[int(h * 0.93):, :] = False  # dica de controles
     ys, xs = np.nonzero(dark)
     Q = np.stack([xs, ys], 1).astype(float)[::3]
-    pmin, pmax = P.min(0), P.max(0)
-    qmin, qmax = Q.min(0), Q.max(0)
-    sc = ((qmax - qmin) / (pmax - pmin)).mean()
-    t = qmin - pmin * sc
+    # busca grossa: escala e deslocamento que põem mais pontos do eixo sobre o asfalto
+    near = dark.copy()
+    for _ in range(3):
+        near[1:] |= near[:-1].copy()
+        near[:-1] |= near[1:].copy()
+        near[:, 1:] |= near[:, :-1].copy()
+        near[:, :-1] |= near[:, 1:].copy()
+    Ps = P[::4]
+    pc = Ps.mean(0)
+    qc = np.array([xs.mean(), ys.mean()])
+    best = (-1, None, None)
+    for sc in np.arange(1.5, 7.0, 0.03):
+        base = qc - pc * sc
+        M = Ps * sc
+        for ox in range(-60, 61, 4):
+            for oy in range(-60, 61, 4):
+                ix = np.round(M[:, 0] + base[0] + ox).astype(int)
+                iy = np.round(M[:, 1] + base[1] + oy).astype(int)
+                ok = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+                score = near[iy[ok], ix[ok]].sum()
+                if score > best[0]:
+                    best = (score, sc, base + (ox, oy))
+    _, sc, t = best
     for _ in range(40):
         M = P * sc + t
         d = ((M[:, None, :] - Q[None, :, :]) ** 2).sum(-1)
@@ -212,6 +241,17 @@ def skeleton_lines(mask, min_len=12):
             for f in nbrs(s):
                 if f not in used and f not in node_of:
                     lines.append(trace(s, f))
+    # laços fechados (sem ponta nem junção): começa em qualquer pixel e volta até ele
+    for p in sorted(pix):
+        if p in used or kind[p] != 'path':
+            continue
+        used.add(p)
+        nb = [q for q in nbrs(p) if q not in used]
+        if not nb:
+            continue
+        line = trace(p, nb[0])
+        line.append(p)
+        lines.append(line)
     out = []
     for line in lines:
         length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:]))
@@ -269,57 +309,245 @@ def rdp(pts, eps):
     return rdp(pts[:idx + 1], eps)[:-1] + rdp(pts[idx:], eps)
 
 
+def deck_heights(placed):
+    """Altura do piso (unidades do modelo) em cada peça, como heightAt() de src/Track.ts."""
+    n = len(placed)
+    first = next(i for i, p in enumerate(placed) if not p['slope'])
+    run = None
+    for k in range(n):
+        i = (first + k) % n
+        p = placed[i]
+        if not p['slope']:
+            run = None
+            p['ramp'] = None
+            continue
+        if not run or run['slope'] != p['slope']:
+            run = {'slope': p['slope'], 'length': 0.0}
+        p['ramp'] = run
+        p['ramp_s0'] = run['length']
+        run['length'] += p['length']
+
+
+def height_at(p, u):
+    if p.get('ramp'):
+        k = (1 - math.cos(math.pi * (p['ramp_s0'] + u) / p['ramp']['length'])) / 2
+        return ELEV * (k if p['ramp']['slope'] == 'up' else 1 - k)
+    return ELEV if p['high'] else 0.0
+
+
+def dilate(mask, r):
+    """Dilata uma máscara booleana por um raio de r pixels (disco)."""
+    out = mask.copy()
+    r = int(math.ceil(r))
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if dx * dx + dy * dy > r * r:
+                continue
+            src = mask[max(0, -dy):mask.shape[0] - max(0, dy), max(0, -dx):mask.shape[1] - max(0, dx)]
+            out[max(0, dy):max(0, dy) + src.shape[0], max(0, dx):max(0, dx) + src.shape[1]] |= src
+    return out
+
+
+def split_where(line, drop):
+    """Quebra a linha nos pontos marcados em `drop` (que somem)."""
+    pieces, cur = [], []
+    for q, d in zip(line, drop):
+        if d:
+            if cur:
+                pieces.append(cur)
+            cur = []
+        else:
+            cur.append(q)
+    if cur:
+        pieces.append(cur)
+    return pieces
+
+
+def length_of(line):
+    return sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:]))
+
+
+def unit(dx, dz):
+    n = math.hypot(dx, dz) or 1e-9
+    return dx / n, dz / n
+
+
+def angle_between(a, b):
+    return math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1])))
+
+
+def fillet_polyline(pts, tans, arc_step=math.radians(5)):
+    """Linha com arcos nas dobras. tans[i] = recuo (tangente) do arco no vértice i (0 = canto vivo)."""
+    out = [pts[0]]
+    for i in range(1, len(pts) - 1):
+        v = pts[i]
+        a = unit(v[0] - pts[i - 1][0], v[1] - pts[i - 1][1])
+        b = unit(pts[i + 1][0] - v[0], pts[i + 1][1] - v[1])
+        th = angle_between(a, b)
+        T = tans[i]
+        if T < 1e-6 or th < math.radians(1):
+            out.append(v)
+            continue
+        R = T / math.tan(th / 2)
+        sgn = 1 if a[0] * b[1] - a[1] * b[0] > 0 else -1
+        p1 = (v[0] - a[0] * T, v[1] - a[1] * T)
+        c = (p1[0] - a[1] * R * sgn, p1[1] + a[0] * R * sgn)
+        rx, rz = p1[0] - c[0], p1[1] - c[1]
+        n = max(1, math.ceil(th / arc_step))
+        for j in range(n + 1):
+            al = sgn * th * j / n
+            ca, sa = math.cos(al), math.sin(al)
+            out.append((c[0] + rx * ca - rz * sa, c[1] + rx * sa + rz * ca))
+    out.append(pts[-1])
+    # tira pontos repetidos
+    clean = [out[0]]
+    for q in out[1:]:
+        if math.hypot(q[0] - clean[-1][0], q[1] - clean[-1][1]) > 0.05:
+            clean.append(q)
+    if len(clean) == 1:
+        clean.append(out[-1])
+    return clean
+
+
 def main():
-    sketch = sys.argv[1] if len(sys.argv) > 1 else SKETCH
+    sketches = sys.argv[1:] or SKETCHES
     track = json.load(open('src/track.json'))
     placed = layout(track)
+    deck_heights(placed)
     total = sum(p['length'] for p in placed)
 
     # eixo da pista a cada 0,5
-    samples = []  # (x, z, yaw, s, índice da peça)
+    samples = []  # (x, z, yaw, s, índice da peça, altura do piso)
     for i, p in enumerate(placed):
         n = max(1, math.ceil(p['length'] / 0.5))
         for j in range(n):
-            x, z, yaw = point_on(p, p['length'] * j / n)
-            samples.append((x, z, yaw, p['s0'] + p['length'] * j / n, i))
+            u = p['length'] * j / n
+            x, z, yaw = point_on(p, u)
+            samples.append((x, z, yaw, p['s0'] + u, i, height_at(p, u)))
     S = np.array([(s[0], s[1]) for s in samples])
 
-    img = np.asarray(Image.open(sketch).convert('RGB')).astype(int)
-    H, W = img.shape[:2]
-    sc, t = fit_image(img, S)
-    print(f'// print: {sc:.4f} px por unidade, deslocamento ({t[0]:.1f}, {t[1]:.1f}) px')
-    r, g, b = img[..., 0], img[..., 1], img[..., 2]
-    yellow = (r > 200) & (g > 190) & (b < 90)
-    red = (r > 180) & (g < 80) & (b < 80)
+    def nearest(x, z):
+        d2 = (S[:, 0] - x) ** 2 + (S[:, 1] - z) ** 2
+        k = int(d2.argmin())
+        sx, sz, yaw, s, i, h = samples[k]
+        lat = (x - sx) * math.cos(yaw) - (z - sz) * math.sin(yaw)
+        return math.sqrt(d2[k]), lat, k
 
-    def to_px(x, z):
-        return x * sc + t[0], z * sc + t[1]
+    is_open = {(i, side): False for i in range(len(placed)) for side in (1, -1)}
+    walls = []  # linhas cruas (unidades do modelo, ponto a cada ~0,5)
+    fits = []
 
-    def to_model(px, py):
-        return (px - t[0]) / sc, (py - t[1]) / sc
+    # ---------------------------------------------------------------- cada print, em ordem
+    for sketch in sketches:
+        img = np.asarray(Image.open(sketch).convert('RGB')).astype(int)
+        H, W = img.shape[:2]
+        sc, t = fit_image(img, S)
+        fits.append((sketch, sc, t))
+        print(f'// {sketch}: {sc:.4f} px por unidade, deslocamento ({t[0]:.1f}, {t[1]:.1f}) px')
+        r, g, b = img[..., 0], img[..., 1], img[..., 2]
+        yellow = (r > 200) & (g > 190) & (b < 90)
+        red = (r > 180) & (g < 80) & (b < 80)
 
-    # -- 1. lados abertos (amarelo sobre o muro) --
-    def yellow_at(x, z, yaw, side):
-        for d in np.arange(3.5, 8.0, 0.25):
-            px, py = to_px(*lateral(x, z, yaw, side * d))
+        def to_px(x, z, sc=sc, t=t):
+            return x * sc + t[0], z * sc + t[1]
+
+        def on_wall(mask, reach_out=8.0):
+            """Peças e lados cujo muro está coberto pelo risco num trecho de pelo menos ~4 de pista."""
+            wide = dilate(mask, 1)
+            out = set()
+            for side in (1, -1):
+                hit = []
+                for x, z, yaw, s, i, h in samples:
+                    found = False
+                    for d in np.arange(3.5, reach_out, 0.25):
+                        px, py = to_px(*lateral(x, z, yaw, side * d))
+                        ix, iy = int(round(px)), int(round(py))
+                        if 0 <= ix < W and 0 <= iy < H and wide[iy, ix]:
+                            found = True
+                            break
+                    hit.append(found)
+                h_ = np.array(hit, float)
+                k = 4  # média num trecho de ±2 unidades (o laço dá a volta)
+                avg = sum(np.roll(h_, j) for j in range(-k, k + 1)) / (2 * k + 1)
+                count = {}
+                for smp, gd in zip(samples, avg >= 0.6):
+                    c = count.setdefault(smp[4], [0, 0])
+                    c[0] += gd
+                    c[1] += 1
+                out |= {(i, side) for i, (kk, nn) in count.items() if kk >= nn * 0.5}
+            return out
+
+        # 1. muros da pista: amarelo sobre o muro abre o lado; vermelho sobre o muro fecha de novo
+        for i, side in sorted(on_wall(yellow)):
+            p = placed[i]
+            if p['high'] or p['kind'] == 'finish':
+                print(f'AVISO: peça {i} (s = {p["s0"]:.1f}) fica no elevado ou na largada; o muro fica')
+                continue
+            is_open[(i, side)] = True
+        for key in on_wall(red, 6.0):
+            is_open[key] = False
+
+        # 2. barreiras que saem: perto do amarelo
+        yel_near = dilate(yellow, 2.5 * sc)
+
+        def near_mask(q, mask):
+            px, py = to_px(*q)
             ix, iy = int(round(px)), int(round(py))
-            if 0 <= ix < W and 0 <= iy < H and yellow[max(0, iy - 1):iy + 2, max(0, ix - 1):ix + 2].any():
-                return True
-        return False
+            return 0 <= ix < W and 0 <= iy < H and bool(mask[iy, ix])
 
-    hits = {}
-    for x, z, yaw, s, i in samples:
-        for side in (1, -1):
-            h = hits.setdefault((i, side), [0, 0])
-            h[0] += yellow_at(x, z, yaw, side)
-            h[1] += 1
-    is_open = {}
-    for (i, side), (k, n) in hits.items():
-        want = k >= n * 0.5
-        if want and (placed[i]['raised'] or placed[i]['kind'] == 'finish'):
-            print(f'AVISO: peça {i} (s = {placed[i]["s0"]:.1f}) é elevada ou largada; o muro fica')
-            want = False
-        is_open[(i, side)] = want
+        walls = [pc for line in walls for pc in split_where(line, [near_mask(q, yel_near) for q in line])]
+
+        # 3. barreiras novas: vermelho (as antigas que ele cobre saem, ele fica no lugar)
+        m = dilate(red, 1)
+        new = [smooth(resample([((px - t[0]) / sc, (py - t[1]) / sc) for px, py in line], 0.5), k=2, rounds=2)
+               for line in skeleton_lines(m)]
+        red_near = dilate(red, 3.0 * sc)
+        walls = [pc for line in walls for pc in split_where(line, [near_mask(q, red_near) for q in line])]
+        walls = [w for w in walls + new if len(w) >= 2 and length_of(w) >= 1.0]
+
+    # trechos curtos demais (menos de 6 de pista, aberto ou fechado) viram iguais aos vizinhos:
+    # sobram nas pontas dos riscos e só deixariam frestas ou tocos de muro
+    for side in (1, -1):
+        while True:
+            groups = []
+            for i, p in enumerate(placed):
+                st = is_open[(i, side)]
+                if groups and groups[-1][0] == st:
+                    groups[-1][1].append(i)
+                else:
+                    groups.append([st, [i]])
+            if len(groups) > 1 and groups[0][0] == groups[-1][0]:
+                groups[0][1] = groups[-1][1] + groups[0][1]
+                groups.pop()
+            if len(groups) < 2:
+                break
+            short = min(groups, key=lambda g: sum(placed[i]['length'] for i in g[1]))
+            if sum(placed[i]['length'] for i in short[1]) >= 6.0:
+                break
+            for i in short[1]:
+                if not short[0] or not (placed[i]['high'] or placed[i]['kind'] == 'finish'):
+                    is_open[(i, side)] = not short[0]
+
+    # o muro que fica não termina logo no começo de uma curva: abre o pedaço de curva (até ~8 de
+    # pista) entre a abertura e a reta, para a barreira sair reta, na direção da reta
+    npl = len(placed)
+    for side in (1, -1):
+        for i in range(npl):
+            j = (i + 1) % npl
+            if is_open[(i, side)] == is_open[(j, side)]:
+                continue
+            step = 1 if is_open[(i, side)] else -1  # anda para o lado do muro que fica
+            start = j if step == 1 else i
+            chain, acc, q = [], 0.0, start
+            while placed[q]['kind'] == 'curve' and not is_open[(q, side)] and acc < 8.0:
+                chain.append(q)
+                acc += placed[q]['length']
+                q = (q + step) % npl
+            if chain and acc <= 8.0 and placed[q]['kind'] == 'straight' and not is_open[(q, side)] \
+                    and not any(placed[c]['high'] for c in chain):
+                for c in chain:
+                    is_open[(c, side)] = True
+
     runs = []
     for side in (1, -1):
         cur = None
@@ -335,76 +563,175 @@ def main():
     for run in runs:
         print(f'// sem muro: lado {"esquerdo" if run["side"] > 0 else "direito"}, s {run["from"]:.1f} a {run["to"]:.1f}')
 
-    def open_at(s, side):
-        s %= total
-        return any(r['side'] == side and r['from'] - 1e-6 <= s < r['to'] + 1e-6 for r in runs)
+    def open_at(k, side):
+        return is_open[(samples[k][4], side)]
 
-    def nearest(x, z):
-        d2 = (S[:, 0] - x) ** 2 + (S[:, 1] - z) ** 2
-        k = int(d2.argmin())
-        sx, sz, yaw, s, i = samples[k]
-        lat = (x - sx) * math.cos(yaw) - (z - sz) * math.sin(yaw)
-        return math.sqrt(d2[k]), lat, s, yaw
-
-    # pontas de muro que ficaram (onde o lado passa de fechado para aberto)
+    # pontas de muro que ficaram: (lado, ponto no eixo do muro, direção para o lado do muro que fica)
     wall_ends = []
     for side in (1, -1):
         for i, p in enumerate(placed):
             j = (i + 1) % len(placed)
             if is_open[(i, side)] != is_open[(j, side)]:
                 x, z, yaw = point_on(p, p['length'])
-                wall_ends.append((side, lateral(x, z, yaw, side * WALL_X)))
+                f = (math.sin(yaw), math.cos(yaw))
+                k = f if is_open[(i, side)] else (-f[0], -f[1])
+                wall_ends.append((side, lateral(x, z, yaw, side * WALL_X), k, p['s0'] + p['length']))
 
-    # -- 2. barreiras novas (vermelho) --
-    m = red.copy()
-    m[1:] |= red[:-1]
-    m[:-1] |= red[1:]
-    m[:, 1:] |= red[:, :-1]
-    m[:, :-1] |= red[:, 1:]
-    lines = [[to_model(*q) for q in line] for line in skeleton_lines(m)]
-    walls = []
-    for line in lines:
-        pts = smooth(resample(line, 0.5))
-        # corta onde encosta na pista: perto do muro que ficou a barreira sobraria colada nele
-        keep = []
-        for x, z in pts:
-            d, lat, s, _ = nearest(x, z)
+    # ---------------------------------------------------------------- limpeza das linhas
+    # corta onde encosta na pista (perto de um muro que ficou, a barreira sobraria colada nele)
+    clipped = []
+    for line in walls:
+        drop = []
+        for x, z in line:
+            d, lat, k = nearest(x, z)
             side = 1 if lat > 0 else -1
-            keep.append(d > (5.1 if open_at(s, side) else 6.5))
-        pieces, cur = [], []
-        for q, k in zip(pts, keep):
-            if k:
-                cur.append(q)
-            elif cur:
-                pieces.append(cur)
-                cur = []
-        if cur:
-            pieces.append(cur)
-        for piece in pieces:
-            if sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(piece, piece[1:])) < 2.0:
-                continue
-            # emenda as pontas perto da pista no muro que ficou (ou na beira da pista)
-            for end in (0, -1):
-                x, z = piece[end]
-                d, lat, s, yaw = nearest(x, z)
-                if d > 11.0:
-                    continue
-                side = 1 if lat > 0 else -1
-                cands = [q for sd, q in wall_ends if sd == side and math.hypot(q[0] - x, q[1] - z) < 9.0]
-                if cands:
-                    target = min(cands, key=lambda q: math.hypot(q[0] - x, q[1] - z))
-                else:
-                    k = int(((S[:, 0] - x) ** 2 + (S[:, 1] - z) ** 2).argmin())
-                    sx, sz, syaw, _, _ = samples[k]
-                    target = lateral(sx, sz, syaw, side * WALL_X)
-                if end == 0:
-                    piece.insert(0, target)
-                else:
-                    piece.append(target)
-            walls.append([(round(x, 3), round(z, 3)) for x, z in rdp(piece, 0.12)])
-    print(f'// {len(walls)} barreiras novas, {sum(len(w) - 1 for w in walls)} trechos retos')
+            drop.append(d < (5.1 if open_at(k, side) else 6.5))
+        clipped += [pc for pc in split_where(line, drop) if length_of(pc) >= 2.0]
 
-    # -- 3. áreas de escape: preenchimento a partir da pista, barrado pelos muros --
+    # junta linhas cujas pontas se encontram
+    lines = [list(w) for w in clipped]
+    while True:
+        best = None
+        for a in range(len(lines)):
+            for b in range(a + 1, len(lines)):
+                for ea in (0, -1):
+                    for eb in (0, -1):
+                        pa, pb = lines[a][ea], lines[b][eb]
+                        d = math.hypot(pa[0] - pb[0], pa[1] - pb[1])
+                        if best is not None and d >= best[0]:
+                            continue
+                        # pontas bem perto juntam sempre; um pouco mais longe, se a emenda não cruza a pista
+                        if d < 3.0 or (d < 10.0 and all(
+                                nearest(pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u)[0] > 5.5
+                                for u in np.linspace(0, 1, 9))):
+                            best = (d, a, b, ea, eb)
+        if not best:
+            break
+        _, a, b, ea, eb = best
+        la, lb = lines[a], lines[b]
+        if ea == 0:
+            la = la[::-1]
+        if eb == -1:
+            lb = lb[::-1]
+        lines[a] = la + lb
+        del lines[b]
+
+    # retas e arcos: simplifica, emenda as pontas no muro da pista com uma curva e arredonda as dobras
+    R_MAX = 9.0  # raio máximo das curvas das barreiras
+    R_JOIN = 12.0  # raio da curva que emenda a barreira no muro da pista
+
+    def join_end(pts, min_m=0):
+        """Emenda a última ponta no muro da pista: a barreira segue reta na direção do muro e faz
+        uma curva aberta até a direção dela. Devolve a linha e o recuo do arco no penúltimo vértice."""
+        x, z = pts[-1]
+        d, lat, k = nearest(x, z)
+        if d > 12.0:
+            return pts, None
+        side = 1 if lat > 0 else -1
+        prev = pts[-2]
+        s_here = samples[k][3]
+        # só pontas de muro do mesmo trecho de pista (perto ao longo dela, não só no espaço)
+        cands = [(q, kd) for sd, q, kd, sw in wall_ends if sd == side and math.hypot(q[0] - x, q[1] - z) < 20.0
+                 and min(abs(sw - s_here), total - abs(sw - s_here)) < 20.0]
+        if cands:
+            J, kdir = min(cands, key=lambda c: math.hypot(c[0][0] - x, c[0][1] - z))
+            # barreira curta: curva menor, para caber a reta
+            R = min(R_JOIN, 0.3 * length_of(pts))
+        else:
+            # encontra um muro que segue dos dois lados: só um arredondado pequeno
+            sx, sz, syaw = samples[k][0], samples[k][1], samples[k][2]
+            J = lateral(sx, sz, syaw, side * WALL_X)
+            f = (math.sin(syaw), math.cos(syaw))
+            din = unit(J[0] - prev[0], J[1] - prev[1])
+            kdir = f if din[0] * f[0] + din[1] * f[1] > 0 else (-f[0], -f[1])
+            R = 2.5
+        # a reta que continua o muro (de J para trás) não pode entrar na pista
+        clear = 0.0
+        while clear < 30.0:
+            u = clear + 0.5
+            if nearest(J[0] - kdir[0] * u, J[1] - kdir[1] * u)[0] < 4.6:
+                break
+            clear = u
+        m = len(pts) - 2
+        T = 0.0
+        for _ in range(40):
+            T = R
+            for _ in range(8):
+                X = (J[0] - kdir[0] * T, J[1] - kdir[1] * T)
+                din = unit(X[0] - pts[m][0], X[1] - pts[m][1])
+                th = min(angle_between(din, kdir), math.radians(150))
+                T = min(R * math.tan(th / 2), clear)
+            X = (J[0] - kdir[0] * T, J[1] - kdir[1] * T)
+            # vértices dentro da curva saem (a reta vai direto até onde a curva começa)
+            if m > min_m and math.hypot(X[0] - pts[m][0], X[1] - pts[m][1]) < 1.8 * T:
+                m -= 1
+                continue
+            break
+        T = min(T, 0.5 * math.hypot(X[0] - pts[m][0], X[1] - pts[m][1]))
+        X = (J[0] - kdir[0] * T, J[1] - kdir[1] * T)
+        return pts[:m + 1] + [X, J], T
+
+    final = []
+    for line in lines:
+        pts = rdp(line, 0.9)
+        fixed = {}  # vértice -> recuo do arco imposto (emenda no muro)
+        pts, T1 = join_end(pts)
+        pts, T0 = join_end(pts[::-1], 1 if T1 is not None else 0)
+        pts = pts[::-1]
+        if T0 is not None:
+            fixed[1] = T0
+        if T1 is not None:
+            fixed[len(pts) - 2] = T1
+        n = len(pts)
+        seg = [math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(n - 1)]
+        tans = [0.0] * n
+        for i in range(1, n - 1):
+            if i in fixed:
+                tans[i] = fixed[i]
+                continue
+            a = unit(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+            b = unit(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+            tans[i] = R_MAX * math.tan(min(angle_between(a, b), math.radians(150)) / 2)
+        # os dois arcos de um trecho não podem passar do comprimento dele
+        for _ in range(4):
+            for i in range(n - 1):
+                ta = tans[i] if i > 0 else 0.0
+                tb = tans[i + 1] if i + 1 < n - 1 else 0.0
+                if ta + tb > seg[i] * 0.999:
+                    f = seg[i] * 0.999 / (ta + tb)
+                    if i > 0 and i not in fixed:
+                        tans[i] *= f
+                    if i + 1 < n - 1 and (i + 1) not in fixed:
+                        tans[i + 1] *= f
+        final.append(fillet_polyline(pts, tans))
+
+    # pontas soltas perto de outra barreira encostam nela
+    for a, line in enumerate(final):
+        for end in (0, -1):
+            x, z = line[end]
+            if nearest(x, z)[0] < 12.0:
+                continue
+            best = None
+            for b, other in enumerate(final):
+                if b == a:
+                    continue
+                for p0, p1 in zip(other, other[1:]):
+                    dx, dz = p1[0] - p0[0], p1[1] - p0[1]
+                    tt = max(0.0, min(1.0, ((x - p0[0]) * dx + (z - p0[1]) * dz) / (dx * dx + dz * dz or 1e-9)))
+                    q = (p0[0] + dx * tt, p0[1] + dz * tt)
+                    d = math.hypot(q[0] - x, q[1] - z)
+                    if d < 4.0 and (best is None or d < best[0]):
+                        best = (d, q)
+            if best and best[0] > 0.05:
+                if end == 0:
+                    line.insert(0, best[1])
+                else:
+                    line.append(best[1])
+    # tocos soltos que sobraram dos riscos não fecham nada
+    final = [w for w in final if length_of(w) >= 6.0]
+    print(f'// {len(final)} barreiras, {sum(len(w) - 1 for w in final)} trechos')
+
+    # ---------------------------------------------------------------- áreas de escape
     G = 0.5
     minx, minz = S.min(0) - 40
     maxx, maxz = S.max(0) + 40
@@ -412,29 +739,32 @@ def main():
     xs = minx + np.arange(nx) * G
     zs = minz + np.arange(nz) * G
     X, Z = np.meshgrid(xs, zs)
-    # distância até o eixo (aproximada pelos pontos a cada 0,5)
     dist = np.full(X.shape, np.inf)
-    for k in range(0, len(S), 2):
-        dist = np.minimum(dist, (X - S[k, 0]) ** 2 + (Z - S[k, 1]) ** 2)
+    near_k = np.zeros(X.shape, int)
+    for k in range(len(S)):
+        d2 = (X - S[k, 0]) ** 2 + (Z - S[k, 1]) ** 2
+        better = d2 < dist
+        dist[better] = d2[better]
+        near_k[better] = k
     dist = np.sqrt(dist)
-    blocked = dist > 32.0
+    blocked = dist > 45.0
     im_b = Image.new('L', (nx, nz), 0)
     dr = ImageDraw.Draw(im_b)
 
-    def seg(a, b_):
-        dr.line([((a[0] - minx) / G, (a[1] - minz) / G), ((b_[0] - minx) / G, (b_[1] - minz) / G)], fill=255, width=2)
+    def seg_draw(a, b_):
+        dr.line([((a[0] - minx) / G, (a[1] - minz) / G), ((b_[0] - minx) / G, (b_[1] - minz) / G)], fill=255, width=1)
 
     for i, p in enumerate(placed):
         for side in (1, -1):
             if is_open[(i, side)]:
                 continue
-            n = max(1, math.ceil(p['length'] / 0.5))
-            q = [lateral(*point_on(p, p['length'] * j / n), side * WALL_X) for j in range(n + 1)]
+            m_ = max(1, math.ceil(p['length'] / 0.5))
+            q = [lateral(*point_on(p, p['length'] * j / m_), side * WALL_X) for j in range(m_ + 1)]
             for a, b_ in zip(q, q[1:]):
-                seg(a, b_)
-    for w in walls:
+                seg_draw(a, b_)
+    for w in final:
         for a, b_ in zip(w, w[1:]):
-            seg(a, b_)
+            seg_draw(a, b_)
     blocked |= np.asarray(im_b) > 0
     reach = np.zeros(X.shape, bool)
     stack = []
@@ -451,49 +781,161 @@ def main():
                 reach[jz, jx] = True
                 stack.append((jz, jx))
     escape = reach & (dist > 5.0)
-    leak = reach & (dist > 30.0)
+    leak = reach & (dist > 43.0)
+    import os
+    if os.environ.get('ESCAPE_DEBUG'):
+        np.savez(os.environ['ESCAPE_DEBUG'], reach=reach, blocked=blocked, minx=minx, minz=minz)
     if leak.any():
-        print(f'AVISO: a área de escape vaza (chega a 30 unidades da pista em {int(leak.sum())} pontos)')
+        print(f'AVISO: a área de escape vaza (chega a 43 unidades da pista em {int(leak.sum())} pontos)')
     print(f'// área de escape: {escape.sum() * G * G:.0f} unidades²')
     cells = sorted({(int(math.floor(x / CELL)), int(math.floor(z / CELL))) for x, z in zip(X[escape], Z[escape])})
+
+    # ---------------------------------------------------------------- terreno (grama que acompanha a rampa)
+    # Cada área de escape (pedaço ligado) tira a altura da beira aberta da pista que encosta nela:
+    # média ponderada pelo inverso da distância (Shepard), então a grama emenda na pista e
+    # desce suave até onde a pista está no chão.
+    hgt = np.zeros(X.shape)
+    comp = np.full(X.shape, -1)
+    ncomp = 0
+    for iz0, ix0 in zip(*np.nonzero(escape)):
+        if comp[iz0, ix0] >= 0:
+            continue
+        comp[iz0, ix0] = ncomp
+        stack = [(iz0, ix0)]
+        while stack:
+            iz, ix = stack.pop()
+            for dz_, dx_ in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                jz, jx = iz + dz_, ix + dx_
+                if 0 <= jz < nz and 0 <= jx < nx and escape[jz, jx] and comp[jz, jx] < 0:
+                    comp[jz, jx] = ncomp
+                    stack.append((jz, jx))
+        ncomp += 1
+    edge = {}  # componente -> lista de (x, z, altura) na beira aberta da pista
+    for k in range(0, len(samples), 2):
+        x, z, yaw, s, i, h = samples[k]
+        for side in (1, -1):
+            if not is_open[(i, side)]:
+                continue
+            ex, ez = lateral(x, z, yaw, side * 5.5)
+            ix, iz = int(round((ex - minx) / G)), int(round((ez - minz) / G))
+            if 0 <= iz < nz and 0 <= ix < nx and comp[iz, ix] >= 0:
+                bx, bz = lateral(x, z, yaw, side * 4.75)
+                edge.setdefault(int(comp[iz, ix]), []).append((bx, bz, h))
+    for c in range(ncomp):
+        sel = comp == c
+        pts_ = edge.get(c)
+        if not pts_:
+            continue
+        E = np.array(pts_)
+        if E[:, 2].max() < 0.01:
+            continue
+        cx_, cz_ = X[sel], Z[sel]
+        d2 = (cx_[:, None] - E[None, :, 0]) ** 2 + (cz_[:, None] - E[None, :, 1]) ** 2
+        w = 1.0 / np.maximum(d2, 0.25) ** 1.5
+        hgt[sel] = (w @ E[:, 2]) / w.sum(1)
+    hgt[hgt < 0.01] = 0.0
+    # nós da malha: área de escape elevada, mais uma volta em torno dela (sob a pista um pouco abaixo
+    # do piso; sob a barreira, no chão)
+    raised_esc = escape & (hgt > 0)
+    ring = np.zeros(X.shape, bool)
+    ring[1:] |= raised_esc[:-1]
+    ring[:-1] |= raised_esc[1:]
+    ring[:, 1:] |= raised_esc[:, :-1]
+    ring[:, :-1] |= raised_esc[:, 1:]
+    ring[1:, 1:] |= raised_esc[:-1, :-1]
+    ring[:-1, :-1] |= raised_esc[1:, 1:]
+    ring[1:, :-1] |= raised_esc[:-1, 1:]
+    ring[:-1, 1:] |= raised_esc[1:, :-1]
+    ring &= ~raised_esc
+    node = raised_esc | ring
+    nh = np.where(raised_esc, hgt, 0.0)
+    deck = np.array([s[5] for s in samples])[near_k]
+    on_track = ring & (dist <= 5.0)
+    nh[on_track & (dist <= 4.4)] = deck[on_track & (dist <= 4.4)] - 0.12
+    nh[on_track & (dist > 4.4)] = deck[on_track & (dist > 4.4)] - 0.01
+    # fora da pista (sob a barreira): a grama segue plana até o meio dela, sem vala junto do muro
+    hr = np.where(raised_esc, hgt, 0.0)
+    nb = hr.copy()
+    for dz_ in (-1, 0, 1):
+        for dx_ in (-1, 0, 1):
+            nb = np.maximum(nb, np.roll(np.roll(hr, dz_, 0), dx_, 1))
+    off = ring & ~on_track
+    nh[off] = nb[off]
+    nh = np.maximum(nh, -0.12)
+    zi, xi = np.nonzero(node)
+    rows = []
+    if len(zi):
+        iz0, iz1 = zi.min(), zi.max()
+        for iz in range(iz0, iz1 + 1):
+            cols = np.nonzero(node[iz])[0]
+            if not len(cols):
+                continue
+            # trechos seguidos da linha
+            start = cols[0]
+            prevc = cols[0]
+            for c in list(cols[1:]) + [None]:
+                if c is None or c != prevc + 1:
+                    rows.append([int(iz), int(start), [round(float(nh[iz, j]), 3) for j in range(start, prevc + 1)]])
+                    start = c
+                if c is not None:
+                    prevc = c
+    print(f'// terreno elevado: {int(raised_esc.sum())} nós, altura máxima {hgt.max():.2f}')
+
+    def h_near(x, z):
+        ix, iz = int(round((x - minx) / G)), int(round((z - minz) / G))
+        win = hgt[max(0, iz - 3):iz + 4, max(0, ix - 3):ix + 4] * escape[max(0, iz - 3):iz + 4, max(0, ix - 3):ix + 4]
+        return float(win.max()) if win.size else 0.0
+
+    out_walls = [[[round(x, 3), round(z, 3), round(h_near(x, z), 3)] for x, z in w] for w in final]
 
     data = {
         'comment': 'Gerado por tools/design_barriers.py. Lido por src/Track.ts e tools/make_assets.py. '
                    'open: lados da pista sem muro (side 1 = esquerda de quem dirige; from/to = distância desde a '
-                   'largada). walls: barreiras novas (unidades do modelo). clearCells: células da grade sem árvores.',
+                   'largada). walls: barreiras (x, z, altura da grama ao lado; unidades do modelo). '
+                   'clearCells: células da grade sem árvores. terrain: grama elevada das áreas de escape ao lado '
+                   'das rampas, grade de alturas (linhas [iz, ix0, alturas]; x = x0 + ix * step).',
         'open': [{'side': r['side'], 'from': round(r['from'], 3), 'to': round(r['to'], 3)} for r in runs],
-        'walls': walls,
+        'walls': out_walls,
         'clearCells': cells,
+        'terrain': {'x0': round(float(minx), 4), 'z0': round(float(minz), 4), 'step': G, 'rows': rows},
     }
     with open('src/barriers.json', 'w') as f:
         f.write('{\n')
         f.write(f'  "comment": {json.dumps(data["comment"], ensure_ascii=False)},\n')
         f.write('  "open": [\n' + ',\n'.join('    ' + json.dumps(r) for r in data['open']) + '\n  ],\n')
         f.write('  "walls": [\n' + ',\n'.join('    ' + json.dumps(w) for w in data['walls']) + '\n  ],\n')
-        f.write(f'  "clearCells": {json.dumps(data["clearCells"])}\n')
-        f.write('}\n')
+        f.write(f'  "clearCells": {json.dumps(data["clearCells"])},\n')
+        tr = data['terrain']
+        f.write(f'  "terrain": {{"x0": {tr["x0"]}, "z0": {tr["z0"]}, "step": {tr["step"]}, "rows": [\n')
+        f.write(',\n'.join('    ' + json.dumps(r) for r in tr['rows']))
+        f.write('\n  ]}\n}\n')
     print('// src/barriers.json gravado')
 
-    # -- imagem de conferência --
+    # ---------------------------------------------------------------- imagem de conferência (último print)
+    sketch, sc, t = fits[-1]
+    src = Image.open(sketch).convert('RGB')
+    W, H = src.size
     k = 2
-    over = Image.open(sketch).convert('RGB').resize((W * k, H * k))
+
+    def to_px(x, z):
+        return x * sc + t[0], z * sc + t[1]
+
+    over = src.resize((W * k, H * k)).convert('RGBA')
     ov = Image.new('RGBA', over.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(ov)
+    hmax = max(float(hgt.max()), 1e-6)
     ez, ex = np.nonzero(escape[::2, ::2])
     for iz, ix in zip(ez, ex):
         px, py = to_px(xs[ix * 2], zs[iz * 2])
-        d.rectangle((px * k - 1, py * k - 1, px * k + 1, py * k + 1), fill=(170, 255, 170, 110))
+        hv = hgt[iz * 2, ix * 2] / hmax
+        d.rectangle((px * k - 1, py * k - 1, px * k + 1, py * k + 1), fill=(int(170 + 85 * hv), int(255 - 90 * hv), 170, 130))
     for i, p in enumerate(placed):
         for side in (1, -1):
-            n = max(1, math.ceil(p['length'] / 0.5))
-            q = [to_px(*lateral(*point_on(p, p['length'] * j / n), side * WALL_X)) for j in range(n + 1)]
+            m_ = max(1, math.ceil(p['length'] / 0.5))
+            q = [to_px(*lateral(*point_on(p, p['length'] * j / m_), side * WALL_X)) for j in range(m_ + 1)]
             d.line([(a * k, b_ * k) for a, b_ in q], fill=(40, 90, 255, 255) if is_open[(i, side)] else (255, 255, 255, 255), width=3)
-    for w in walls:
-        d.line([(to_px(*q)[0] * k, to_px(*q)[1] * k) for q in w], fill=(255, 255, 255, 255), width=4)
-        for q in w:
-            px, py = to_px(*q)
-            d.ellipse((px * k - 2, py * k - 2, px * k + 2, py * k + 2), fill=(0, 0, 0, 255))
-    over = over.convert('RGBA')
+    for w in final:
+        d.line([(to_px(*q)[0] * k, to_px(*q)[1] * k) for q in w], fill=(255, 0, 220, 255), width=4)
     over.alpha_composite(ov)
     over.convert('RGB').resize((W, H), Image.LANCZOS).save('tools/escape_overlay.jpg', quality=88)
     print('// tools/escape_overlay.jpg gravado')

@@ -56,11 +56,15 @@ const TRACK_PIECES = trackData.pieces as TrackPiece[];
  *   open        lados da pista sem muro. side 1 = esquerda de quem dirige (+X local), -1 = direita;
  *               from/to = distância (unidades do modelo) desde a entrada da largada, ao longo do eixo.
  *               Uma peça fica sem muro naquele lado se o meio dela cai no intervalo.
- *   walls       barreiras novas, linhas em unidades do modelo (modelo track-barriers)
+ *   walls       barreiras, linhas de pontos (x, z, h) em unidades do modelo (modelo track-barriers);
+ *               h = altura da grama ao lado (sobe junto com a rampa)
  *   clearCells  células da grade de decoração dentro das áreas de escape: ficam sem árvores
+ *   terrain     grama elevada das áreas de escape ao lado das rampas: grade de alturas
+ *               (modelo decoration-escape-terrain; aqui vira piso físico)
  */
 const OPEN_SIDES = barriers.open as { side: number; from: number; to: number }[];
-const ESCAPE_WALLS = barriers.walls as [number, number][][];
+const ESCAPE_WALLS = barriers.walls as [number, number, number][][];
+const ESCAPE_TERRAIN = barriers.terrain as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
 const CLEAR_CELLS = new Set((barriers.clearCells as [number, number][]).map(([x, z]) => `${x},${z}`));
 
 interface NpcTruck {
@@ -211,7 +215,7 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
     run.length += placed[i].length;
   }
 
-  // lados sem muro: só em peças no chão (no elevado e nas rampas o carro cairia)
+  // lados sem muro: no chão e nas rampas (a grama ao lado sobe junto); no elevado o carro cairia
   let s = 0;
 
   for (const p of placed) {
@@ -220,7 +224,7 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
     const mid = p.s0 + p.length / 2;
     const isOpen = (side: number): boolean => OPEN_SIDES.some((r) => r.side === side && r.from <= mid && mid < r.to);
 
-    if (p.high || p.ramp || p.kind === 'finish') continue;
+    if (p.high || p.kind === 'finish') continue;
     p.openL = isOpen(1);
     p.openR = isOpen(-1);
   }
@@ -404,6 +408,7 @@ export function buildTrack(parent: Container3D, sources: Record<string, Scene3DS
 
   // barreiras das áreas de escape: um modelo só, em coordenadas absolutas
   if (sources['track-barriers']) placeModel(sources['track-barriers'], trackGroup, 0, 0.5, 0, 0);
+  if (sources['decoration-escape-terrain']) placeModel(sources['decoration-escape-terrain'], trackGroup, 0, 0.5, 0, 0);
 
   for (const name of Object.keys(scenery.lakes)) {
     const source = sources[`decoration-lake-${name}`];
@@ -635,9 +640,10 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
 
   const walls: WallSpec[] = [];
 
-  /** Muro com o pé no chão; `tall` estica até acima do elevado. */
-  const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean): void => {
-    const hH = (WALL_HALF_H + (tall ? ELEV / 2 : 0)) * S;
+  /** Muro com o pé no chão; `tall` estica até acima do elevado (ou, se for número, de tanto a mais). */
+  const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean | number): void => {
+    const extra = typeof tall === 'number' ? tall : tall ? ELEV : 0;
+    const hH = (WALL_HALF_H + extra / 2) * S;
 
     walls.push({
       halfExtents: [hThick, hH, halfLen * S],
@@ -688,12 +694,12 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
   // barreiras das áreas de escape: uma caixa por trecho reto de cada linha
   for (const line of ESCAPE_WALLS) {
     for (let i = 1; i < line.length; i++) {
-      const [ax, az] = line[i - 1];
-      const [bx, bz] = line[i];
+      const [ax, az, ah] = line[i - 1];
+      const [bx, bz, bh] = line[i];
       const len = Math.hypot(bx - ax, bz - az);
 
       if (len < 1e-3) continue;
-      wall((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), len / 2 + OVERLAP, false);
+      wall((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), len / 2 + OVERLAP, Math.max(ah, bh));
     }
   }
 
@@ -750,6 +756,40 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
       mesh = null;
       last = null;
     }
+  }
+
+  // Grama elevada das áreas de escape: mais um piso, em malha de triângulos
+  const t = ESCAPE_TERRAIN;
+
+  if (t && t.rows.length) {
+    const terrain: DeckMesh = { positions: [], indices: [] };
+    const index = new Map<string, number>();
+    const height = new Map<string, number>();
+
+    for (const [iz, ix0, hs] of t.rows) {
+      hs.forEach((h, j) => {
+        const key = `${ix0 + j},${iz}`;
+
+        index.set(key, terrain.positions.length / 3);
+        height.set(key, h);
+        terrain.positions.push((t.x0 + (ix0 + j) * t.step) * S, GROUND_TOP + h * S, (t.z0 + iz * t.step) * S);
+      });
+    }
+
+    for (const [iz, ix0, hs] of t.rows) {
+      for (let j = 0; j < hs.length; j++) {
+        const ix = ix0 + j;
+        const keys = [`${ix},${iz}`, `${ix + 1},${iz}`, `${ix + 1},${iz + 1}`, `${ix},${iz + 1}`];
+
+        if (!keys.every((k) => index.has(k)) || Math.max(...keys.map((k) => height.get(k)!)) < 0.005) continue;
+        const [a, b, c, d] = keys.map((k) => index.get(k)!);
+
+        // face para cima
+        terrain.indices.push(a, d, c, a, c, b);
+      }
+    }
+
+    if (terrain.indices.length) decks.push(terrain);
   }
 
   return { walls, decks };

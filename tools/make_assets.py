@@ -14,7 +14,8 @@ Saídas em assets/:
   track-straight-open-{l|r|lr}.glb, track-curve-r{R}-{l|r}-open-{l|r|lr}.glb
                                 peças sem o muro da esquerda (l), da direita (r) ou dos dois (lr),
                                 para as áreas de escape de src/barriers.json (só as que a pista usa)
-  track-barriers.glb            barreiras novas das áreas de escape (src/barriers.json)
+  track-barriers.glb            barreiras das áreas de escape (src/barriers.json)
+  decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
   decoration-building.glb       prédio branco
@@ -413,8 +414,11 @@ def path_at(parts, s):
     return x, z, yaw
 
 
-def ramp_run(parts, up):
-    """Rampa sobre um trecho de retas e curvas, com o perfil da pista e base de concreto."""
+def ramp_run(parts, up, open_at=None, s_start=0.0):
+    """Rampa sobre um trecho de retas e curvas, com o perfil da pista e base de concreto.
+
+    open_at(lado, s): sem muro naquele lado e ponto (s = distância desde a largada, como em
+    src/barriers.json); a grama da área de escape sobe junto e cobre a base de concreto."""
     total = sum(p['length'] if p['piece'] == 'straight' else p['radius'] * math.radians(abs(p['turn']))
                 for p in parts)
     k = max(1, int(round(total / STRIPE - 1)))
@@ -464,6 +468,8 @@ def ramp_run(parts, up):
             tf = ts if uv0 == 'Z' else ts_plain
             for j in range(len(tf) - 1):
                 t0, t1 = tf[j], tf[j + 1]
+                if open_at and x0 >= 4.5 and open_at(side, s_start + (t0 + t1) / 2 * total):
+                    continue  # muro tirado (área de escape)
                 if uv0 == 'Z':
                     mid = (t0 + t1) / 2
                     stripe = next(i for i in range(len(edges) - 1) if edges[i] <= mid <= edges[i + 1])
@@ -499,17 +505,25 @@ def ramp_run(parts, up):
 
 
 def ramp_runs(pieces):
-    """Trechos seguidos de peças com "slope" (o laço pode dar a volta no fim da lista)."""
+    """Trechos seguidos de peças com "slope" (o laço pode dar a volta no fim da lista), com a
+    distância da largada até o começo de cada um."""
     n = len(pieces)
+    starts = []
+    acc = 0.0
+    for p in pieces:
+        starts.append(acc)
+        acc += p['length'] if p['piece'] == 'straight' else (
+            p['radius'] * math.radians(abs(p['turn'])) if p['piece'] == 'curve' else 10.0)
     first = next(i for i in range(n) if not pieces[i].get('slope'))
     runs = []
     cur = None
     for k in range(n):
-        p = pieces[(first + k) % n]
+        i = (first + k) % n
+        p = pieces[i]
         if p.get('slope') and cur and cur[0] == p['slope']:
             cur[1].append(p)
         elif p.get('slope'):
-            cur = (p['slope'], [p])
+            cur = (p['slope'], [p], starts[i])
             runs.append(cur)
         else:
             cur = None
@@ -519,11 +533,16 @@ def ramp_runs(pieces):
 def make_ramps(track_png):
     sampler = read_glb(A + 'track-straight.glb')['sampler']
     track = json.load(open('src/track.json'))
+    runs = json.load(open('src/barriers.json'))['open']
+
+    def open_at(side, s):
+        return any(r['side'] == side and r['from'] <= s < r['to'] for r in runs)
+
     count = {}
-    for slope, parts in ramp_runs(track['pieces']):
+    for slope, parts, s_start in ramp_runs(track['pieces']):
         count[slope] = count.get(slope, 0) + 1
         name = f'track-ramp-{slope}' + (f'-{count[slope]}' if count[slope] > 1 else '')
-        write_glb(A + name + '.glb', ramp_run(parts, slope == 'up'), track_png, sampler=sampler)
+        write_glb(A + name + '.glb', ramp_run(parts, slope == 'up', open_at, s_start), track_png, sampler=sampler)
 
 
 # --------------------------------------------------------------------------- áreas de escape
@@ -586,14 +605,18 @@ def make_open_pieces(track_png):
 
 
 def make_barriers(track_png):
-    """Barreiras novas: o perfil do muro da pista (meia largura 0,25, altura 0,75) ao longo de cada linha."""
+    """Barreiras das áreas de escape: o perfil do muro da pista (meia largura 0,25, altura 0,75) ao
+    longo de cada linha. Onde a grama ao lado sobe com a rampa (altura h), o muro fica sobre uma
+    base de concreto que desce até o chão."""
     sampler = read_glb(A + 'track-straight.glb')['sampler']
     walls = json.load(open('src/barriers.json'))['walls']
-    # perfil: (deslocamento lateral, altura, uv em pixels); a base fica um pouco abaixo do chão
+    # perfil: (deslocamento lateral, altura acima da grama, uv em pixels); a base fica um pouco abaixo
     prof = [(-0.25, -0.1, (304, 499)), (-0.15, 0.75, (304, 397)), (0.15, 0.75, (304, 397)), (0.25, -0.1, (304, 499))]
+    gray = (GRAY[0] / 512, GRAY[1] / 512)
     out = Mesh()
     for line in walls:
-        pts = [tuple(p) for p in line]
+        pts = [(p[0], p[1]) for p in line]
+        hs = [p[2] if len(p) > 2 else 0.0 for p in line]
         n = len(pts)
         dirs = []
         for a, b in zip(pts, pts[1:]):
@@ -613,6 +636,7 @@ def make_barriers(track_png):
             sides.append((mx * k, mz * k))
         for i in range(n - 1):
             (ax, az), (bx, bz) = pts[i], pts[i + 1]
+            ha, hb = hs[i], hs[i + 1]
             sa, sb = sides[i], sides[i + 1]
             lx, lz = dirs[i][1], -dirs[i][0]
             for (o0, y0, u0), (o1, y1, u1) in zip(prof, prof[1:]):
@@ -620,22 +644,88 @@ def make_barriers(track_png):
                 ny, nl = o1 - o0, -(y1 - y0)
                 nn = math.hypot(ny, nl)
                 nrm = (lx * nl / nn, ny / nn, lz * nl / nn)
-                p = [(ax + sa[0] * o0, y0, az + sa[1] * o0), (bx + sb[0] * o0, y0, bz + sb[1] * o0),
-                     (bx + sb[0] * o1, y1, bz + sb[1] * o1), (ax + sa[0] * o1, y1, az + sa[1] * o1)]
+                p = [(ax + sa[0] * o0, y0 + ha, az + sa[1] * o0), (bx + sb[0] * o0, y0 + hb, bz + sb[1] * o0),
+                     (bx + sb[0] * o1, y1 + hb, bz + sb[1] * o1), (ax + sa[0] * o1, y1 + ha, az + sa[1] * o1)]
                 uv = [(u0[0] / 512, u0[1] / 512), (u0[0] / 512, u0[1] / 512),
                       (u1[0] / 512, u1[1] / 512), (u1[0] / 512, u1[1] / 512)]
                 out.quad(*p, nrm, uv)
+            if max(ha, hb) > 0.02:
+                # base de concreto dos dois lados, do chão até o pé do muro, um pouco mais larga que
+                # ele: esconde a borda da grama, que vai até o meio da barreira
+                for o in (-0.5, 0.5):
+                    sg = 1 if o > 0 else -1
+                    out.quad((ax + sa[0] * o, -0.1, az + sa[1] * o), (bx + sb[0] * o, -0.1, bz + sb[1] * o),
+                             (bx + sb[0] * o, hb - 0.1, bz + sb[1] * o), (ax + sa[0] * o, ha - 0.1, az + sa[1] * o),
+                             (lx * sg, 0.0, lz * sg), gray)
+                    o2 = 0.25 * sg
+                    out.quad((ax + sa[0] * o, ha - 0.1, az + sa[1] * o), (bx + sb[0] * o, hb - 0.1, bz + sb[1] * o),
+                             (bx + sb[0] * o2, hb - 0.1, bz + sb[1] * o2), (ax + sa[0] * o2, ha - 0.1, az + sa[1] * o2),
+                             (0.0, 1.0, 0.0), gray)
         # tampas nas pontas
         for i, sgn in ((0, -1), (n - 1, 1)):
-            (x, z), (sx, sz) = pts[i], sides[i]
+            (x, z), (sx, sz), h = pts[i], sides[i], hs[i]
             d = dirs[0] if i == 0 else dirs[-1]
-            ring = [(x + sx * o, y, z + sz * o) for o, y, _ in prof]
-            if sgn < 0:
-                ring = ring[::-1]
-            uv = (GRAY[0] / 512, GRAY[1] / 512)
             nrm = (d[0] * sgn, 0.0, d[1] * sgn)
-            out.quad(ring[0], ring[1], ring[2], ring[3], nrm, uv)
+            ring = [(x + sx * o, y + h, z + sz * o) for o, y, _ in prof]
+            quads = [ring]
+            if h > 0.02:
+                quads.append([(x - sx * 0.5, -0.1, z - sz * 0.5), (x - sx * 0.5, h - 0.1, z - sz * 0.5),
+                              (x + sx * 0.5, h - 0.1, z + sz * 0.5), (x + sx * 0.5, -0.1, z + sz * 0.5)])
+            for q in quads:
+                if sgn < 0:
+                    q = q[::-1]
+                out.quad(q[0], q[1], q[2], q[3], nrm, gray)
     write_glb(A + 'track-barriers.glb', out, track_png, sampler=sampler)
+
+
+def terrain_grid():
+    """Grade de alturas da grama elevada (src/barriers.json): {(ix, iz): altura}, x0, z0, passo."""
+    t = json.load(open('src/barriers.json')).get('terrain')
+    if not t or not t['rows']:
+        return None
+    nodes = {}
+    for iz, ix0, hs in t['rows']:
+        for j, h in enumerate(hs):
+            nodes[(ix0 + j, iz)] = h
+    return nodes, t['x0'], t['z0'], t['step']
+
+
+def make_terrain():
+    """Grama das áreas de escape que sobe junto com a rampa: malha sobre a grade de alturas, com a
+    mesma cor do chão (0x328260 em src/racing.example.ts)."""
+    g = terrain_grid()
+    if not g:
+        return
+    nodes, x0, z0, step = g
+    im = Image.new('RGBA', (4, 4), (0x32, 0x82, 0x60, 255))
+    tex = png_bytes(im)
+    out = Mesh()
+    index = {}
+
+    def h(ix, iz):
+        return nodes[(ix, iz)]
+
+    for (ix, iz), hv in nodes.items():
+        # normal pelas diferenças com os vizinhos
+        hx0 = nodes.get((ix - 1, iz), hv)
+        hx1 = nodes.get((ix + 1, iz), hv)
+        hz0 = nodes.get((ix, iz - 1), hv)
+        hz1 = nodes.get((ix, iz + 1), hv)
+        nx, nz = -(hx1 - hx0) / (2 * step), -(hz1 - hz0) / (2 * step)
+        nl = math.sqrt(nx * nx + 1 + nz * nz)
+        index[(ix, iz)] = len(out.pos)
+        out.pos.append((x0 + ix * step, hv, z0 + iz * step))
+        out.nor.append((nx / nl, 1 / nl, nz / nl))
+        out.uv.append((0.5, 0.5))
+    for (ix, iz) in nodes:
+        quad = [(ix, iz), (ix + 1, iz), (ix + 1, iz + 1), (ix, iz + 1)]
+        if not all(q in nodes for q in quad) or max(h(*q) for q in quad) < 0.005:
+            continue
+        a, b, c, d = (index[q] for q in quad)
+        # face para cima (x para a direita, z para baixo visto de cima)
+        out.idx += [a, d, c, a, c, b]
+    write_glb(A + 'decoration-escape-terrain.glb', out, tex, rough=0.9,
+              sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
 
 
 # --------------------------------------------------------------------------- lago e prédio
@@ -719,6 +809,7 @@ if __name__ == '__main__':
     make_ramps(track_png)
     make_open_pieces(track_png)
     make_barriers(track_png)
+    make_terrain()
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():
         make_lake(name, outline, lake_png)
