@@ -73,7 +73,7 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 ### Ferramentas
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`.
-- `python3 tools/design_barriers.py` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir do print anotado e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada). Rode depois do `design_track.py`.
+- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir do print anotado e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada). Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras e a grama elevada (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.
