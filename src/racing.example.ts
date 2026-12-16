@@ -317,6 +317,7 @@ app.ticker.add(() => {
   onFloorNow = false;
   physics.step(dt);
   onFloor = onFloorNow;
+  vehicle.grounded = onFloor;
   vehicle.update(dt, input);
 
   sun.position.set(vehicle.spherePos.x + 11.4, 15, vehicle.spherePos.z - 5.3);
