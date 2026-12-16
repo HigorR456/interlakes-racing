@@ -12,6 +12,7 @@ import {
   Vector3,
 } from 'three';
 
+import { terrainHeightWorld } from './Terrain';
 import type { Vehicle } from './Vehicle';
 
 // Tamanho em unidades do mundo: tan(fov/2) com o fov de 40° do jogo original,
@@ -145,13 +146,14 @@ export class SmokeTrails {
 
   public update(dt: number, vehicle: Vehicle): void {
     if (vehicle.driftIntensity > EMIT_THRESHOLD) {
-      const groundY = vehicle.container.position.y + Y_OFFSET;
+      const c = vehicle.container.position;
+      const groundY = c.y + Y_OFFSET - terrainHeightWorld(c.x, c.z);
 
       for (const wheel of [vehicle.wheelBL, vehicle.wheelBR]) {
         if (!wheel) continue;
 
         _wheelPos.setFromMatrixPosition(wheel.matrixWorld);
-        _wheelPos.y = groundY;
+        _wheelPos.y = groundY + terrainHeightWorld(_wheelPos.x, _wheelPos.z);
         this._spawn(PER_WHEEL, _wheelPos);
       }
     }

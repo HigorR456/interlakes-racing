@@ -28,6 +28,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 | `src/racing.example.ts` | Monta a cena, o sol e as sombras, e roda o laço do jogo (`frame`) |
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
+| `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Controls.ts`, `src/TouchJoystick.ts` | Teclado, controle e toque (o joystick é HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
@@ -86,10 +87,21 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 
 As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve-r{raio}-{l,r}-open-{l,r,lr}`.
 
+### Relevo
+
+Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta deles, e a pista, a grama, as árvores, as barracas e as barreiras descem junto. O relevo vem de `src/terrain.json` (gerado por `tools/design_terrain.py`), uma grade de alturas de 1 unidade do modelo; fora dela o chão é plano. A parte alta (o trecho elevado, as rampas e o chão elevado) fica como estava: perto dela o relevo vai a zero aos poucos.
+
+- **Suave:** a pista desce no máximo 10% para frente e 10% de lado. Em volta de cada lago a margem é plana, na altura da água.
+- **Visual:** `applyTerrain` (em `src/Terrain.ts`) subdivide as peças que tocam a baixada (arestas de até 1,35 na horizontal; na decoração longe do asfalto, até 5) e sobe ou desce cada vértice, inclinando a normal junto. Os cortes de cada aresta dependem só do comprimento dela, então peças vizinhas não abrem frestas. Os lagos descem inteiros, com a água plana.
+- **Física:** o piso da baixada é uma malha de triângulos com a mesma grade, cercada por caixas planas. Os muros viram caixas curtas que acompanham o chão, e os pisos do elevado e da grama elevada também somam o relevo.
+- **Carro:** inclina para frente e de lado com o chão sob ele (só visual); as marcas de pneu e a fumaça ficam na altura do chão de cada roda.
+
 ### Ferramentas
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`.
 - `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
+
+- `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo sobre o print, com uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.
 
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.

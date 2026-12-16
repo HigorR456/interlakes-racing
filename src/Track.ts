@@ -4,6 +4,7 @@ import { Group, Quaternion, Vector3 } from 'three';
 import barriers from './barriers.json';
 import type { WallSpec } from './Physics';
 import scenery from './scenery.json';
+import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
 import trackData from './track.json';
 
 // Interruptor de teste: false remove as árvores (usado para investigar as sombras).
@@ -445,7 +446,8 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   for (const name of Object.keys(scenery.lakes)) {
     const source = sources[`decoration-lake-${name}`];
 
-    if (source) placeModel(source, trackGroup, 0, 0.5, 0, 0);
+    // a água fica plana, na altura dela no fundo da baixada (o relevo não entorta o lago)
+    if (source) placeModel(source, trackGroup, 0, 0.5 + (LAKE_LEVELS[name] ?? 0), 0, 0).userData.noTerrain = true;
   }
 
   // `angle` é o giro do prédio no esboço (eixo y para baixo = +Z); o giro em Y do modelo é o oposto
@@ -565,8 +567,14 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     // no chão elevado a célula fica logo abaixo da grama (as árvores atravessam a malha dele)
     const lift = plateauMin(px, pz, CELL_RAW / 2);
 
-    placeModel(source, trackGroup, px, 0.5 + (lift > 0.01 ? lift - 0.03 : 0), pz, (yawQuarters * Math.PI) / 2);
+    const cellRoot = placeModel(source, trackGroup, px, 0.5 + (lift > 0.01 ? lift - 0.03 : 0), pz, (yawQuarters * Math.PI) / 2);
+
+    // longe do asfalto o relevo pode ser mais grosso (as árvores não precisam ser picadas)
+    cellRoot.userData.terrainEdge = 5;
   }
+
+  // tudo o que está no chão (pista, grama, árvores, barracas, barreiras) segue o relevo da baixada
+  applyTerrain(trackGroup);
 
   // Caminhões estacionados ficam em `parent`, fora do grupo escalado da pista
   for (const npc of NPC_TRUCKS) {
@@ -575,12 +583,14 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
     if (!source || !cell) continue;
 
-    const lift = plateauMin((cell[0] + 0.5) * CELL_RAW, (cell[1] + 0.5) * CELL_RAW, CELL_RAW / 2);
+    const cx = (cell[0] + 0.5) * CELL_RAW;
+    const cz = (cell[1] + 0.5) * CELL_RAW;
+    const lift = plateauMin(cx, cz, CELL_RAW / 2);
     const npcRoot = placeModel(
       source,
       parent,
-      (cell[0] + 0.5) * CELL_RAW * GRID_SCALE,
-      npc.y + (lift > 0.01 ? lift - 0.03 : 0) * GRID_SCALE,
+      cx * GRID_SCALE,
+      npc.y + ((lift > 0.01 ? lift - 0.03 : 0) + terrainHeight(cx, cz)) * GRID_SCALE,
       (cell[1] + 0.5) * CELL_RAW * GRID_SCALE,
       ((npc.rotDeg + 180) * Math.PI) / 180,
     );
@@ -636,7 +646,13 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     finishRight,
     checkpoints,
     checkpointRadius: 16,
-    path: samples.map((s) => ({ x: s.x * GRID_SCALE, z: s.z * GRID_SCALE, y: GROUND_TOP + s.y * GRID_SCALE, high: s.high, ramp: s.ramp })),
+    path: samples.map((s) => ({
+      x: s.x * GRID_SCALE,
+      z: s.z * GRID_SCALE,
+      y: GROUND_TOP + (s.y + terrainHeight(s.x, s.z)) * GRID_SCALE,
+      high: s.high,
+      ramp: s.ramp,
+    })),
     // a zebra termina a 4,5 do eixo (unidades do modelo); o muro começa ali
     roadHalfWidth: 4.5 * GRID_SCALE,
     cellSize: cell,
@@ -676,16 +692,44 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
 
   const walls: WallSpec[] = [];
 
-  /** Muro com o pé no chão; `tall` estica até acima do elevado (ou, se for número, de tanto a mais). */
+  /**
+   * Muro com o pé no chão; `tall` estica até acima do elevado (ou, se for número, de tanto a mais).
+   * Na baixada o muro vira caixas de até 2 de comprimento, cada uma do chão mais baixo embaixo dela
+   * até a altura do muro acima do chão mais alto: não sobra fresta embaixo nem muro baixo demais.
+   */
   const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean | number): void => {
     const extra = typeof tall === 'number' ? tall : tall ? ELEV : 0;
-    const hH = (WALL_HALF_H + extra / 2) * S;
+    const [fx, fz] = fwd(yaw);
+    const at = (c: number): number => terrainHeight(x + fx * c, z + fz * c);
 
-    walls.push({
-      halfExtents: [hThick, hH, halfLen * S],
-      position: [x * S, groundY + hH, z * S],
-      quaternion: yawQuat(yaw),
-    });
+    if (at(-halfLen) === 0 && at(0) === 0 && at(halfLen) === 0) {
+      const hH = (WALL_HALF_H + extra / 2) * S;
+
+      walls.push({
+        halfExtents: [hThick, hH, halfLen * S],
+        position: [x * S, groundY + hH, z * S],
+        quaternion: yawQuat(yaw),
+      });
+
+      return;
+    }
+
+    const n = Math.max(1, Math.ceil(halfLen));
+    const seg = halfLen / n;
+
+    for (let i = 0; i < n; i++) {
+      const c = -halfLen + seg * (2 * i + 1);
+      const hs = [at(c - seg), at(c), at(c + seg)];
+      const bottom = groundY + (Math.min(...hs) - 0.3) * S;
+      const top = groundY + (Math.max(...hs) + 2 * WALL_HALF_H + extra) * S;
+      const hH = (top - bottom) / 2;
+
+      walls.push({
+        halfExtents: [hThick, hH, (seg + OVERLAP) * S],
+        position: [(x + fx * c) * S, bottom + hH, (z + fz * c) * S],
+        quaternion: yawQuat(yaw),
+      });
+    }
   };
 
   for (const p of placed) {
@@ -751,11 +795,13 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
     const [lx, lz] = lat(s.yaw);
     const y = GROUND_TOP + s.y * S;
     const row = m.positions.length / 3;
+    const ax = s.x - lx * DECK_HALF_W;
+    const az = s.z - lz * DECK_HALF_W;
+    const bx = s.x + lx * DECK_HALF_W;
+    const bz = s.z + lz * DECK_HALF_W;
 
-    m.positions.push(
-      (s.x - lx * DECK_HALF_W) * S, y, (s.z - lz * DECK_HALF_W) * S,
-      (s.x + lx * DECK_HALF_W) * S, y, (s.z + lz * DECK_HALF_W) * S,
-    );
+    // a pista segue o relevo (zero no elevado e nas rampas; na ponta delas pode não ser)
+    m.positions.push(ax * S, y + terrainHeight(ax, az) * S, az * S, bx * S, y + terrainHeight(bx, bz) * S, bz * S);
     // triângulos com a face para cima (anti-horário visto de cima)
     if (row >= 2) m.indices.push(row - 2, row, row - 1, row - 1, row, row + 1);
   };
@@ -808,7 +854,10 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
 
         index.set(key, terrain.positions.length / 3);
         height.set(key, h);
-        terrain.positions.push((t.x0 + (ix0 + j) * t.step) * S, GROUND_TOP + h * S, (t.z0 + iz * t.step) * S);
+        const x = t.x0 + (ix0 + j) * t.step;
+        const z = t.z0 + iz * t.step;
+
+        terrain.positions.push(x * S, GROUND_TOP + (h + terrainHeight(x, z)) * S, z * S);
       });
     }
 

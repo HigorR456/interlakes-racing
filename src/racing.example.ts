@@ -14,6 +14,8 @@ import type { Object3D, Texture } from 'three';
 import {
   ACESFilmicToneMapping,
   Box3,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DirectionalLight,
   Fog,
@@ -37,6 +39,7 @@ import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import { TouchJoystick } from './TouchJoystick';
+import { aroundTerrain, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
 import { MAX_SPEED, Vehicle } from './Vehicle';
 
@@ -153,18 +156,47 @@ function fitShadowToBox(light: DirectionalLight, dir: Vector3, box: Box3): void 
 
 // -- Ground plane (catches shadows) --
 
-const ground = new Mesh(
-  new PlaneGeometry(trackW + 200, trackD + 200),
-  // mesma grama das peças de decoração: aparece entre a pista (que agora tem curvas e diagonais) e a grade
-  // Fica a poucos milímetros do asfalto: o deslocamento de profundidade o empurra para trás,
-  // senão de longe ele aparece por cima da pista.
-  new MeshStandardMaterial({ color: 0x328260, metalness: 0, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }),
-);
+// mesma grama das peças de decoração: aparece entre a pista (que agora tem curvas e diagonais) e a grade
+// Fica a poucos milímetros do asfalto: o deslocamento de profundidade o empurra para trás,
+// senão de longe ele aparece por cima da pista.
+const groundMaterial = new MeshStandardMaterial({
+  color: 0x328260,
+  metalness: 0,
+  roughness: 0.9,
+  polygonOffset: true,
+  polygonOffsetFactor: 4,
+  polygonOffsetUnits: 16,
+});
+const GROUND_Y = -0.13;
+const groundOuter = {
+  minX: trackCX - trackW / 2 - 100,
+  maxX: trackCX + trackW / 2 + 100,
+  minZ: trackCZ - trackD / 2 - 100,
+  maxZ: trackCZ + trackD / 2 + 100,
+};
 
-ground.receiveShadow = true;
-ground.rotation.set(-Math.PI / 2, 0, 0);
-ground.position.set(trackCX, -0.13, trackCZ);
-scene.add(ground);
+// a baixada dos lagos é uma grade com relevo; o resto do chão, quatro retângulos planos em volta dela
+{
+  const grid = terrainGrid(GROUND_Y);
+  const geo = new BufferGeometry();
+
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(grid.positions), 3));
+  geo.setIndex(grid.indices);
+  geo.computeVertexNormals();
+  const relief = new Mesh(geo, groundMaterial);
+
+  relief.receiveShadow = true;
+  scene.add(relief);
+
+  for (const r of aroundTerrain(groundOuter)) {
+    const plane = new Mesh(new PlaneGeometry(r.maxX - r.minX, r.maxZ - r.minZ), groundMaterial);
+
+    plane.receiveShadow = true;
+    plane.rotation.set(-Math.PI / 2, 0, 0);
+    plane.position.set((r.minX + r.maxX) / 2, GROUND_Y, (r.minZ + r.maxZ) / 2);
+    scene.add(plane);
+  }
+}
 
 // -- Track (já montada acima, junto das luzes) --
 
@@ -174,7 +206,21 @@ const followCamera = new ChaseCamera(camera, track.walls);
 
 const physics = new PhysicsWorld(new Vector3(track.spawn[0], track.spawn[1], track.spawn[2]));
 
-physics.addStaticGround([trackCX, -0.125, trackCZ], [trackW / 2 + 20, 0.01, trackD / 2 + 20]);
+// piso: a grade com relevo da baixada e caixas planas em volta dela (topo em -0,115, como o asfalto)
+{
+  const grid = terrainGrid(-0.115);
+
+  physics.addStaticMesh(grid.positions, grid.indices);
+
+  const outer = { minX: trackCX - trackW / 2 - 20, maxX: trackCX + trackW / 2 + 20, minZ: trackCZ - trackD / 2 - 20, maxZ: trackCZ + trackD / 2 + 20 };
+
+  for (const r of aroundTerrain(outer)) {
+    physics.addStaticGround(
+      [(r.minX + r.maxX) / 2, -0.125, (r.minZ + r.maxZ) / 2],
+      [(r.maxX - r.minX) / 2, 0.01, (r.maxZ - r.minZ) / 2],
+    );
+  }
+}
 
 for (const wall of track.walls) {
   physics.addStaticBox(wall);

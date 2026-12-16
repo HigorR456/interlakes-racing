@@ -5,6 +5,7 @@ import { rigidBody } from 'crashcat';
 import type { ControlsState } from './Controls';
 import { clamp, lerp } from './MathUtils';
 import type { PhysicsWorld } from './Physics';
+import { terrainHeightWorld } from './Terrain';
 
 /** Velocidade máxima na unidade de `linearSpeed` (o áudio e as marcas de pneu usam essa escala). */
 export const MAX_SPEED = 1.5;
@@ -121,6 +122,7 @@ const _qSpin = new Quaternion();
 const _qPitch = new Quaternion();
 const _qRoll = new Quaternion();
 const _qBodyTmp = new Quaternion();
+const _qGround = new Quaternion();
 
 /** Fração de suavização exponencial, independente do FPS. */
 function smoothing(rate: number, dt: number): number {
@@ -172,6 +174,9 @@ export class Vehicle {
   public driftIntensity = 0;
   /** O carro está na grama, fora do asfalto (definido pelo laço do jogo antes de update). */
   public offTrack = false;
+  /** Inclinação do chão sob o carro (rad): frente para cima e lado esquerdo para cima. Suavizadas. */
+  private _groundPitch = 0;
+  private _groundRoll = 0;
 
   public readonly physics: PhysicsWorld;
   /** Onde o carro nasce e volta a nascer ao cair da pista. */
@@ -340,7 +345,8 @@ export class Vehicle {
     this.container.position.set(this.spherePos.x, this.spherePos.y - 0.5, this.spherePos.z);
 
     _q.setFromAxisAngle(_up, this.yaw);
-    this.container.quaternion.copy(_q);
+    this._updateGroundTilt(dt);
+    this.container.quaternion.copy(_q).multiply(_qGround);
 
     if (dt > 0) {
       this.modelVelocity.set(
@@ -433,6 +439,31 @@ export class Vehicle {
     if ((v > 0 && next < 0 && throttle === 0) || (v < 0 && next > 0 && brake === 0)) next = 0;
 
     this.linearSpeed = clamp(next, -C.MAX_REVERSE, MAX_SPEED);
+  }
+
+  /**
+   * Na baixada dos lagos o carro inteiro acompanha o chão: inclina para frente e de lado conforme o
+   * relevo sob as rodas. No ar fica como estava. Só visual.
+   */
+  private _updateGroundTilt(dt: number): void {
+    const fx = Math.sin(this.yaw);
+    const fz = Math.cos(this.yaw);
+    const p = this.spherePos;
+    const d = 0.6;
+
+    if (this.grounded) {
+      const pitch = Math.atan2(terrainHeightWorld(p.x + fx * d, p.z + fz * d) - terrainHeightWorld(p.x - fx * d, p.z - fz * d), 2 * d);
+      // +X local é a esquerda: (fz, -fx)
+      const roll = Math.atan2(terrainHeightWorld(p.x + fz * d, p.z - fx * d) - terrainHeightWorld(p.x - fz * d, p.z + fx * d), 2 * d);
+      const s = smoothing(10, dt);
+
+      this._groundPitch = lerp(this._groundPitch, pitch, s);
+      this._groundRoll = lerp(this._groundRoll, roll, s);
+    }
+    // girar em X por um ângulo negativo levanta a frente (+Z); girar em Z por um positivo levanta a esquerda (+X)
+    _qPitch.setFromAxisAngle(_xAxis, -this._groundPitch);
+    _qRoll.setFromAxisAngle(_zAxis, this._groundRoll);
+    _qGround.copy(_qPitch).multiply(_qRoll);
   }
 
   /** Carroceria: só visual. Inclina para fora nas curvas, agacha ao acelerar e mergulha ao frear. */
