@@ -56,24 +56,44 @@ const WHEEL_BACK_Z = -1.02;
 /** Raio do recorte do para-lama em volta da roda (fica acima do pneu inteiro). */
 const ARCH_RADIUS = 0.385;
 
-// -- Comprimento --
-const Z_FRONT = 1.78;
-const Z_BACK = -1.78;
+// -- Pontas (frente e traseira) --
+// A parte do meio sai das seções retas de `section(z)`. Nas pontas, a forma é dada por laços-chave
+// (edge loops) desenhados ponto a ponto, cada vértice com o seu próprio z: assim a frente avança
+// no centro (grade) e recua nas quinas até os para-lamas, e a traseira faz o mesmo.
+/** Onde as seções retas acabam e começam os laços da frente e da traseira. */
+const NOSE_START = 1.3;
+const TAIL_START = -1.45;
+/** Laços intermediários entre dois laços-chave (mais = curvas mais suaves). */
+const END_SUBDIV = 3;
+
+type P3 = [number, number, number];
+/** Um laço: os 11 pontos (x, y, z) do lado esquerdo, de baixo para cima (mesma ordem de `section`). */
+type Loop = P3[];
+
 /**
- * Pontas arredondadas: nos últimos `depth` de cada ponta a seção vai encolhendo em quarto de
- * elipse, com raios diferentes nas quinas laterais, em cima (capô ou tampa traseira) e embaixo.
- * Sobra uma frente (ou traseira) plana só no meio, como nas BMW.
+ * Laços da frente, do para-lama até o contorno da face dianteira:
+ *  N1 fim do para-lama, onde começa o farol;
+ *  N2 quinas recolhidas, o capô descendo, o centro avançando;
+ *  N3 contorno da face: queixo do para-choque à frente embaixo, quinas recuadas na altura do
+ *     farol e o capô terminando sobre a grade.
  */
-interface EndRounding {
-  depth: number;
-  side: number;
-  top: number;
-  bottom: number;
-}
-const NOSE: EndRounding = { depth: 0.24, side: 0.28, top: 0.14, bottom: 0.05 };
-const TAIL: EndRounding = { depth: 0.17, side: 0.22, top: 0.08, bottom: 0.05 };
-/** Seções em cada ponta arredondada (mais = mais polígonos na curva). */
-const END_STEPS = 6;
+const NOSE_LOOPS: Loop[] = [
+  [[0.86, 0.13, 1.45], [0.9, 0.28, 1.45], [0.91, 0.44, 1.45], [0.89, 0.58, 1.45], [0.83, 0.71, 1.44], [0.76, 0.758, 1.43], [0.68, 0.745, 1.44], [0.6, 0.722, 1.45], [0.46, 0.74, 1.46], [0.2, 0.755, 1.47], [0, 0.76, 1.47]],
+  [[0.79, 0.13, 1.67], [0.82, 0.26, 1.645], [0.82, 0.4, 1.62], [0.79, 0.52, 1.6], [0.72, 0.635, 1.585], [0.645, 0.675, 1.59], [0.565, 0.68, 1.605], [0.485, 0.675, 1.625], [0.36, 0.685, 1.645], [0.17, 0.695, 1.655], [0, 0.7, 1.66]],
+  [[0.66, 0.14, 1.8], [0.69, 0.24, 1.78], [0.67, 0.36, 1.74], [0.61, 0.46, 1.71], [0.53, 0.545, 1.71], [0.45, 0.59, 1.725], [0.37, 0.615, 1.745], [0.28, 0.63, 1.77], [0.19, 0.64, 1.785], [0.09, 0.645, 1.795], [0, 0.645, 1.8]],
+];
+
+/**
+ * Laços da traseira, do fim da tampa até o contorno da face traseira:
+ *  R1 o para-lama traseiro fechando (ancas), a tampa ainda alta;
+ *  R2 a borda da tampa (ducktail) e a altura das lanternas, quinas recolhidas;
+ *  R3 contorno do para-choque, com o centro mais para trás que as quinas.
+ */
+const TAIL_LOOPS: Loop[] = [
+  [[0.75, 0.2, -1.58], [0.83, 0.32, -1.58], [0.85, 0.46, -1.58], [0.83, 0.6, -1.58], [0.77, 0.74, -1.57], [0.7, 0.785, -1.57], [0.6, 0.805, -1.572], [0.5, 0.815, -1.576], [0.36, 0.825, -1.58], [0.18, 0.83, -1.582], [0, 0.83, -1.582]],
+  [[0.67, 0.22, -1.7], [0.75, 0.32, -1.7], [0.77, 0.45, -1.69], [0.75, 0.58, -1.68], [0.69, 0.7, -1.68], [0.62, 0.765, -1.7], [0.52, 0.795, -1.72], [0.42, 0.805, -1.73], [0.3, 0.81, -1.74], [0.15, 0.815, -1.745], [0, 0.815, -1.75]],
+  [[0.57, 0.24, -1.765], [0.63, 0.32, -1.775], [0.65, 0.44, -1.765], [0.63, 0.55, -1.758], [0.58, 0.65, -1.762], [0.51, 0.715, -1.778], [0.43, 0.75, -1.792], [0.34, 0.765, -1.8], [0.23, 0.772, -1.806], [0.115, 0.776, -1.81], [0, 0.777, -1.81]],
+];
 
 // -- Perfis: (z, valor) de trás para a frente, interpolados por uma curva suave sem ondulação --
 type Keys = [number, number][];
@@ -131,7 +151,7 @@ const P = {
   yBelt: new Profile([[-1.78, 0.69], [-1.55, 0.77], [-1.2, 0.79], [-0.5, 0.75], [0.6, 0.745], [1.15, 0.75], [1.5, 0.69], [1.78, 0.58]]),
   wBelt: new Profile([[-1.78, 0.68], [-1.55, 0.79], [-1.0, 0.82], [0.6, 0.81], [1.2, 0.82], [1.55, 0.77], [1.78, 0.67]]),
   /** Altura no centro de cima: frente, capô, para-brisa, teto, vidro traseiro e tampa traseira. */
-  yTop: new Profile([[-1.78, 0.79], [-1.5, 0.85], [-1.2, 0.86], [-0.55, 1.06], [-0.15, 1.1], [0.02, 1.09], [0.72, 0.81], [1.2, 0.79], [1.55, 0.72], [1.78, 0.63]]),
+  yTop: new Profile([[-1.78, 0.79], [-1.5, 0.85], [-1.2, 0.86], [-0.55, 1.06], [-0.15, 1.1], [0.02, 1.09], [0.72, 0.81], [1.2, 0.8], [1.55, 0.72], [1.78, 0.63]]),
   /** Meia-largura da borda de cima (borda do teto, ou do capô). */
   wTop: new Profile([[-1.78, 0.6], [-1.5, 0.67], [-1.2, 0.66], [-0.55, 0.57], [0.02, 0.57], [0.72, 0.71], [1.2, 0.71], [1.55, 0.64], [1.78, 0.56]]),
 };
@@ -169,6 +189,11 @@ const WINDSHIELD: [number, number] = [0.02, 0.72];
 const REAR_WINDOW: [number, number] = [-1.2, -0.55];
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+
+  return t * t * (3 - 2 * t);
+};
 const inside = (z: number, [z0, z1]: [number, number]): boolean => z > z0 && z < z1;
 
 /**
@@ -187,7 +212,7 @@ function section(z: number): [number, number][] {
   const wT = P.wTop.at(z);
   const yT = Math.max(yC - CROWN, yB + 0.015);
 
-  const pts: [number, number][] = [
+  let pts: [number, number][] = [
     [ww - 0.09, yb],
     [ww - 0.02, lerp(yb, yw, 0.5)],
     [ww, yw],
@@ -202,6 +227,25 @@ function section(z: number): [number, number][] {
     [0, yC],
   ];
 
+  // Capô: os para-lamas sobem numa crista dos dois lados, a junta do capô fica um pouco mais baixa
+  // e o centro tem um domo. Entra aos poucos depois do para-brisa.
+  const hood = smoothstep(0.62, 0.92, z);
+
+  if (hood > 0) {
+    const shape: [number, number][] = [
+      pts[0], pts[1], pts[2], pts[3],
+      [wB, yB],
+      [wB - 0.07, yB + 0.05],
+      [wB - 0.15, yB + 0.034],
+      [wB - 0.24, yB + 0.002],
+      [wB - 0.38, yB + 0.026],
+      [0.2, yC - 0.004],
+      [0, yC],
+    ];
+
+    pts = pts.map((p, i) => [lerp(p[0], shape[i][0], hood), lerp(p[1], shape[i][1], hood)]);
+  }
+
   // Recorte do para-lama: o que fica abaixo do arco sobe até ele, na borda do para-lama.
   const arch = archHeight(z);
 
@@ -215,8 +259,8 @@ function section(z: number): [number, number][] {
 function stationList(): number[] {
   const zs: number[] = [];
 
-  const zMin = Z_BACK + TAIL.depth;
-  const zMax = Z_FRONT - NOSE.depth;
+  const zMin = TAIL_START;
+  const zMax = NOSE_START;
 
   for (let z = zMin; z <= zMax + 1e-6; z += 0.09) zs.push(z);
   zs.push(zMax, ...SIDE_GLASS, ...B_PILLAR, ...WINDSHIELD, ...REAR_WINDOW);
@@ -307,8 +351,8 @@ function drawSide(ctx: Ctx, oy: number, frontLeft: boolean): void {
   // Na saia (faixa escura de baixo).
   text(ctx, 'TIRES  ·  AUTO  ·  CAR', X(0.0), Y(0.175), 22, WHITE, 420, { italic: false, weight: 700, spacing: 3 });
   // Para-choques.
-  text(ctx, 'AUTO+', X(1.52), Y(0.53), 36, NAVY, 150);
-  text(ctx, 'TIRES', X(-1.6), Y(0.4), 30, NAVY, 140);
+  text(ctx, 'AUTO+', X(1.36), Y(0.55), 34, NAVY, 140);
+  text(ctx, 'TIRES', X(-1.5), Y(0.4), 28, NAVY, 120);
 }
 
 /** Vista de cima: frente à direita, lado esquerdo (+x) em cima. */
@@ -465,40 +509,60 @@ const MAT_GLASS = 1;
 const MAT_DARK = 2;
 const MAT_TRIM = 3;
 
-type Ring = { z: number; pts: [number, number][] };
+const loopAt = (z: number): Loop => section(z).map(([w, y]) => [w, y, z]);
 
 /**
- * Seções da ponta arredondada, a partir da última seção normal (`dir` 1 = frente, -1 = trás).
- * Cada ponto anda em quarto de elipse até o "miolo" (a seção encolhida pelos raios), então a
- * lateral dobra para a frente e o capô desce para a frente sem quina.
+ * Laços de uma ponta: liga a última seção reta (`start`) aos laços-chave por curvas suaves, com
+ * `END_SUBDIV` laços entre cada par. `before` é uma seção reta anterior, só para a curva sair na
+ * direção certa. Os pontos baixos que caem no arco da roda sobem até ele.
  */
-function roundEnd(ring: Ring, dir: number, r: EndRounding): Ring[] {
-  const ys = ring.pts.map(([, y]) => y);
-  const yLo = Math.min(...ys) + r.bottom;
-  const yHi = Math.max(...ys) - r.top;
-  const core = ring.pts.map(([w, y]) => [Math.max(0, w - r.side), Math.min(yHi, Math.max(yLo, y))]);
-  const out: Ring[] = [];
+function endLoops(before: number, start: number, keys: Loop[]): Loop[] {
+  const all = [loopAt(before), loopAt(start), ...keys];
+  const curves = all[0].map((_, k) => [0, 1, 2].map((c) => new Profile(all.map((L, i) => [i, L[k][c]] as [number, number]))));
+  const out: Loop[] = [];
 
-  for (let k = 1; k <= END_STEPS; k++) {
-    const a = (k / END_STEPS) * (Math.PI / 2);
-    const c = Math.cos(a);
+  for (let t = 1 + 1 / END_SUBDIV; t <= all.length - 1 + 1e-6; t += 1 / END_SUBDIV) {
+    const loop: Loop = curves.map((xyz) => xyz.map((c) => c.at(t)) as P3);
+    const wide = loop[2][0];
 
-    out.push({
-      z: ring.z + dir * r.depth * Math.sin(a),
-      pts: ring.pts.map(([w, y], i) => [core[i][0] + (w - core[i][0]) * c, core[i][1] + (y - core[i][1]) * c]),
-    });
+    for (let k = 0; k <= 4; k++) {
+      const arch = archHeight(loop[k][2]);
+
+      if (arch > 0 && loop[k][1] < arch) loop[k] = [wide, arch, loop[k][2]];
+    }
+
+    out.push(loop);
   }
 
   return out;
 }
 
+/**
+ * Face da frente ou da traseira, fechando o último laço: laços concêntricos que encolhem até o
+ * centro e avançam um pouco (`dir`), então a face é levemente abaulada, não plana.
+ * Devolve os laços completos (os dois lados, fechados por baixo), do contorno para dentro.
+ */
+function faceLoops(outer: Loop, dir: number, bulge: number): { loops: P3[][]; center: P3 } {
+  const full: P3[] = [...outer, ...outer.slice(0, outer.length - 1).reverse().map(([x, y, z]) => [-x, y, z] as P3)];
+  const cy = full.reduce((s, p) => s + p[1], 0) / full.length;
+  const zEdge = dir > 0 ? Math.max(...full.map((p) => p[2])) : Math.min(...full.map((p) => p[2]));
+  const center: P3 = [0, cy, zEdge + dir * bulge];
+  const loops: P3[][] = [full];
+
+  for (const s of [0.72, 0.45, 0.2]) {
+    loops.push(full.map(([x, y, z]) => [x * s, cy + (y - cy) * s, center[2] + (z - center[2]) * s * s] as P3));
+  }
+
+  return { loops, center };
+}
+
 /** Malha da carroceria, com faces planas (low-poly), em coordenadas do nó `body`. */
 function buildBodyGeometry(): BufferGeometry {
-  const zs = stationList();
-  const rings = zs.map((z) => ({ z, pts: section(z) }));
-
-  rings.unshift(...roundEnd(rings[0], -1, TAIL).reverse());
-  rings.push(...roundEnd(rings[rings.length - 1], 1, NOSE));
+  const rings: Loop[] = [
+    ...endLoops(TAIL_START + 0.12, TAIL_START, TAIL_LOOPS).reverse(),
+    ...stationList().map(loopAt),
+    ...endLoops(NOSE_START - 0.12, NOSE_START, NOSE_LOOPS),
+  ];
 
   const tris: { a: Vector3; b: Vector3; c: Vector3; mat: number }[] = [];
   const _e1 = new Vector3();
@@ -526,16 +590,16 @@ function buildBodyGeometry(): BufferGeometry {
     tri(a, c, d, mat, out);
   };
 
-  const v = (w: number, y: number, z: number): Vector3 => new Vector3(w, y - BODY_Y, z);
-  const bands = rings[0].pts.length - 1;
+  const v = (x: number, y: number, z: number): Vector3 => new Vector3(x, y - BODY_Y, z);
+  const bands = rings[0].length - 1;
 
   for (let i = 0; i < rings.length - 1; i++) {
     const A = rings[i];
     const B = rings[i + 1];
-    const zm = (A.z + B.z) / 2;
-    const sideGlass = inside(zm, SIDE_GLASS);
 
     for (let k = 0; k < bands; k++) {
+      const zm = (A[k][2] + A[k + 1][2] + B[k][2] + B[k + 1][2]) / 4;
+      const sideGlass = inside(zm, SIDE_GLASS);
       let mat = MAT_PAINT;
 
       if (k === 4 && sideGlass) mat = MAT_TRIM; // friso escuro embaixo da janela
@@ -543,37 +607,44 @@ function buildBodyGeometry(): BufferGeometry {
       if (k >= 8 && (inside(zm, WINDSHIELD) || inside(zm, REAR_WINDOW))) mat = MAT_GLASS;
 
       for (const s of [1, -1]) {
-        const [aw0, ay0] = A.pts[k];
-        const [aw1, ay1] = A.pts[k + 1];
-        const [bw0, by0] = B.pts[k];
-        const [bw1, by1] = B.pts[k + 1];
+        const [ax0, ay0, az0] = A[k];
+        const [ax1, ay1, az1] = A[k + 1];
+        const [bx0, by0, bz0] = B[k];
+        const [bx1, by1, bz1] = B[k + 1];
 
-        quad(v(s * aw0, ay0, A.z), v(s * aw1, ay1, A.z), v(s * bw1, by1, B.z), v(s * bw0, by0, B.z), mat, s);
+        quad(v(s * ax0, ay0, az0), v(s * ax1, ay1, az1), v(s * bx1, by1, bz1), v(s * bx0, by0, bz0), mat, s);
       }
     }
 
     // Fundo: liga as duas soleiras.
-    const [aw, ay] = A.pts[0];
-    const [bw, by] = B.pts[0];
+    const [ax, ay, az] = A[0];
+    const [bx, by, bz] = B[0];
     const down = new Vector3(0, -1, 0);
 
-    tri(v(aw, ay, A.z), v(-aw, ay, A.z), v(-bw, by, B.z), MAT_DARK, down);
-    tri(v(aw, ay, A.z), v(-bw, by, B.z), v(bw, by, B.z), MAT_DARK, down);
+    tri(v(ax, ay, az), v(-ax, ay, az), v(-bx, by, bz), MAT_DARK, down);
+    tri(v(ax, ay, az), v(-bx, by, bz), v(bx, by, bz), MAT_DARK, down);
   }
 
-  // Tampas da frente e da traseira (leque a partir do centro da seção).
-  for (const [ring, dir] of [[rings[rings.length - 1], 1], [rings[0], -1]] as const) {
-    const pts = ring.pts;
-    const outline: [number, number][] = [...pts, ...pts.slice(0, pts.length - 1).reverse().map(([w, y]) => [-w, y] as [number, number])];
-    const cy = pts.reduce((s, [, y]) => s + y, 0) / pts.length;
-    const center = v(0, cy, ring.z);
+  // Faces da frente e da traseira: laços concêntricos e, no meio, um leque.
+  for (const [outer, dir, bulge] of [[rings[rings.length - 1], 1, 0.02], [rings[0], -1, 0.015]] as const) {
+    const { loops, center } = faceLoops(outer, dir, bulge);
     const out = new Vector3(0, 0, dir);
+    const c = v(...center);
 
-    for (let i = 0; i < outline.length; i++) {
-      const [w0, y0] = outline[i];
-      const [w1, y1] = outline[(i + 1) % outline.length];
+    for (let j = 0; j < loops.length; j++) {
+      const L = loops[j];
+      const M = loops[j + 1];
 
-      tri(center, v(w0, y0, ring.z), v(w1, y1, ring.z), MAT_PAINT, out);
+      for (let i = 0; i < L.length; i++) {
+        const i2 = (i + 1) % L.length;
+
+        if (M) {
+          tri(v(...L[i]), v(...L[i2]), v(...M[i2]), MAT_PAINT, out);
+          tri(v(...L[i]), v(...M[i2]), v(...M[i]), MAT_PAINT, out);
+        } else {
+          tri(c, v(...L[i]), v(...L[i2]), MAT_PAINT, out);
+        }
+      }
     }
   }
 
@@ -645,6 +716,57 @@ class Sticker {
   }
 
   /**
+   * Faixa colada na superfície (faróis, lanternas): segue a curva da carroceria em vez de ser uma
+   * placa reta. `path` é a linha do meio, de uma ponta à outra: [x, y, z aproximado, meia-altura].
+   * Cada borda é projetada na carroceria por um raio que sai de fora em direção a `from` (um ponto
+   * dentro do carro); meia-altura 0 deixa a ponta em bico.
+   */
+  ribbon(path: [number, number, number, number][], mat: Material, from: P3, lift: number, yShift = 0, hScale = 1): Mesh {
+    const inner = new Vector3(from[0], from[1] - BODY_Y, from[2]);
+    const project = (x: number, y: number, z: number): Vector3 => {
+      const p = new Vector3(x, y - BODY_Y, z);
+      const origin = inner.clone().addScaledVector(p.clone().sub(inner), 4);
+
+      this.ray.set(origin, inner.clone().sub(origin).normalize());
+      const hit = this.ray.intersectObject(this.body, false)[0];
+
+      if (!hit || !hit.face) return p;
+      const n = hit.face.normal.clone();
+
+      if (n.dot(this.ray.ray.direction) > 0) n.negate();
+
+      return hit.point.addScaledVector(n, lift);
+    };
+    const top = path.map(([x, y, z, h]) => project(x, y + yShift + h * hScale, z));
+    const bottom = path.map(([x, y, z, h]) => project(x, y + yShift - h * hScale, z));
+    const pos: number[] = [];
+    const push = (a: Vector3, b: Vector3, c: Vector3): void => {
+      // normal para fora (para longe de `from`)
+      const n = new Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a));
+      const mid = a.clone().add(b).add(c).divideScalar(3).sub(inner);
+
+      if (n.lengthSq() < 1e-12) return;
+      if (n.dot(mid) < 0) pos.push(a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z);
+      else pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    };
+
+    for (let i = 0; i < path.length - 1; i++) {
+      push(top[i], bottom[i], bottom[i + 1]);
+      push(top[i], bottom[i + 1], top[i + 1]);
+    }
+
+    const geo = new BufferGeometry();
+
+    geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+    geo.computeVertexNormals();
+    const mesh = new Mesh(geo, mat);
+
+    this.parent.add(mesh);
+
+    return mesh;
+  }
+
+  /**
    * Cola `obj` onde o raio (origem em altura a partir do chão) encontra a carroceria. O +Z local
    * da peça aponta para fora da face e o +Y local segue `up` (projetado na face).
    */
@@ -702,38 +824,39 @@ function addDetails(bodyMesh: Mesh, body: Group, m: Mats): void {
     const L = s > 0; // lado esquerdo (+x)
 
     // -- Grade dupla (os "rins"): moldura cromada com o miolo escuro e frisos --
-    const kidney: Pt[] = [[-0.085, -0.055], [0.075, -0.06], [0.09, -0.02], [0.085, 0.05], [0.06, 0.065], [-0.07, 0.06], [-0.09, 0.03]];
+    const kidney: Pt[] = [[-0.095, -0.06], [0.085, -0.068], [0.1, -0.022], [0.095, 0.056], [0.068, 0.072], [-0.078, 0.066], [-0.1, 0.034]];
     const frame = plate(kidney, 0.012, m.chrome, !L);
 
-    st.stick(frame, [s * 0.105, 0.43, 3], [0, 0, -1]);
+    st.stick(frame, [s * 0.112, 0.42, 3], [0, 0, -1]);
     const core = plate(kidney.map(([x, y]) => [x * 0.82, y * 0.78] as Pt), 0.02, m.grille, !L);
 
-    st.stick(core, [s * 0.105, 0.43, 3], [0, 0, -1]);
+    st.stick(core, [s * 0.112, 0.42, 3], [0, 0, -1]);
     for (let i = -2; i <= 2; i++) {
-      const slat = new Mesh(new BoxGeometry(0.008, 0.085, 0.012), m.chrome);
+      const slat = new Mesh(new BoxGeometry(0.008, 0.095, 0.012), m.chrome);
 
       slat.position.set(i * 0.026, 0, 0.02);
       core.add(slat);
     }
 
-    // -- Farol: contorno angular (largo por dentro, afinando para o lado) com dois "olhos" amarelos
-    //    e uma sobrancelha de LED --
-    const lampShape: Pt[] = [[-0.15, -0.035], [0.06, -0.05], [0.17, -0.005], [0.19, 0.04], [0.02, 0.05], [-0.13, 0.035], [-0.165, 0.005]];
-    const lamp = plate(lampShape, 0.014, m.headlightHousing, !L);
+    // -- Farol: alongado, estreito e inclinado. Começa em bico junto da grade, sobe para fora e
+    //    termina em bico na curva do para-lama. Por dentro, uma sobrancelha de LED e dois "olhos". --
+    const mx = (path: [number, number, number, number][]): [number, number, number, number][] => path.map(([x, y, z, h]) => [s * x, y, z, h]);
+    const lampPath = mx([
+      [0.215, 0.49, 1.8, 0.003], [0.28, 0.502, 1.79, 0.028], [0.36, 0.522, 1.76, 0.036], [0.45, 0.546, 1.72, 0.036],
+      [0.53, 0.568, 1.68, 0.031], [0.6, 0.588, 1.63, 0.023], [0.66, 0.604, 1.57, 0.012], [0.7, 0.614, 1.52, 0.002],
+    ]);
+    const noseCenter: P3 = [0, 0.45, 1.0];
 
-    st.stick(lamp, [s * 0.47, 0.52, 3], [0, 0, -1]);
-    for (const [ex, er] of [[-0.075, 0.032], [0.035, 0.03]] as [number, number][]) {
-      const eye = disc(er, 8, 0.008, m.headlight);
-      const pupil = disc(er * 0.55, 8, 0.012, m.headlightHousing);
+    st.ribbon(lampPath, m.headlightHousing, noseCenter, 0.005, 0, 1.25);
+    st.ribbon(lampPath, m.headlight, noseCenter, 0.009, 0.026, 0.3);
+    for (const [ex, ey, ez, r] of [[0.35, 0.512, 1.765, 0.026], [0.455, 0.537, 1.72, 0.024]] as [number, number, number, number][]) {
+      const eye = disc(r, 8, 0.006, m.headlight);
+      const ring = disc(r * 0.55, 8, 0.008, m.headlightHousing);
 
-      eye.position.set(L ? ex : -ex, -0.005, 0.014);
-      pupil.position.set(L ? ex : -ex, -0.005, 0.016);
-      lamp.add(eye, pupil);
+      ring.position.z = 0.001;
+      eye.add(ring);
+      st.stick(eye, [s * ex * 3, (ey - 0.45) * 3 + 0.45, (ez - 1) * 3 + 1], [-s * ex, 0.45 - ey, 1 - ez], [0, 1, 0], 0.007);
     }
-    const brow = plate([[-0.13, 0.018], [0.1, 0.028], [0.17, 0.034], [0.165, 0.042], [0.02, 0.04], [-0.12, 0.026]], 0.006, m.headlight, !L);
-
-    brow.position.z = 0.014;
-    lamp.add(brow);
 
     // -- Entradas de ar da frente (nas pontas do para-choque) --
     const intake = plate([[-0.14, -0.06], [0.12, -0.065], [0.17, 0.05], [0.12, 0.065], [-0.1, 0.04]], 0.01, m.grille, !L);
@@ -771,14 +894,17 @@ function addDetails(bodyMesh: Mesh, body: Group, m: Mats): void {
 
     st.stick(rearVent, [s * 3, 0.36, -1.58], [-s, 0, 0]);
 
-    // -- Lanterna traseira: um "L" vermelho com friso escuro --
-    const tail = plate([[-0.2, -0.045], [0.12, -0.045], [0.2, 0.0], [0.2, 0.05], [-0.06, 0.05], [-0.2, 0.02]], 0.014, m.headlightHousing, L);
+    // -- Lanterna traseira: alongada e inclinada, da tampa até a lateral, contornando a quina --
+    const tailPath = mx([
+      [0.16, 0.655, -1.81, 0.003], [0.24, 0.66, -1.805, 0.03], [0.34, 0.665, -1.795, 0.04], [0.44, 0.67, -1.78, 0.042],
+      [0.54, 0.68, -1.755, 0.04], [0.63, 0.692, -1.71, 0.033], [0.71, 0.704, -1.65, 0.02], [0.77, 0.715, -1.585, 0.003],
+    ]);
+    const tailCenter: P3 = [0, 0.5, -1.0];
 
-    st.stick(tail, [s * 0.5, 0.63, -3], [0, 0, 1]);
-    const tailGlow = plate([[-0.18, -0.03], [0.11, -0.03], [0.18, 0.005], [0.18, 0.035], [-0.05, 0.035], [-0.18, 0.012]], 0.006, m.taillight, L);
-
-    tailGlow.position.z = 0.014;
-    tail.add(tailGlow);
+    st.ribbon(tailPath, m.headlightHousing, tailCenter, 0.005);
+    st.ribbon(tailPath, m.taillight, tailCenter, 0.009, -0.004, 0.62);
+    // refletor vertical na quina do para-choque
+    st.ribbon(mx([[0.6, 0.33, -1.74, 0.002], [0.63, 0.36, -1.73, 0.012], [0.66, 0.4, -1.71, 0.012], [0.69, 0.43, -1.69, 0.002]]), m.taillight, tailCenter, 0.006);
 
     // -- Retrovisor (estilo de corrida: haste escura e capa branca) --
     body.add(box(0.05, 0.03, 0.05, s * 0.86, 0.82, 0.46, m.dark));
@@ -787,8 +913,12 @@ function addDetails(bodyMesh: Mesh, body: Group, m: Mats): void {
 
     // -- Saias laterais e canards --
     body.add(box(0.05, 0.05, 1.2, s * 0.87, 0.125, -0.0, m.dark));
-    body.add(box(0.17, 0.015, 0.13, s * 0.72, 0.26, 1.74, m.dark, 0, s * -0.45, s * 0.12));
-    body.add(box(0.14, 0.015, 0.11, s * 0.72, 0.33, 1.72, m.dark, 0, s * -0.45, s * 0.12));
+    for (const [cy, len] of [[0.27, 0.12], [0.35, 0.09]]) {
+      // aleta horizontal saindo da quina do para-choque
+      const canard = new Mesh(new BoxGeometry(0.15, 0.014, len).translate(0, 0, len / 2 - 0.01), m.dark);
+
+      st.stick(canard, [s * 1.6, cy, 2.4], [-s * 0.85, 0, -0.75]);
+    }
 
     // -- Suportes da asa (pescoço de cisne) e placas laterais --
     body.add(box(0.035, 0.36, 0.12, s * 0.38, 0.99, -1.52, m.dark, -0.18));
@@ -811,9 +941,17 @@ function addDetails(bodyMesh: Mesh, body: Group, m: Mats): void {
   const lower = plate([[-0.26, -0.05], [0.26, -0.05], [0.22, 0.045], [-0.22, 0.045]], 0.01, m.grille);
 
   st.stick(lower, [0, 0.26, 3], [0, 0, -1]);
-  body.add(box(1.78, 0.03, 0.3, 0, 0.085, 1.72, m.dark));
+  // Splitter: lâmina que acompanha o "V" da frente.
+  const splitter = plate([[-0.9, -1.56], [0.9, -1.56], [0.87, -1.74], [0.62, -1.83], [0.3, -1.875], [-0.3, -1.875], [-0.62, -1.83], [-0.87, -1.74]], 0.03, m.dark);
+
+  splitter.rotation.x = -Math.PI / 2;
+  splitter.position.y = 0.07 - BODY_Y;
+  body.add(splitter);
   body.add(box(1.3, 0.1, 0.14, 0, 0.21, -1.72, m.dark));
   for (const x of [-0.42, -0.25, 0.25, 0.42]) body.add(box(0.015, 0.12, 0.16, x, 0.2, -1.78, m.dark));
+
+  // Moldura escura do difusor no para-choque traseiro: dá profundidade à parte de baixo.
+  st.ribbon([[-0.6, 0.31, -1.75, 0.0], [-0.5, 0.3, -1.77, 0.04], [-0.25, 0.295, -1.79, 0.05], [0, 0.295, -1.8, 0.05], [0.25, 0.295, -1.79, 0.05], [0.5, 0.3, -1.77, 0.04], [0.6, 0.31, -1.75, 0.0]], m.dark, [0, 0.5, -1.0], 0.004);
 
   // Antena (barbatana) no teto.
   body.add(box(0.03, 0.05, 0.12, 0, 1.12, -0.5, m.dark, 0.2));
