@@ -35,6 +35,10 @@ export const VEHICLE_CONFIG = {
   MAX_REVERSE: 0.5,
   /** Abaixo disso o carro é considerado parado (segurar o freio passa a dar ré). */
   STOP_EPSILON: 0.02,
+  /** Fora da pista (na grama), a velocidade máxima cai para esta fração. */
+  GRASS_SPEED: 0.45,
+  /** Quão rápido o carro perde a velocidade a mais ao entrar na grama (1/s; maior = freia mais forte). */
+  GRASS_DRAG: 2.5,
 
   // -- Direção (modelo de bicicleta) --
   /** Distância entre os eixos, medida no modelo do carro (unidades do mundo). */
@@ -166,6 +170,8 @@ export class Vehicle {
   /** Volante suavizado (-1 a 1, positivo à direita, como inputX). */
   private _steer = 0;
   public driftIntensity = 0;
+  /** O carro está na grama, fora do asfalto (definido pelo laço do jogo antes de update). */
+  public offTrack = false;
 
   public readonly physics: PhysicsWorld;
   /** Onde o carro nasce e volta a nascer ao cair da pista. */
@@ -381,6 +387,8 @@ export class Vehicle {
    */
   private _updateLongitudinal(dt: number, pedal: number, cornerLoad: number): void {
     const v = this.linearSpeed;
+    // Na grama o motor só leva até uma fração da velocidade máxima.
+    const topSpeed = MAX_SPEED * (this.offTrack ? C.GRASS_SPEED : 1);
     const throttle = Math.max(0, pedal);
     const brake = Math.max(0, -pedal);
     let accel = 0;
@@ -390,7 +398,7 @@ export class Vehicle {
       // Andando para frente: S freia, W acelera.
       if (brake > 0) accel -= C.BRAKE_DECEL * brake;
       else {
-        accel += C.ENGINE_ACCEL * throttle * Math.max(0, 1 - (v / MAX_SPEED) ** 2);
+        accel += C.ENGINE_ACCEL * throttle * Math.max(0, 1 - (v / topSpeed) ** 2);
         driving = throttle > 0;
       }
     } else if (v < -C.STOP_EPSILON) {
@@ -413,6 +421,11 @@ export class Vehicle {
 
     if (Math.abs(drag * dt) >= Math.abs(next) && Math.sign(next) === Math.sign(v)) next = 0;
     else next -= drag * dt;
+
+    // Na grama: o que passa da velocidade máxima de lá vai embora depressa.
+    if (this.offTrack && Math.abs(next) > topSpeed) {
+      next = lerp(next, Math.sign(next) * topSpeed, smoothing(C.GRASS_DRAG, dt));
+    }
 
     // Freio não vira ré no mesmo instante: ao chegar a zero, para.
     if ((v > 0 && next < 0 && throttle === 0) || (v < 0 && next > 0 && brake === 0)) next = 0;

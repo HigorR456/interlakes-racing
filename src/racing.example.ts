@@ -208,6 +208,31 @@ physics.listener = {
   },
 };
 
+// -- Grama: fora do asfalto o carro anda mais devagar --
+
+const roadPath = track.path;
+// o centro do carro pode passar um pouco da beira antes de as rodas saírem do asfalto
+const roadLimit2 = (track.roadHalfWidth + 0.15) ** 2;
+
+/** Verdadeiro quando o ponto (mundo) está mais longe do eixo da pista do que a beira do asfalto. */
+function isOnGrass(x: number, z: number): boolean {
+  let best = Infinity;
+
+  for (let i = 0, j = roadPath.length - 1; i < roadPath.length; j = i++) {
+    const a = roadPath[j];
+    const b = roadPath[i];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+    const ex = x - (a.x + dx * t);
+    const ez = z - (a.z + dz * t);
+
+    best = Math.min(best, ex * ex + ez * ez);
+  }
+
+  return best > roadLimit2;
+}
+
 // -- HUD (PixiJS 2D over the 3D view) --
 
 const hudLayer = new Container();
@@ -232,7 +257,7 @@ const particles = new SmokeTrails(view3d.root, smokeTexture);
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody, lapTimer, audio };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody, lapTimer, audio, isOnGrass };
 
 // -- Painel de teste das sombras (teclas 1 a 9, H esconde) --
 //
@@ -317,6 +342,7 @@ app.ticker.add(() => {
   onFloorNow = false;
   physics.step(dt);
   onFloor = onFloorNow;
+  vehicle.offTrack = isOnGrass(vehicle.spherePos.x, vehicle.spherePos.z);
   vehicle.grounded = onFloor;
   vehicle.update(dt, input);
 
