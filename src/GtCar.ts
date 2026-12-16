@@ -59,8 +59,21 @@ const ARCH_RADIUS = 0.385;
 // -- Comprimento --
 const Z_FRONT = 1.78;
 const Z_BACK = -1.78;
-/** Chanfro das pontas: a última seção encolhe um pouco antes da tampa da frente e da traseira. */
-const BEVEL = 0.035;
+/**
+ * Pontas arredondadas: nos últimos `depth` de cada ponta a seção vai encolhendo em quarto de
+ * elipse, com raios diferentes nas quinas laterais, em cima (capô ou tampa traseira) e embaixo.
+ * Sobra uma frente (ou traseira) plana só no meio, como nas BMW.
+ */
+interface EndRounding {
+  depth: number;
+  side: number;
+  top: number;
+  bottom: number;
+}
+const NOSE: EndRounding = { depth: 0.24, side: 0.28, top: 0.14, bottom: 0.05 };
+const TAIL: EndRounding = { depth: 0.17, side: 0.22, top: 0.08, bottom: 0.05 };
+/** Seções em cada ponta arredondada (mais = mais polígonos na curva). */
+const END_STEPS = 6;
 
 // -- Perfis: (z, valor) de trás para a frente, interpolados por uma curva suave sem ondulação --
 type Keys = [number, number][];
@@ -202,8 +215,11 @@ function section(z: number): [number, number][] {
 function stationList(): number[] {
   const zs: number[] = [];
 
-  for (let z = Z_BACK; z <= Z_FRONT + 1e-6; z += 0.09) zs.push(z);
-  zs.push(Z_FRONT, ...SIDE_GLASS, ...B_PILLAR, ...WINDSHIELD, ...REAR_WINDOW);
+  const zMin = Z_BACK + TAIL.depth;
+  const zMax = Z_FRONT - NOSE.depth;
+
+  for (let z = zMin; z <= zMax + 1e-6; z += 0.09) zs.push(z);
+  zs.push(zMax, ...SIDE_GLASS, ...B_PILLAR, ...WINDSHIELD, ...REAR_WINDOW);
   for (const wz of [WHEEL_FRONT_Z, WHEEL_BACK_Z]) {
     for (let i = 0; i <= 12; i++) zs.push(wz + ARCH_RADIUS * Math.cos((i / 12) * Math.PI) * 0.999);
     zs.push(wz - ARCH_RADIUS - 0.012, wz + ARCH_RADIUS + 0.012);
@@ -213,7 +229,7 @@ function stationList(): number[] {
   const out: number[] = [];
 
   for (const z of zs) {
-    if (z < Z_BACK - 1e-6 || z > Z_FRONT + 1e-6) continue;
+    if (z < zMin - 1e-6 || z > zMax + 1e-6) continue;
     // não junta pontos do arco (são próximos de propósito)
     if (out.length && z - out[out.length - 1] < 0.008) continue;
     out.push(z);
@@ -449,20 +465,40 @@ const MAT_GLASS = 1;
 const MAT_DARK = 2;
 const MAT_TRIM = 3;
 
+type Ring = { z: number; pts: [number, number][] };
+
+/**
+ * Seções da ponta arredondada, a partir da última seção normal (`dir` 1 = frente, -1 = trás).
+ * Cada ponto anda em quarto de elipse até o "miolo" (a seção encolhida pelos raios), então a
+ * lateral dobra para a frente e o capô desce para a frente sem quina.
+ */
+function roundEnd(ring: Ring, dir: number, r: EndRounding): Ring[] {
+  const ys = ring.pts.map(([, y]) => y);
+  const yLo = Math.min(...ys) + r.bottom;
+  const yHi = Math.max(...ys) - r.top;
+  const core = ring.pts.map(([w, y]) => [Math.max(0, w - r.side), Math.min(yHi, Math.max(yLo, y))]);
+  const out: Ring[] = [];
+
+  for (let k = 1; k <= END_STEPS; k++) {
+    const a = (k / END_STEPS) * (Math.PI / 2);
+    const c = Math.cos(a);
+
+    out.push({
+      z: ring.z + dir * r.depth * Math.sin(a),
+      pts: ring.pts.map(([w, y], i) => [core[i][0] + (w - core[i][0]) * c, core[i][1] + (y - core[i][1]) * c]),
+    });
+  }
+
+  return out;
+}
+
 /** Malha da carroceria, com faces planas (low-poly), em coordenadas do nó `body`. */
 function buildBodyGeometry(): BufferGeometry {
   const zs = stationList();
   const rings = zs.map((z) => ({ z, pts: section(z) }));
 
-  // Chanfro nas pontas: uma seção a mais, encolhida em direção ao centro.
-  const bevel = (ring: { z: number; pts: [number, number][] }, dir: number): { z: number; pts: [number, number][] } => {
-    const cy = ring.pts.reduce((s, [, y]) => s + y, 0) / ring.pts.length;
-
-    return { z: ring.z + dir * BEVEL, pts: ring.pts.map(([w, y]) => [w * 0.9 - 0.01, lerp(y, cy, 0.1)]) };
-  };
-
-  rings.unshift(bevel(rings[0], -1));
-  rings.push(bevel(rings[rings.length - 1], 1));
+  rings.unshift(...roundEnd(rings[0], -1, TAIL).reverse());
+  rings.push(...roundEnd(rings[rings.length - 1], 1, NOSE));
 
   const tris: { a: Vector3; b: Vector3; c: Vector3; mat: number }[] = [];
   const _e1 = new Vector3();
@@ -762,11 +798,11 @@ function addDetails(bodyMesh: Mesh, body: Group, m: Mats): void {
     // -- Escapamentos (dois, no centro do difusor) --
     const pipe = new Mesh(new CylinderGeometry(0.045, 0.045, 0.1, 10).rotateX(Math.PI / 2), m.chrome);
 
-    pipe.position.set(s * 0.13, 0.25 - BODY_Y, -1.8);
+    pipe.position.set(s * 0.13, 0.25 - BODY_Y, -1.76);
     body.add(pipe);
     const hole = new Mesh(new CircleGeometry(0.032, 10), m.grille);
 
-    hole.position.set(s * 0.13, 0.25 - BODY_Y, -1.852);
+    hole.position.set(s * 0.13, 0.25 - BODY_Y, -1.812);
     hole.rotation.y = Math.PI;
     body.add(hole);
   }
@@ -776,8 +812,8 @@ function addDetails(bodyMesh: Mesh, body: Group, m: Mats): void {
 
   st.stick(lower, [0, 0.26, 3], [0, 0, -1]);
   body.add(box(1.78, 0.03, 0.3, 0, 0.085, 1.72, m.dark));
-  body.add(box(1.3, 0.1, 0.12, 0, 0.21, -1.8, m.dark));
-  for (const x of [-0.42, -0.25, 0.25, 0.42]) body.add(box(0.015, 0.12, 0.16, x, 0.2, -1.84, m.dark));
+  body.add(box(1.3, 0.1, 0.14, 0, 0.21, -1.72, m.dark));
+  for (const x of [-0.42, -0.25, 0.25, 0.42]) body.add(box(0.015, 0.12, 0.16, x, 0.2, -1.78, m.dark));
 
   // Antena (barbatana) no teto.
   body.add(box(0.03, 0.05, 0.12, 0, 1.12, -0.5, m.dark, 0.2));
