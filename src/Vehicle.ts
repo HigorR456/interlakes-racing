@@ -6,14 +6,112 @@ import type { ControlsState } from './Controls';
 import { clamp, lerp } from './MathUtils';
 import type { PhysicsWorld } from './Physics';
 
-const LINEAR_DAMP = 0.1;
+/** Velocidade máxima na unidade de `linearSpeed` (o áudio e as marcas de pneu usam essa escala). */
 export const MAX_SPEED = 1.5;
-/** Fora da pista (na grama), a velocidade máxima cai para esta fração. */
-const GRASS_SPEED = 0.45;
-/** Quão rápido o carro perde a velocidade a mais ao entrar na grama (maior = freia mais forte). */
-const GRASS_DRAG = 2.5;
 
-const _forward = new Vector3();
+const DEG = Math.PI / 180;
+
+/**
+ * Tudo o que define a dirigibilidade fica aqui.
+ *
+ * Velocidades e acelerações do motor/freio estão na unidade de `linearSpeed` (0 a MAX_SPEED);
+ * `SPEED_SCALE` converte para unidades do mundo por segundo. O resto já está em unidades do mundo.
+ */
+export const VEHICLE_CONFIG = {
+  // -- Motor, freio e resistência --
+  /** Unidades do mundo por segundo para cada 1 de linearSpeed (MAX_SPEED ≈ 14,5 u/s). */
+  SPEED_SCALE: 9.7,
+  /** Força do motor parado. Cai conforme a velocidade sobe (curva 1 - (v/max)²). */
+  ENGINE_ACCEL: 0.23,
+  /** Freio: velocidade perdida por segundo com o freio todo. */
+  BRAKE_DECEL: 0.4,
+  /** Arrasto quando não está acelerando: atrito de rolagem (constante) + ar (cresce com v²). */
+  ROLLING_DRAG: 0.06,
+  AERO_DRAG: 0.1,
+  /** Perda de velocidade em curva, com a aderência toda em uso (pneu esfregando). */
+  CORNER_DRAG: 0.05,
+  /** Ré: mais fraca e mais lenta. */
+  REVERSE_ACCEL: 0.25,
+  MAX_REVERSE: 0.5,
+  /** Abaixo disso o carro é considerado parado (segurar o freio passa a dar ré). */
+  STOP_EPSILON: 0.02,
+  /** Fora da pista (na grama), a velocidade máxima cai para esta fração. */
+  GRASS_SPEED: 0.45,
+  /** Quão rápido o carro perde a velocidade a mais ao entrar na grama (1/s; maior = freia mais forte). */
+  GRASS_DRAG: 2.5,
+
+  // -- Direção (modelo de bicicleta) --
+  /** Distância entre os eixos, medida no modelo do carro (unidades do mundo). */
+  WHEELBASE: 0.76,
+  /** Ângulo máximo das rodas da frente parado / em baixa velocidade. */
+  MAX_STEER_LOW: 35 * DEG,
+  /** Ângulo máximo das rodas da frente em velocidade muito alta (o volante todo vira só isso). */
+  MAX_STEER_HIGH: 0.3 * DEG,
+  /**
+   * Velocidade (u/s) em que o ângulo máximo já caiu pela metade do caminho entre LOW e HIGH.
+   * Menor = a direção fica "dura" mais cedo. A transição é suave: 1 / (1 + (v / isto)^POWER).
+   */
+  STEER_FALLOFF_SPEED: 4.5,
+  /** Quão íngreme é a queda: maior = vira bem até a média e fica bem mais duro em alta. */
+  STEER_FALLOFF_POWER: 3,
+  /** Velocidade com que o volante vai até a posição pedida (fração do curso por segundo). */
+  STEER_SPEED: 8,
+  /** Velocidade com que o volante volta ao centro ao soltar (mais rápido que virar). */
+  STEER_RETURN_SPEED: 12,
+  /** Inércia de rotação: quão rápido o giro real alcança o giro pedido pela direção (1/s). */
+  YAW_RESPONSE: 14,
+
+  // -- Aderência --
+  /**
+   * Força lateral máxima dos pneus (u/s²). Curvas que pedem menos que isso não escorregam;
+   * acima disso a frente escorrega para fora (sai de frente, nunca de traseira).
+   * Referência: com a direção toda, a curva pede ~9 em velocidade média e ~6 na máxima.
+   */
+  MAX_LATERAL_ACCEL: 13,
+  /**
+   * Quanto o giro pode passar do que os pneus aguentam (1 = nada). Acima de 1, no limite a frente
+   * escorrega um pouco para fora (sai de frente) em vez de o carro girar no lugar.
+   */
+  GRIP_YAW_MARGIN: 1.25,
+  /** Quão rápido o deslizamento lateral (de uma batida, de um exagero) é corrigido (1/s). */
+  LATERAL_GRIP: 8,
+  /**
+   * Perdas de velocidade menores que isto (por segundo, unidade de linearSpeed) são ruído do
+   * contato da esfera com o piso e são ignoradas; maiores (muro, subida) valem.
+   */
+  CONTACT_LOSS_TOLERANCE: 0.3,
+
+  // -- Visual (não mexe na física) --
+  /** Inclinação lateral por unidade de aceleração lateral (rad por u/s²). */
+  BODY_ROLL: 0.008,
+  /**
+   * Inclinação lateral extra pelo volante, proporcional à velocidade (rad com o volante todo na
+   * velocidade máxima). Em alta o carro gira pouco, mas a carroceria ainda pende para fora da curva.
+   */
+  BODY_ROLL_STEER: 0.11,
+  /** Inclinação para frente/trás por unidade de aceleração longitudinal (rad por u/s²). */
+  BODY_PITCH: 0.03,
+  /** Limites da inclinação (rad). */
+  MAX_BODY_ROLL: 0.2,
+  MAX_BODY_PITCH: 0.14,
+  /** Quão rápido as acelerações usadas na inclinação acompanham a física (1/s). */
+  BODY_RESPONSE: 8,
+  /** Suspensão: frequência da mola (rad/s; menor = mais mole) e amortecimento (1 = sem balanço). */
+  SUSPENSION_FREQUENCY: 9,
+  SUSPENSION_DAMPING: 0.45,
+  /** Exagero do esterçamento das rodas da frente no desenho (em alta o ângulo real é pequeno). */
+  VISUAL_STEER_GAIN: 1.6,
+  MAX_VISUAL_STEER: 0.6,
+  /** Raio das rodas no desenho (para o giro casar com a velocidade). */
+  WHEEL_RADIUS: 0.15,
+  /** Deslizamento lateral (u/s) a partir do qual aparecem marca de pneu, fumaça e chiado. */
+  SKID_SLIP_START: 0.6,
+  SKID_GAIN: 1.2,
+};
+
+const C = VEHICLE_CONFIG;
+const SPHERE_RADIUS = 0.5;
+
 const _up = new Vector3(0, 1, 0);
 const _xAxis = new Vector3(1, 0, 0);
 const _zAxis = new Vector3(0, 0, 1);
@@ -24,13 +122,9 @@ const _qPitch = new Quaternion();
 const _qRoll = new Quaternion();
 const _qBodyTmp = new Quaternion();
 
-function lerpAngle(a: number, b: number, t: number): number {
-  let diff = b - a;
-
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-
-  return a + diff * t;
+/** Fração de suavização exponencial, independente do FPS. */
+function smoothing(rate: number, dt: number): number {
+  return 1 - Math.exp(-rate * dt);
 }
 
 export class Vehicle {
@@ -44,15 +138,27 @@ export class Vehicle {
   public wheelBR: Container3D | null = null;
 
   private readonly _wheelSpinAngle: number[] = [0, 0, 0, 0];
-  private readonly _wheelSteerAngle = { fl: 0, fr: 0 };
   private _bodyPitch = 0;
   private _bodyRoll = 0;
+  private _bodyPitchVel = 0;
+  private _bodyRollVel = 0;
   private readonly _bodyInitQuat = new Quaternion();
 
+  /** Velocidade para frente (negativa de ré), na unidade de MAX_SPEED. */
   public linearSpeed = 0;
+  /** Giro atual do carro (rad/s); positivo vira à esquerda. */
   public angularSpeed = 0;
-  public acceleration = 0;
+  /** Direção para onde o carro aponta (rad). */
   public yaw = 0;
+  /** Ângulo atual das rodas da frente (rad), positivo à esquerda. */
+  public steerAngle = 0;
+  /** Velocidade lateral (u/s): o quanto o carro está escorregando de lado. */
+  public lateralSpeed = 0;
+  /** Acelerações sentidas pelo carro (u/s²), suavizadas; usadas só no visual. */
+  public longitudinalAccel = 0;
+  public lateralAccel = 0;
+  /** O jogo avisa a cada passo se a esfera está tocando o piso. No ar não há tração nem direção. */
+  public grounded = true;
 
   public readonly spherePos = new Vector3();
   public readonly sphereVel = new Vector3();
@@ -61,6 +167,8 @@ export class Vehicle {
 
   public inputX = 0;
   public inputZ = 0;
+  /** Volante suavizado (-1 a 1, positivo à direita, como inputX). */
+  private _steer = 0;
   public driftIntensity = 0;
   /** O carro está na grama, fora do asfalto (definido pelo laço do jogo antes de update). */
   public offTrack = false;
@@ -108,89 +216,126 @@ export class Vehicle {
     this._prevModelPos.set(spawn[0], 0, spawn[2]);
   }
 
+  /** Chamado depois de `physics.step`: lê a velocidade da esfera e define a do próximo passo. */
   public update(dt: number, input: ControlsState): void {
     this.inputX = input.x;
     this.inputZ = input.z;
 
-    const topSpeed = MAX_SPEED * (this.offTrack ? GRASS_SPEED : 1);
+    const body = this.physics.sphereBody;
+    const linvel = body.motionProperties.linearVelocity;
+    const vx = linvel[0];
+    const vy = linvel[1];
+    const vz = linvel[2];
+
+    // Velocidade da esfera no referencial do carro, antes de girar.
+    const prevSpeed = this.linearSpeed;
+    let fx = Math.sin(this.yaw);
+    let fz = Math.cos(this.yaw);
+    const vLongBefore = vx * fx + vz * fz;
 
     if (input.touchActive && (this.inputX !== 0 || this.inputZ !== 0)) {
+      // Toque com direção absoluta (desligado hoje em Controls): aponta o volante para o alvo.
       const targetAngle = Math.atan2(this.inputX, this.inputZ);
-      const slerpT = 1 - Math.exp(-3 * dt);
+      let diff = targetAngle - this.yaw;
 
-      this.yaw = lerpAngle(this.yaw, targetAngle, slerpT);
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      this.inputX = clamp(-diff * 2, -1, 1);
+      this.inputZ = 1;
+    }
 
-      _forward.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
-      const cross = _forward.x * this.inputZ - _forward.z * this.inputX;
+    // -- Direção: volante suavizado → ângulo da roda → giro (modelo de bicicleta) --
+    const steerRate = Math.abs(this.inputX) > Math.abs(this._steer) ? C.STEER_SPEED : C.STEER_RETURN_SPEED;
+    const steerStep = steerRate * dt;
 
-      this.inputX = clamp(-cross * 2, -1, 1);
-      this.linearSpeed = lerp(this.linearSpeed, topSpeed, dt * 1.5);
+    this._steer += clamp(this.inputX - this._steer, -steerStep, steerStep);
+
+    const speedAbs = Math.abs(vLongBefore);
+    const falloff = 1 / (1 + (speedAbs / C.STEER_FALLOFF_SPEED) ** C.STEER_FALLOFF_POWER);
+    const maxSteer = lerp(C.MAX_STEER_HIGH, C.MAX_STEER_LOW, falloff);
+
+    this.steerAngle = -this._steer * maxSteer;
+
+    // Giro pedido: v / L · tan(δ). Com v = 0 o carro não gira; de ré o sentido inverte sozinho.
+    // Limitado pela aderência (a·v): em alta, os pneus não deixam girar mais do que aguentam.
+    let targetYawRate = this.grounded ? (vLongBefore / C.WHEELBASE) * Math.tan(this.steerAngle) : 0;
+    const gripYawLimit = (C.MAX_LATERAL_ACCEL * C.GRIP_YAW_MARGIN) / Math.max(speedAbs, 0.5);
+
+    targetYawRate = clamp(targetYawRate, -gripYawLimit, gripYawLimit);
+
+    this.angularSpeed = lerp(this.angularSpeed, targetYawRate, smoothing(C.YAW_RESPONSE, dt));
+
+    const dYaw = this.angularSpeed * dt;
+
+    this.yaw += dYaw;
+
+    if (this.grounded) {
+      // -- Aderência: a velocidade acompanha o giro do carro até o limite dos pneus --
+      const needed = Math.abs(vLongBefore * Math.sin(dYaw));
+      const available = C.MAX_LATERAL_ACCEL * dt;
+      const follow = needed > available ? available / needed : 1;
+      const rot = dYaw * follow;
+      const cr = Math.cos(rot);
+      const sr = Math.sin(rot);
+      // Gira o vetor velocidade (horizontal) no mesmo sentido do carro.
+      const rvx = vx * cr + vz * sr;
+      const rvz = -vx * sr + vz * cr;
+
+      fx = Math.sin(this.yaw);
+      fz = Math.cos(this.yaw);
+
+      const lx = fz;
+      const lz = -fx;
+      let vLong = rvx * fx + rvz * fz;
+      let vLat = rvx * lx + rvz * lz;
+
+      // Sobra lateral (curva acima do limite, batida): some aos poucos.
+      vLat *= 1 - smoothing(C.LATERAL_GRIP, dt);
+
+      // -- Motor, freio, arrasto --
+      // Parte da velocidade real: batidas, subidas e descidas contam; o ruído do contato, não.
+      const measured = vLong / C.SPEED_SCALE;
+      const diff = measured - this.linearSpeed;
+      const tolerance = C.CONTACT_LOSS_TOLERANCE * dt;
+
+      if (Math.abs(diff) > tolerance) this.linearSpeed = measured - Math.sign(diff) * tolerance;
+      const cornerLoad = Math.min(1, Math.abs(vLongBefore * this.angularSpeed) / C.MAX_LATERAL_ACCEL);
+
+      this._updateLongitudinal(dt, this.inputZ, cornerLoad);
+      vLong = this.linearSpeed * C.SPEED_SCALE;
+
+      const nvx = fx * vLong + lx * vLat;
+      const nvz = fz * vLong + lz * vLat;
+
+      rigidBody.setLinearVelocity(this.physics.world, body, [nvx, vy, nvz]);
+      // Rolando sem escorregar: ω = (up × v) / r, assim o atrito do piso não briga com o carro.
+      rigidBody.setAngularVelocity(this.physics.world, body, [nvz / SPHERE_RADIUS, 0, -nvx / SPHERE_RADIUS]);
+
+      this.lateralSpeed = vLat;
     } else {
-      let direction = Math.sign(this.linearSpeed);
-
-      if (direction === 0) direction = Math.abs(this.inputZ) > 0.1 ? Math.sign(this.inputZ) : 1;
-
-      const steeringGrip = clamp(Math.abs(this.linearSpeed), 0.2, 1.0);
-      const targetAngular = -this.inputX * steeringGrip * 4 * direction;
-
-      this.angularSpeed = lerp(this.angularSpeed, targetAngular, dt * 4);
-      this.yaw += this.angularSpeed * dt;
-
-      const targetSpeed = this.inputZ;
-
-      if (targetSpeed < 0 && this.linearSpeed > 0.01) {
-        this.linearSpeed = lerp(this.linearSpeed, 0, dt * 8);
-      } else if (targetSpeed < 0) {
-        this.linearSpeed = lerp(this.linearSpeed, targetSpeed / 2, dt * 2);
-      } else {
-        this.linearSpeed = lerp(this.linearSpeed, targetSpeed * topSpeed, dt * 1.5);
-      }
+      // No ar: só a física (gravidade e o embalo). Mantém linearSpeed coerente com a esfera.
+      fx = Math.sin(this.yaw);
+      fz = Math.cos(this.yaw);
+      this.linearSpeed = (vx * fx + vz * fz) / C.SPEED_SCALE;
+      this.lateralSpeed = vx * fz - vz * fx;
     }
-
-    // na grama: o que passa da velocidade máxima de lá vai embora depressa
-    if (this.offTrack && Math.abs(this.linearSpeed) > topSpeed) {
-      this.linearSpeed = lerp(this.linearSpeed, Math.sign(this.linearSpeed) * topSpeed, dt * GRASS_DRAG);
-    }
-
-    this.linearSpeed *= Math.max(0, 1 - LINEAR_DAMP * dt);
-
-    // Drive: spin the rolling sphere about the truck's right vector (world X
-    // turned by yaw), as the three.js port does.
-    const rightX = Math.cos(this.yaw);
-    const rightZ = -Math.sin(this.yaw);
-    const drive = this.linearSpeed * 100 * dt;
-    const body = this.physics.sphereBody;
-    const angvel = body.motionProperties.angularVelocity;
-
-    rigidBody.setAngularVelocity(this.physics.world, body, [
-      angvel[0] + rightX * drive,
-      angvel[1],
-      angvel[2] + rightZ * drive,
-    ]);
 
     this.spherePos.set(body.position[0], body.position[1], body.position[2]);
 
-    const linvel = body.motionProperties.linearVelocity;
+    const v = body.motionProperties.linearVelocity;
 
-    this.sphereVel.set(linvel[0], linvel[1], linvel[2]);
+    this.sphereVel.set(v[0], v[1], v[2]);
 
-    this.acceleration = lerp(
-      this.acceleration,
-      this.linearSpeed + 0.25 * this.linearSpeed * Math.abs(this.linearSpeed),
-      dt,
-    );
+    // Acelerações para o visual (suavizadas, independentes de FPS).
+    if (dt > 0) {
+      const longAccel = ((this.linearSpeed - prevSpeed) * C.SPEED_SCALE) / dt;
+      const latAccel = this.angularSpeed * this.linearSpeed * C.SPEED_SCALE;
+      const s = smoothing(C.BODY_RESPONSE, dt);
 
-    if (this.spherePos.y < -10) {
-      rigidBody.setPosition(this.physics.world, body, this._spawn, false);
-      rigidBody.setLinearVelocity(this.physics.world, body, [0, 0, 0]);
-      rigidBody.setAngularVelocity(this.physics.world, body, [0, 0, 0]);
-      this.spherePos.set(this._spawn[0], this._spawn[1], this._spawn[2]);
-      this.sphereVel.set(0, 0, 0);
-      this.linearSpeed = 0;
-      this.angularSpeed = 0;
-      this.acceleration = 0;
-      this.yaw = this._spawnYaw;
+      this.longitudinalAccel = lerp(this.longitudinalAccel, clamp(longAccel, -30, 30), s);
+      this.lateralAccel = lerp(this.lateralAccel, latAccel, s);
     }
+
+    if (this.spherePos.y < -10) this._respawn();
 
     this.container.position.set(this.spherePos.x, this.spherePos.y - 0.5, this.spherePos.z);
 
@@ -209,44 +354,130 @@ export class Vehicle {
     this._updateBody(dt);
     this._updateWheels(dt);
 
-    this.driftIntensity = Math.abs(this.linearSpeed - this.acceleration) + Math.abs(this._bodyRoll) * 2;
+    this.driftIntensity = this.grounded
+      ? Math.max(0, Math.abs(this.lateralSpeed) - C.SKID_SLIP_START) * C.SKID_GAIN
+      : 0;
   }
 
+  private _respawn(): void {
+    const body = this.physics.sphereBody;
+
+    rigidBody.setPosition(this.physics.world, body, this._spawn, false);
+    rigidBody.setLinearVelocity(this.physics.world, body, [0, 0, 0]);
+    rigidBody.setAngularVelocity(this.physics.world, body, [0, 0, 0]);
+    this.spherePos.set(this._spawn[0], this._spawn[1], this._spawn[2]);
+    this.sphereVel.set(0, 0, 0);
+    this.linearSpeed = 0;
+    this.angularSpeed = 0;
+    this.lateralSpeed = 0;
+    this.longitudinalAccel = 0;
+    this.lateralAccel = 0;
+    this._bodyRoll = 0;
+    this._bodyPitch = 0;
+    this._bodyRollVel = 0;
+    this._bodyPitchVel = 0;
+    this._steer = 0;
+    this.steerAngle = 0;
+    this.yaw = this._spawnYaw;
+  }
+
+  /**
+   * Acelerador, freio e ré com inércia: o motor perde força perto da velocidade máxima,
+   * o freio tira velocidade a uma taxa fixa e, solto, o carro desliza até parar pelo arrasto.
+   */
+  private _updateLongitudinal(dt: number, pedal: number, cornerLoad: number): void {
+    const v = this.linearSpeed;
+    // Na grama o motor só leva até uma fração da velocidade máxima.
+    const topSpeed = MAX_SPEED * (this.offTrack ? C.GRASS_SPEED : 1);
+    const throttle = Math.max(0, pedal);
+    const brake = Math.max(0, -pedal);
+    let accel = 0;
+    let driving = false;
+
+    if (v > C.STOP_EPSILON) {
+      // Andando para frente: S freia, W acelera.
+      if (brake > 0) accel -= C.BRAKE_DECEL * brake;
+      else {
+        accel += C.ENGINE_ACCEL * throttle * Math.max(0, 1 - (v / topSpeed) ** 2);
+        driving = throttle > 0;
+      }
+    } else if (v < -C.STOP_EPSILON) {
+      // Dando ré: W freia, S acelera para trás.
+      if (throttle > 0) accel += C.BRAKE_DECEL * throttle;
+      else {
+        accel -= C.REVERSE_ACCEL * brake * Math.max(0, 1 - (v / C.MAX_REVERSE) ** 2);
+        driving = brake > 0;
+      }
+    } else {
+      // Parado: escolhe o sentido.
+      accel += C.ENGINE_ACCEL * throttle - C.REVERSE_ACCEL * brake;
+      driving = throttle > 0 || brake > 0;
+    }
+
+    // Arrasto (rolagem + ar, e o pneu em curva), sempre contra o movimento, sem inverter o sentido.
+    const resistance = (driving ? 0 : C.ROLLING_DRAG + C.AERO_DRAG * v * v) + C.CORNER_DRAG * cornerLoad;
+    const drag = resistance * Math.sign(v);
+    let next = v + accel * dt;
+
+    if (Math.abs(drag * dt) >= Math.abs(next) && Math.sign(next) === Math.sign(v)) next = 0;
+    else next -= drag * dt;
+
+    // Na grama: o que passa da velocidade máxima de lá vai embora depressa.
+    if (this.offTrack && Math.abs(next) > topSpeed) {
+      next = lerp(next, Math.sign(next) * topSpeed, smoothing(C.GRASS_DRAG, dt));
+    }
+
+    // Freio não vira ré no mesmo instante: ao chegar a zero, para.
+    if ((v > 0 && next < 0 && throttle === 0) || (v < 0 && next > 0 && brake === 0)) next = 0;
+
+    this.linearSpeed = clamp(next, -C.MAX_REVERSE, MAX_SPEED);
+  }
+
+  /** Carroceria: só visual. Inclina para fora nas curvas, agacha ao acelerar e mergulha ao frear. */
   private _updateBody(dt: number): void {
     if (!this.bodyNode) return;
 
-    this._bodyPitch = lerpAngle(this._bodyPitch, -(this.linearSpeed - this.acceleration) / 6, dt * 10);
-    this._bodyRoll = lerpAngle(this._bodyRoll, -(this.inputX / 5) * this.linearSpeed, dt * 5);
+    const speedFrac = clamp(Math.abs(this.linearSpeed) / MAX_SPEED, 0, 1);
+    const steerRoll = this.grounded ? -this._steer * C.BODY_ROLL_STEER * speedFrac * Math.sign(this.linearSpeed) : 0;
+    const targetPitch = clamp(-this.longitudinalAccel * C.BODY_PITCH, -C.MAX_BODY_PITCH, C.MAX_BODY_PITCH);
+    const targetRoll = clamp(this.lateralAccel * C.BODY_ROLL + steerRoll, -C.MAX_BODY_ROLL, C.MAX_BODY_ROLL);
+
+    // Mola com amortecimento: a carroceria chega com um pequeno balanço, como se tivesse peso.
+    // Passos fixos curtos para o balanço ser igual em qualquer FPS.
+    const k = C.SUSPENSION_FREQUENCY * C.SUSPENSION_FREQUENCY;
+    const c = 2 * C.SUSPENSION_DAMPING * C.SUSPENSION_FREQUENCY;
+    const substeps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / substeps;
+
+    for (let i = 0; i < substeps; i++) {
+      this._bodyRollVel += (k * (targetRoll - this._bodyRoll) - c * this._bodyRollVel) * h;
+      this._bodyRoll += this._bodyRollVel * h;
+      this._bodyPitchVel += (k * (targetPitch - this._bodyPitch) - c * this._bodyPitchVel) * h;
+      this._bodyPitch += this._bodyPitchVel * h;
+    }
 
     _qPitch.setFromAxisAngle(_xAxis, this._bodyPitch);
     _qRoll.setFromAxisAngle(_zAxis, this._bodyRoll);
     _qBodyTmp.copyFrom(this._bodyInitQuat).multiply(_qPitch).multiply(_qRoll);
     this.bodyNode.quaternion.copyFrom(_qBodyTmp);
 
-    this.bodyNode.position.y = lerp(this.bodyNode.position.y, 0.3, dt * 5);
+    this.bodyNode.position.y = lerp(this.bodyNode.position.y, 0.3, smoothing(5, dt));
   }
 
+  /** Rodas: giram conforme a velocidade e as da frente mostram o ângulo da direção. */
   private _updateWheels(dt: number): void {
-    for (let i = 0; i < this.wheels.length; i++) {
-      this._wheelSpinAngle[i] += this.acceleration;
+    const spin = ((this.linearSpeed * C.SPEED_SCALE) / C.WHEEL_RADIUS) * dt;
+
+    for (let i = 0; i < this._wheelSpinAngle.length; i++) {
+      this._wheelSpinAngle[i] = (this._wheelSpinAngle[i] + spin) % (Math.PI * 2);
     }
 
-    const targetSteer = -this.inputX / 1.5;
+    const steer = clamp(this.steerAngle * C.VISUAL_STEER_GAIN, -C.MAX_VISUAL_STEER, C.MAX_VISUAL_STEER);
 
-    if (this.wheelFL) {
-      this._wheelSteerAngle.fl = lerpAngle(this._wheelSteerAngle.fl, targetSteer, dt * 10);
-      this._applyWheelTransform(this.wheelFL, this._wheelSpinAngle[0], this._wheelSteerAngle.fl);
-    }
-    if (this.wheelFR) {
-      this._wheelSteerAngle.fr = lerpAngle(this._wheelSteerAngle.fr, targetSteer, dt * 10);
-      this._applyWheelTransform(this.wheelFR, this._wheelSpinAngle[1], this._wheelSteerAngle.fr);
-    }
-    if (this.wheelBL) {
-      this._applyWheelTransform(this.wheelBL, this._wheelSpinAngle[2], 0);
-    }
-    if (this.wheelBR) {
-      this._applyWheelTransform(this.wheelBR, this._wheelSpinAngle[3], 0);
-    }
+    if (this.wheelFL) this._applyWheelTransform(this.wheelFL, this._wheelSpinAngle[0], steer);
+    if (this.wheelFR) this._applyWheelTransform(this.wheelFR, this._wheelSpinAngle[1], steer);
+    if (this.wheelBL) this._applyWheelTransform(this.wheelBL, this._wheelSpinAngle[2], 0);
+    if (this.wheelBR) this._applyWheelTransform(this.wheelBR, this._wheelSpinAngle[3], 0);
   }
 
   private _applyWheelTransform(wheel: Container3D, spin: number, steer: number): void {

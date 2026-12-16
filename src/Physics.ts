@@ -61,8 +61,9 @@ export class PhysicsWorld {
       mass: 1000.0,
       friction: 5.0,
       restitution: 0.1,
-      linearDamping: 0.1,
-      angularDamping: 4.0,
+      // Sem amortecimento: o arrasto, o freio e a aderência ficam no modelo do carro (Vehicle.ts).
+      linearDamping: 0.0,
+      angularDamping: 0.0,
       gravityFactor: 1.5,
       motionQuality: MotionQuality.LINEAR_CAST,
       // evita trancos nas arestas entre triângulos e caixas vizinhas
