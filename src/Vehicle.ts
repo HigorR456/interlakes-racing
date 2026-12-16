@@ -129,6 +129,8 @@ function smoothing(rate: number, dt: number): number {
 
 export class Vehicle {
   public readonly container: Group;
+  /** Modelo atual (cópia do original) dentro do container. */
+  private _model: Object3D | null = null;
 
   public bodyNode: Object3D | null = null;
   public wheels: Object3D[] = [];
@@ -187,33 +189,38 @@ export class Vehicle {
     this.spherePos.set(spawn[0], spawn[1], spawn[2]);
 
     this.container = new Group();
+    this.setModel(source);
+
+    this.container.position.set(spawn[0], spawn[1] - 0.5, spawn[2]);
+    this._prevModelPos.set(spawn[0], 0, spawn[2]);
+  }
+
+  /**
+   * Troca o desenho do carro (mesma física). O modelo precisa ter os nós `body` e
+   * `wheel-front-left`, `wheel-front-right`, `wheel-back-left`, `wheel-back-right`.
+   */
+  public setModel(source: Object3D): void {
+    if (this._model) this.container.remove(this._model);
 
     const root = source.clone();
 
     root.scale.set(0.5, 0.5, 0.5);
     this.container.add(root);
+    this._model = root;
 
     this.bodyNode = root.getObjectByName('body') ?? null;
-
     if (this.bodyNode) this._bodyInitQuat.copy(this.bodyNode.quaternion);
 
-    const wheelFL = root.getObjectByName('wheel-front-left') ?? null;
-    const wheelFR = root.getObjectByName('wheel-front-right') ?? null;
-    const wheelBL = root.getObjectByName('wheel-back-left') ?? null;
-    const wheelBR = root.getObjectByName('wheel-back-right') ?? null;
+    this.wheelFL = root.getObjectByName('wheel-front-left') ?? null;
+    this.wheelFR = root.getObjectByName('wheel-front-right') ?? null;
+    this.wheelBL = root.getObjectByName('wheel-back-left') ?? null;
+    this.wheelBR = root.getObjectByName('wheel-back-right') ?? null;
+    this.wheels = [this.wheelFL, this.wheelFR, this.wheelBL, this.wheelBR].filter((w): w is Object3D => w !== null);
 
-    this.wheelFL = wheelFL;
-    this.wheelFR = wheelFR;
-    this.wheelBL = wheelBL;
-    this.wheelBR = wheelBR;
-
-    if (wheelFL) this.wheels.push(wheelFL);
-    if (wheelFR) this.wheels.push(wheelFR);
-    if (wheelBL) this.wheels.push(wheelBL);
-    if (wheelBR) this.wheels.push(wheelBR);
-
-    this.container.position.set(spawn[0], spawn[1] - 0.5, spawn[2]);
-    this._prevModelPos.set(spawn[0], 0, spawn[2]);
+    // Já desenha o modelo novo na pose atual (útil com o jogo pausado).
+    this._updateBody(0);
+    this._updateWheels(0);
+    this.container.updateMatrixWorld(true);
   }
 
   /** Chamado depois de `physics.step`: lê a velocidade da esfera e define a do próximo passo. */

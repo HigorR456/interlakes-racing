@@ -32,8 +32,10 @@ import { GameAudio } from './Audio';
 import { ChaseCamera } from './Camera';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
+import { createGtCar } from './GtCar';
 import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
+import { PauseMenu } from './Menu';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import { TouchJoystick } from './TouchJoystick';
@@ -75,6 +77,26 @@ modelNames.forEach((key, i) => {
   });
   sources[key] = source;
 });
+
+// Carros que dá para escolher no menu (Esc). Todos usam a mesma física; só o desenho muda.
+const CARS = [
+  { id: 'gt3', name: 'GT3 Interlakes', detail: 'Branco, magenta e ciano', model: createGtCar() },
+  { id: 'truck-yellow', name: 'Caminhonete amarela', detail: 'O carro original', model: sources['vehicle-truck-yellow'] },
+];
+const CAR_STORAGE_KEY = 'interlakes-racing.car';
+
+/** O carro escolhido da última vez (o GT3 é o padrão). */
+function savedCar(): string {
+  try {
+    const id = localStorage.getItem(CAR_STORAGE_KEY);
+
+    if (id && CARS.some((c) => c.id === id)) return id;
+  } catch {
+    // sem localStorage (página isolada): fica o padrão
+  }
+
+  return CARS[0].id;
+}
 
 const scene = new Scene();
 
@@ -201,7 +223,8 @@ window.addEventListener('pointerdown', unlockAudio);
 
 // -- Vehicle --
 
-const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spawn, track.spawnYaw);
+let carId = savedCar();
+const vehicle = new Vehicle(CARS.find((c) => c.id === carId)!.model, physics, track.spawn, track.spawnYaw);
 
 scene.add(vehicle.container);
 
@@ -272,6 +295,29 @@ const joystick = new TouchJoystick(renderer.domElement);
 
 const controls = new Controls(joystick);
 
+// -- Menu de pausa (Esc): com ele aberto o jogo para --
+
+let paused = false;
+
+const menu = new PauseMenu(
+  CARS,
+  carId,
+  (open) => {
+    paused = open;
+    controls.releaseAll();
+    audio.setPaused(open);
+  },
+  (id) => {
+    carId = id;
+    vehicle.setModel(CARS.find((c) => c.id === id)!.model);
+    try {
+      localStorage.setItem(CAR_STORAGE_KEY, id);
+    } catch {
+      // sem localStorage: vale só até recarregar
+    }
+  },
+);
+
 // -- FX --
 
 const driftMarks = new DriftMarks(scene);
@@ -293,6 +339,12 @@ window.addEventListener('resize', () => {
 
 /** Um quadro do jogo: física, carro, câmera, efeitos, som, cronômetro e desenho. */
 function frame(dt: number): void {
+  if (paused) {
+    renderer.render(scene, camera);
+
+    return;
+  }
+
   const input = controls.update();
 
   onFloorNow = false;
@@ -327,4 +379,4 @@ renderer.setAnimationLoop((now) => {
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, isOnGrass, frame };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, isOnGrass, frame, menu, CARS };

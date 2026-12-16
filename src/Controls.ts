@@ -16,9 +16,12 @@ export class Controls {
 
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
-    window.addEventListener('blur', () => {
-      for (const k in this._keys) this._keys[k] = false;
-    });
+    window.addEventListener('blur', () => this.releaseAll());
+  }
+
+  /** Solta todas as teclas (ao perder o foco ou abrir o menu). */
+  public releaseAll(): void {
+    for (const k in this._keys) this._keys[k] = false;
   }
 
   public destroy(): void {
