@@ -276,6 +276,52 @@ export function terrainGrid(y: number): { positions: number[]; indices: number[]
   return { positions, indices };
 }
 
+/**
+ * Piso físico inteiro numa malha só (mundo): a grade com relevo e, em volta dela até `outer`, um
+ * anel plano de triângulos que usa os mesmos vértices da borda da grade. Sem emenda entre o relevo
+ * e o chão plano, a esfera não tropeça na borda (com caixas ao lado da grade, tropeçava).
+ */
+export function floorMesh(outer: { minX: number; maxX: number; minZ: number; maxZ: number }, y: number): { positions: number[]; indices: number[] } {
+  const { positions, indices } = terrainGrid(y);
+  const r = TERRAIN_RECT_WORLD;
+  const corner = (x: number, z: number): number => {
+    positions.push(x, y, z);
+
+    return positions.length / 3 - 1;
+  };
+  const BL = corner(Math.min(outer.minX, r.minX - 1), Math.min(outer.minZ, r.minZ - 1));
+  const BR = corner(Math.max(outer.maxX, r.maxX + 1), Math.min(outer.minZ, r.minZ - 1));
+  const TR = corner(Math.max(outer.maxX, r.maxX + 1), Math.max(outer.maxZ, r.maxZ + 1));
+  const TL = corner(Math.min(outer.minX, r.minX - 1), Math.max(outer.maxZ, r.maxZ + 1));
+  const at = (ix: number, iz: number): number => iz * NX + ix;
+  const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
+  // cada lado do anel: os vértices da borda da grade, de uma ponta à outra, e os dois cantos de fora
+  const sides: [number[], number, number][] = [
+    [range(NX).map((ix) => at(ix, 0)), BL, BR],
+    [range(NZ).map((iz) => at(NX - 1, iz)), BR, TR],
+    [range(NX).map((ix) => at(NX - 1 - ix, NZ - 1)), TR, TL],
+    [range(NZ).map((iz) => at(0, NZ - 1 - iz)), TL, BL],
+  ];
+  const tri = (a: number, b: number, c: number): void => {
+    const ax = positions[3 * a];
+    const az = positions[3 * a + 2];
+    // face para cima: troca a ordem se o triângulo sair virado para baixo
+    const ny = (positions[3 * c] - ax) * (positions[3 * b + 2] - az) - (positions[3 * b] - ax) * (positions[3 * c + 2] - az);
+
+    if (ny >= 0) indices.push(a, b, c);
+    else indices.push(a, c, b);
+  };
+
+  for (const [v, P, Q] of sides) {
+    const mid = Math.floor((v.length - 1) / 2);
+
+    for (let i = 0; i < v.length - 1; i++) tri(i < mid ? P : Q, v[i], v[i + 1]);
+    tri(P, v[mid], Q);
+  }
+
+  return { positions, indices };
+}
+
 /** Retângulo da grade em coordenadas do mundo. */
 export const TERRAIN_RECT_WORLD = {
   minX: TERRAIN_RECT.minX * S,

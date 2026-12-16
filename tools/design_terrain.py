@@ -18,13 +18,16 @@ Como funciona
      passe FIT=1 para tentar o fit_image.
   2. Cada mancha vira uma profundidade-alvo (DEPTH) numa grade de STEP unidades do modelo, e a
      grade é borrada (gaussiana de SIGMA): o desenho serve só de referência e o relevo fica suave.
-  3. Perto do trecho elevado, das rampas e do chão elevado o relevo vai a zero aos poucos
-     (KEEP_NEAR, KEEP_FAR): a parte alta fica como está.
-  4. Em volta de cada lago o chão fica plano (LAKE_SHORE).
-  5. Nenhum ponto fica mais de MAX_SLOPE por unidade abaixo do vizinho (o fundo sobe onde
+  3. Perto do trecho elevado, da parte de cima das rampas e do chão elevado o relevo vai a zero aos
+     poucos (KEEP_FROM, KEEP_NEAR, KEEP_FAR): a parte alta fica como está. O pé das rampas pode
+     ficar na baixada; a rampa só sobe um pouco mais.
+  4. Nenhum ponto fica mais de MAX_SLOPE por unidade abaixo do vizinho (o fundo sobe onde
      precisa), e um borrão leve (ROUND) arredonda as quinas.
-  6. A água de cada lago fica na altura média da margem; a margem mais baixa que ela sobe até ela, e
-     embaixo da água o fundo afunda um pouco mais. A altura da água de cada lago vai em "lakes".
+  5. Lagos: a água fica toda dentro da parte mais baixa, na altura do chão mais baixo em volta dele
+     (SHORE_LOOK). Nada em volta fica abaixo dela, e o barranco mais alto é escavado para subir no
+     máximo MAX_SLOPE a partir de uma faixa plana (SHORE_FLAT); depois, outro borrão leve.
+  6. A margem fica plana na altura da água, e embaixo dela o fundo afunda um pouco mais. A altura
+     da água de cada lago vai em "lakes".
 
 Saídas
   - src/terrain.json, lido por src/Track.ts: x = x0 + ix * step, z = z0 + iz * step, alturas
@@ -49,10 +52,13 @@ STEP = 1.0  # passo da grade, em unidades do modelo
 DEPTH = {'blue': -1.4, 'purple': -3.2, 'lake': -3.8}  # profundidade-alvo de cada mancha
 COLORS = {'blue': (63, 72, 204), 'purple': (163, 73, 164)}
 SIGMA = 11.0  # borrão (unidades do modelo): quanto maior, mais suave
+KEEP_FROM = 2.0  # altura (da pista ou do chão elevado) a partir da qual o relevo some em volta
 KEEP_NEAR, KEEP_FAR = 4.0, 38.0  # distância do elevado onde o relevo começa a aparecer e onde fica inteiro
 MAX_SLOPE = 0.11  # inclinação máxima do chão (o fundo sobe até respeitar), antes do arredondamento
 ROUND = 4.0  # borrão final, que arredonda as quinas deixadas pelo limite de inclinação
-LAKE_SHORE = 10.0  # largura da margem plana em volta dos lagos
+SHORE_LOOK = 6.0  # a água fica na altura do chão mais baixo até essa distância do lago
+SHORE_ROUND = 2.0  # arredondamento depois de escavar os lagos
+SHORE_FLAT = 2.5  # faixa plana, na altura da água, em volta de cada lago
 LAKE_DIP = 0.8  # quanto o fundo do lago fica abaixo da água
 
 
@@ -80,6 +86,12 @@ def limit_slope(F, s, step):
         if np.abs(F - old).max() < 1e-5:
             break
     return F
+
+
+def smooth_min(a, b, k):
+    """Mínimo arredondado (sem quina onde as duas superfícies se cruzam)."""
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b + (a - b) * h - k * h * (1 - h)
 
 
 def smoothstep(e0, e1, x):
@@ -157,39 +169,44 @@ def main():
     target[(pix[..., 3] < 128) & inside_img] = DEPTH['lake']
     F = blur(target, SIGMA / STEP)
 
-    # 3) perto da parte alta o relevo some
-    raised = [(x, z) for x, z, h in samples if h > 0.001]
+    # 3) perto da parte alta o relevo some. Conta como alta a pista a partir de KEEP_FROM de altura
+    #    (o pé das rampas pode ficar na baixada: a rampa sobe um pouco mais) e o chão elevado.
+    raised = [(x, z) for x, z, h in samples if h >= KEEP_FROM]
     for key in ('terrain', 'plateau'):
         g = json.load(open('src/barriers.json')).get(key)
         if g:
             for iz, ix0, hs in g['rows']:
                 raised += [(g['x0'] + (ix0 + j) * g['step'], g['z0'] + iz * g['step'])
-                           for j, h in enumerate(hs) if h > 0.001]
+                           for j, h in enumerate(hs) if h >= KEEP_FROM]
     keep = smoothstep(KEEP_NEAR, KEEP_FAR, min_dist(X, Z, np.array(raised)))
     F *= keep
 
-    # 4) lagos: margem plana na altura da água, antes do limite de inclinação (a margem também é limitada)
+    # 4) inclinação limitada e quinas arredondadas
+    F = blur(limit_slope(F, MAX_SLOPE, STEP), ROUND / STEP)
+
+    # 5) lagos: a água fica toda dentro da parte mais baixa, na altura do ponto mais baixo em volta
+    #    (até SHORE_LOOK do lago). Em volta nada fica abaixo dela, e o barranco mais alto é escavado
+    #    para subir no máximo MAX_SLOPE a partir de uma faixa plana (SHORE_FLAT); perto da parte
+    #    alta, só em parte (keep). Depois, um arredondamento leve (SHORE_ROUND).
     scenery = json.load(open('src/scenery.json'))
     S = scenery['scale']
     lakes = {}
     for name, poly in scenery['lakes'].items():
         d = signed_dist(X, Z, [(x * S, z * S) for x, z in poly])
-        level = float(F[d < 0].mean())
-        u = 1 - smoothstep(0, LAKE_SHORE, d)
-        F = F * (1 - u) + level * u
         lakes[name] = d
+        level = float(F[(d >= 0) & (d < SHORE_LOOK)].min())
+        cone = level + MAX_SLOPE * np.maximum(0, d - SHORE_FLAT)
+        F = F + keep * (np.minimum(F, cone) - F)
+        F = F + (1 - smoothstep(SHORE_LOOK, 2 * SHORE_LOOK, d)) * np.maximum(0, level - F)
+    F = blur(F, SHORE_ROUND / STEP)
 
-    F = blur(limit_slope(F, MAX_SLOPE, STEP), ROUND / STEP)
-
-    # 5) a água fica na altura média da margem já arredondada. Onde a margem é mais baixa, o chão
-    #    sobe até a água (sem degrau embaixo dela); onde é mais alta, o chão cobre a beira da água,
-    #    como um barranco. Embaixo da água o fundo fica um pouco mais baixo.
+    # 6) a margem fica plana na altura da água e, embaixo dela, o fundo um pouco mais baixo
     levels = {}
     for name, d in lakes.items():
-        level = float(F[(d >= 0) & (d < 2)].mean())
-        u = 1 - smoothstep(0, 4, d)
-        F = np.where(F < level, F * (1 - u) + level * u, F)
-        F = np.where(d < 0, np.minimum(F, level), F) - LAKE_DIP * smoothstep(0, 3, -d)
+        level = float(F[(d >= 0) & (d < SHORE_LOOK)].min())
+        F = F + (1 - smoothstep(SHORE_LOOK, 2 * SHORE_LOOK, d)) * np.maximum(0, level - F)
+        flat = 1 - smoothstep(SHORE_FLAT, SHORE_FLAT + 2, d)
+        F = F * (1 - flat) + level * flat - LAKE_DIP * smoothstep(0, 3, -d)
         levels[name] = round(level, 3)
         print(f'// lago {name}: água a {level:.2f}')
 

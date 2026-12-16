@@ -243,6 +243,36 @@ def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
 
 # --------------------------------------------------------------------------- peças de pista
 
+def remove_zebra(path):
+    """Troca a zebra de uma peça original (reta, largada) por asfalto, mexendo só nas uv do arquivo.
+
+    Zebra: vértices no nível do asfalto, entre 3,95 e 4,55 do eixo, com a cor na coluna 352..383
+    da paleta. O arco da largada usa a mesma coluna, mas fica no alto e não muda.
+    """
+    b = bytearray(open(path, 'rb').read())
+    jl = struct.unpack('<I', b[12:16])[0]
+    j = json.loads(b[20:20 + jl])
+    start = 28 + jl
+    at = j['meshes'][0]['primitives'][0]['attributes']
+
+    def view(i):
+        a = j['accessors'][i]
+        bv = j['bufferViews'][a['bufferView']]
+        return start + bv.get('byteOffset', 0) + a.get('byteOffset', 0), bv.get('byteStride'), a['count']
+
+    p_off, p_stride, n = view(at['POSITION'])
+    t_off, t_stride, _ = view(at['TEXCOORD_0'])
+    changed = 0
+    for i in range(n):
+        x, y, _ = struct.unpack_from('<3f', b, p_off + i * (p_stride or 12))
+        u, v = struct.unpack_from('<2f', b, t_off + i * (t_stride or 8))
+        if y < 0.05 and 3.95 <= abs(x) <= 4.55 and 352 <= u * 512 < 384:
+            struct.pack_into('<2f', b, t_off + i * (t_stride or 8), ASPHALT[0] / 512, ASPHALT[1] / 512)
+            changed += 1
+    open(path, 'wb').write(bytes(b))
+    return changed
+
+
 def lift(dy):
     return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
 
@@ -282,7 +312,8 @@ PROFILE = [
     (4.6, 0.75, 4.9, 0.75, (304, 397), (304, 397), (0, 1)),
     (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
 ]
-ZEBRA = [(368, 371), (368, 499)]  # verde, amarelo (depois da troca de cores da paleta)
+# A zebra saiu: a faixa dela é asfalto, como o resto da pista (as duas listras usam a mesma cor).
+ZEBRA = [ASPHALT, ASPHALT]
 STRIPE = 10.0 / 6.0  # comprimento de uma listra da zebra na reta original
 GRAY = (140, 450)
 
@@ -869,6 +900,8 @@ def make_building(tex):
 
 if __name__ == '__main__':
     track_png = recolor_track_palette()
+    for name in ('track-straight', 'track-finish'):
+        remove_zebra(A + name + '.glb')
     make_track_pieces(track_png)
     make_curves(track_png)
     make_ramps(track_png)

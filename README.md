@@ -67,7 +67,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building` | prédio branco com janelas pretas |
 
-A zebra (verde e amarela) e a linha lateral (azul clara) vêm da paleta `assets/Textures/colormap-track.png`, usada só pelas peças `track-*`.
+A pista não tem zebra: a faixa onde ela ficava é asfalto, e só sobra a linha lateral (azul clara) dos dois lados. As cores vêm da paleta `assets/Textures/colormap-track.png`, usada só pelas peças `track-*`; o `make_assets.py` troca as coordenadas de textura da zebra pelas do asfalto em todas as peças.
 
 As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
 
@@ -91,9 +91,11 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 
 Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta deles, e a pista, a grama, as árvores, as barracas e as barreiras descem junto. O relevo vem de `src/terrain.json` (gerado por `tools/design_terrain.py`), uma grade de alturas de 1 unidade do modelo; fora dela o chão é plano. A parte alta (o trecho elevado, as rampas e o chão elevado) fica como estava: perto dela o relevo vai a zero aos poucos.
 
-- **Suave:** a pista desce no máximo 10% para frente e 10% de lado. Em volta de cada lago a margem é plana, na altura da água.
+- **Suave:** a pista desce no máximo 15% para frente e 13% de lado, e nenhuma crista é fechada a ponto de tirar o carro do chão na velocidade máxima.
+- **Lagos:** a água fica no ponto mais baixo da baixada. A altura dela é a do chão mais baixo no anel em volta do lago (`SHORE_LOOK`); o chão em volta é rebaixado até essa altura (sem cavar perto da parte alta), a margem fica plana até `SHORE_FLAT` e o fundo afunda `LAKE_DIP` abaixo da água, então o contorno da água nunca fica por cima do barranco.
 - **Visual:** `applyTerrain` (em `src/Terrain.ts`) subdivide as peças que tocam a baixada (arestas de até 1,35 na horizontal; na decoração longe do asfalto, até 5) e sobe ou desce cada vértice, inclinando a normal junto. Os cortes de cada aresta dependem só do comprimento dela, então peças vizinhas não abrem frestas. Os lagos descem inteiros, com a água plana.
-- **Física:** o piso da baixada é uma malha de triângulos com a mesma grade, cercada por caixas planas. Os muros viram caixas curtas que acompanham o chão, e os pisos do elevado e da grama elevada também somam o relevo.
+- **Física:** o chão inteiro é uma malha só (`floorMesh`): a grade do relevo e, em volta, um anel plano até a borda do mapa, sem emenda entre os dois. Debaixo do elevado e da grama elevada o chão desce um pouco (`coveredFloor`), para não brotar pelo piso de cima. Cada muro é uma caixa só por trecho, inclinada com o chão, e os pisos do elevado (11 vértices de uma beira à outra) e da grama elevada também somam o relevo.
+- **Som:** a batida toca em todo contato novo com um muro. No chão, só no pouso depois de um pulo de verdade (0,2 s no ar e queda acima de 1,5 m/s), com o volume pela velocidade de queda; desgrudar por um instante no relevo não faz barulho nem corta a direção.
 - **Carro:** inclina para frente e de lado com o chão sob ele (só visual); as marcas de pneu e a fumaça ficam na altura do chão de cada roda.
 
 ### Ferramentas

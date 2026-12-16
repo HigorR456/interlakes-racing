@@ -70,19 +70,6 @@ export class PhysicsWorld {
     });
   }
 
-  public addStaticGround(position: [number, number, number], halfExtents: [number, number, number]): void {
-    const body = rigidBody.create(this.world, {
-      shape: box.create({ halfExtents }),
-      motionType: MotionType.STATIC,
-      objectLayer: this.OL_STATIC,
-      position,
-      friction: 5.0,
-      restitution: 0.0,
-    });
-
-    this.floors.add(body);
-  }
-
   /**
    * Piso em malha de triângulos (trecho elevado com as rampas), em coordenadas do mundo.
    * Uma malha só, sem emendas: as arestas internas são lisas e a esfera do carro não tropeça nelas.

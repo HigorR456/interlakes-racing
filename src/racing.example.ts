@@ -39,7 +39,7 @@ import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import { TouchJoystick } from './TouchJoystick';
-import { aroundTerrain, terrainGrid } from './Terrain';
+import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
 import { MAX_SPEED, Vehicle } from './Vehicle';
 
@@ -206,20 +206,19 @@ const followCamera = new ChaseCamera(camera, track.walls);
 
 const physics = new PhysicsWorld(new Vector3(track.spawn[0], track.spawn[1], track.spawn[2]));
 
-// piso: a grade com relevo da baixada e caixas planas em volta dela (topo em -0,115, como o asfalto)
+// piso: uma malha só, a grade com relevo da baixada e o chão plano em volta (topo em -0,115, como o asfalto)
 {
-  const grid = terrainGrid(-0.115);
+  const floor = floorMesh(
+    { minX: trackCX - trackW / 2 - 20, maxX: trackCX + trackW / 2 + 20, minZ: trackCZ - trackD / 2 - 20, maxZ: trackCZ + trackD / 2 + 20 },
+    -0.115,
+  );
 
-  physics.addStaticMesh(grid.positions, grid.indices);
-
-  const outer = { minX: trackCX - trackW / 2 - 20, maxX: trackCX + trackW / 2 + 20, minZ: trackCZ - trackD / 2 - 20, maxZ: trackCZ + trackD / 2 + 20 };
-
-  for (const r of aroundTerrain(outer)) {
-    physics.addStaticGround(
-      [(r.minX + r.maxX) / 2, -0.125, (r.minZ + r.maxZ) / 2],
-      [(r.maxX - r.minX) / 2, 0.01, (r.maxZ - r.minZ) / 2],
-    );
+  // embaixo da pista elevada, das rampas e da grama elevada o chão desce um pouco (ver coveredFloor)
+  for (let i = 0; i < floor.positions.length; i += 3) {
+    if (track.coveredFloor(floor.positions[i], floor.positions[i + 2])) floor.positions[i + 1] -= 0.25;
   }
+
+  physics.addStaticMesh(floor.positions, floor.indices);
 }
 
 for (const wall of track.walls) {
@@ -251,11 +250,16 @@ const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spaw
 
 scene.add(vehicle.container);
 
-// O som de batida toca a cada contato novo. No piso, isso só pode valer quando o carro volta a
-// tocá-lo depois de estar no ar: o chão é uma caixa só, mas a malha do elevado tem um triângulo
-// novo a cada palmo, e cada um conta como contato novo (era o barulho repetido no elevado).
+// O som de batida toca a cada contato novo com um muro. No piso, só quando o carro volta a tocá-lo
+// depois de um pulo de verdade: a malha do piso tem um triângulo novo a cada palmo (cada um conta
+// como contato novo), e no relevo a esfera desgruda por um ou dois passos sem pular. O volume da
+// aterrissagem vem da velocidade de queda, não da velocidade para frente.
+const LANDING_AIR = 0.2; // segundos no ar antes que a volta ao piso conte como pouso
+const LANDING_FALL = 1.5; // velocidade de queda mínima (m/s) para tocar o som
 let onFloor = false; // tocava o piso no passo anterior da física
 let onFloorNow = false;
+let airTime = 0; // segundos desde o último contato com o piso
+let fallSpeed = 0; // maior velocidade de queda desde o último contato
 
 physics.listener = {
   onContactAdded(bodyA, bodyB) {
@@ -264,10 +268,11 @@ physics.listener = {
     const other = bodyA === physics.sphereBody ? bodyB : bodyA;
 
     if (physics.floors.has(other)) {
-      const landed = !onFloor && !onFloorNow;
+      const landed = !onFloor && !onFloorNow && airTime >= LANDING_AIR && fallSpeed >= LANDING_FALL;
 
       onFloorNow = true;
-      if (!landed) return;
+      if (landed) audio.playImpact(fallSpeed);
+      return;
     }
 
     const fx = Math.sin(vehicle.yaw);
@@ -344,8 +349,16 @@ function frame(dt: number): void {
   onFloorNow = false;
   physics.step(dt);
   onFloor = onFloorNow;
+  if (onFloor) {
+    airTime = 0;
+    fallSpeed = 0;
+  } else {
+    airTime += dt;
+    fallSpeed = Math.max(fallSpeed, -physics.sphereBody.motionProperties.linearVelocity[1]);
+  }
   vehicle.offTrack = isOnGrass(vehicle.spherePos.x, vehicle.spherePos.z);
-  vehicle.grounded = onFloor;
+  // desgrudar por um instante no relevo não conta como estar no ar (não corta a direção)
+  vehicle.grounded = onFloor || airTime < 0.1;
   vehicle.update(dt, input);
 
   followCamera.update(dt, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);

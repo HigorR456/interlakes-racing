@@ -15,7 +15,7 @@ const GRID_SCALE = 0.75;
 
 // Altura dos trechos elevados, em unidades do modelo. Tem de ser igual a ELEV em tools/make_assets.py.
 const ELEV = 3.0;
-// Topo do chão físico (mesmo valor que PhysicsWorld.addStaticGround usa em racing.example.ts).
+// Topo do chão físico (mesmo valor que o piso de floorMesh em racing.example.ts).
 const GROUND_TOP = -0.115;
 
 /** Comprimento das peças retas originais (reta, largada), em unidades do modelo. */
@@ -325,7 +325,10 @@ function sampleCenterline(placed: PlacedPiece[], ds: number): CenterSample[] {
 }
 
 const _q = new Quaternion();
+const _wq = new Quaternion();
+const _wp = new Quaternion();
 const _yAxis = new Vector3(0, 1, 0);
+const _xAxis = new Vector3(1, 0, 0);
 
 function placeModel(
   source: Object3D,
@@ -375,6 +378,13 @@ export interface BuiltTrack {
   /** Meia largura da pista (mundo), da linha do eixo até o começo do muro: além disso é grama. */
   roadHalfWidth: number;
   cellSize: number;
+  /**
+   * Verdadeiro onde outro piso cobre o chão (mundo): embaixo da pista elevada e das rampas, longe
+   * das pontas delas, e embaixo da grama elevada. Ali o piso do chão desce um pouco, para o carro
+   * não ficar trocando entre dois pisos quase colados (com o relevo eles não ficam paralelos, e
+   * a esfera tropeçava).
+   */
+  coveredFloor: (x: number, z: number) => boolean;
 }
 
 /** Distância de um ponto a um polígono fechado (0 dentro dele). */
@@ -656,6 +666,56 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     // a zebra termina a 4,5 do eixo (unidades do modelo); o muro começa ali
     roadHalfWidth: 4.5 * GRID_SCALE,
     cellSize: cell,
+    coveredFloor: coveredFloor(samples),
+  };
+}
+
+function coveredFloor(samples: CenterSample[]): (x: number, z: number) => boolean {
+  const S = GRID_SCALE;
+  const B = 4; // balde da grade de busca, em unidades do modelo
+  const buckets = new Map<string, number[]>();
+  const n = samples.length;
+  const raised = samples.map((s) => s.high || s.ramp);
+  // peças elevadas e rampas, menos 2 unidades em cada ponta (ali o piso do chão ainda segura o carro)
+  const inner = samples.map((_, i) => [-2, -1, 0, 1, 2].every((k) => raised[(i + k + n) % n]));
+
+  samples.forEach((s, i) => {
+    const k = `${Math.floor(s.x / B)},${Math.floor(s.z / B)}`;
+
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k)!.push(i);
+  });
+
+  const t = ESCAPE_TERRAIN;
+  const grass = new Set<string>();
+
+  for (const [iz, ix0, hs] of t.rows) hs.forEach((h, j) => h > 0.003 && grass.add(`${ix0 + j},${iz}`));
+
+  return (xw: number, zw: number): boolean => {
+    const x = xw / S;
+    const z = zw / S;
+
+    if (grass.has(`${Math.round((x - t.x0) / t.step)},${Math.round((z - t.z0) / t.step)}`)) return true;
+    // o ponto do eixo mais perto tem de estar no meio de um trecho elevado ou de rampa
+    const bx = Math.floor(x / B);
+    const bz = Math.floor(z / B);
+    let best = Infinity;
+    let at = -1;
+
+    for (let i = -2; i <= 2; i++) {
+      for (let k = -2; k <= 2; k++) {
+        for (const j of buckets.get(`${bx + i},${bz + k}`) ?? []) {
+          const d = (samples[j].x - x) ** 2 + (samples[j].z - z) ** 2;
+
+          if (d < best) {
+            best = d;
+            at = j;
+          }
+        }
+      }
+    }
+
+    return at >= 0 && inner[at] && best < 4.4 * 4.4;
   };
 }
 
@@ -694,15 +754,25 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
 
   /**
    * Muro com o pé no chão; `tall` estica até acima do elevado (ou, se for número, de tanto a mais).
-   * Na baixada o muro vira caixas de até 2 de comprimento, cada uma do chão mais baixo embaixo dela
-   * até a altura do muro acima do chão mais alto: não sobra fresta embaixo nem muro baixo demais.
+   * Na baixada a caixa inclina junto com o chão (da altura de uma ponta à da outra) e desce o
+   * bastante para cobrir a curvinha do chão no meio: uma caixa por trecho, como no chão plano. Com
+   * várias caixas curtas, raspar no muro tocava o som de batida a cada caixa.
    */
   const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean | number): void => {
     const extra = typeof tall === 'number' ? tall : tall ? ELEV : 0;
     const [fx, fz] = fwd(yaw);
     const at = (c: number): number => terrainHeight(x + fx * c, z + fz * c);
+    const hA = at(-halfLen);
+    const hB = at(halfLen);
+    let sag = 0;
 
-    if (at(-halfLen) === 0 && at(0) === 0 && at(halfLen) === 0) {
+    for (let k = 0; k <= 8; k++) {
+      const c = -halfLen + (2 * halfLen * k) / 8;
+
+      sag = Math.max(sag, Math.abs(at(c) - (hA + ((hB - hA) * k) / 8)));
+    }
+
+    if (hA === 0 && hB === 0 && sag === 0) {
       const hH = (WALL_HALF_H + extra / 2) * S;
 
       walls.push({
@@ -714,22 +784,18 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
       return;
     }
 
-    const n = Math.max(1, Math.ceil(halfLen));
-    const seg = halfLen / n;
+    const pitch = Math.atan2(hB - hA, 2 * halfLen);
+    const bottom = -(sag + 0.3);
+    const top = 2 * WALL_HALF_H + extra + sag;
+    const hH = ((top - bottom) / 2) * S;
 
-    for (let i = 0; i < n; i++) {
-      const c = -halfLen + seg * (2 * i + 1);
-      const hs = [at(c - seg), at(c), at(c + seg)];
-      const bottom = groundY + (Math.min(...hs) - 0.3) * S;
-      const top = groundY + (Math.max(...hs) + 2 * WALL_HALF_H + extra) * S;
-      const hH = (top - bottom) / 2;
-
-      walls.push({
-        halfExtents: [hThick, hH, (seg + OVERLAP) * S],
-        position: [(x + fx * c) * S, bottom + hH, (z + fz * c) * S],
-        quaternion: yawQuat(yaw),
-      });
-    }
+    // gira em Y (direção) e depois em X local: ângulo negativo levanta a ponta da frente (+Z)
+    _wq.setFromAxisAngle(_yAxis, yaw).multiply(_wp.setFromAxisAngle(_xAxis, -pitch));
+    walls.push({
+      halfExtents: [hThick, hH, (halfLen / Math.cos(pitch)) * S],
+      position: [x * S, groundY + ((hA + hB) / 2 + (top + bottom) / 2) * S, z * S],
+      quaternion: [_wq.x, _wq.y, _wq.z, _wq.w],
+    });
   };
 
   for (const p of placed) {
@@ -790,20 +856,29 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
   let mesh: DeckMesh | null = null;
   let last: PlacedPiece | null = null;
 
+  // vértices em cada fileira do piso, de uma beira à outra: na baixada o chão curva de lado, e o
+  // piso tem de curvar junto (com só as duas beiras, o meio ficava acima do chão)
+  const ACROSS = 10;
   const addRow = (s: CenterSample): void => {
     const m = mesh!;
     const [lx, lz] = lat(s.yaw);
     const y = GROUND_TOP + s.y * S;
     const row = m.positions.length / 3;
-    const ax = s.x - lx * DECK_HALF_W;
-    const az = s.z - lz * DECK_HALF_W;
-    const bx = s.x + lx * DECK_HALF_W;
-    const bz = s.z + lz * DECK_HALF_W;
 
-    // a pista segue o relevo (zero no elevado e nas rampas; na ponta delas pode não ser)
-    m.positions.push(ax * S, y + terrainHeight(ax, az) * S, az * S, bx * S, y + terrainHeight(bx, bz) * S, bz * S);
+    for (let k = 0; k <= ACROSS; k++) {
+      const off = -DECK_HALF_W + (2 * DECK_HALF_W * k) / ACROSS;
+      const px = s.x + lx * off;
+      const pz = s.z + lz * off;
+
+      // a pista segue o relevo (zero no elevado e no alto das rampas; no pé delas pode não ser)
+      m.positions.push(px * S, y + terrainHeight(px, pz) * S, pz * S);
+    }
     // triângulos com a face para cima (anti-horário visto de cima)
-    if (row >= 2) m.indices.push(row - 2, row, row - 1, row - 1, row, row + 1);
+    if (row >= ACROSS + 1) {
+      const prev = row - (ACROSS + 1);
+
+      for (let k = 0; k < ACROSS; k++) m.indices.push(prev + k, row + k, prev + k + 1, prev + k + 1, row + k, row + k + 1);
+    }
   };
 
   /** Ponto 1 unidade antes (dir = -1) ou depois (dir = 1), afundado abaixo do chão. */
