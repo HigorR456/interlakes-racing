@@ -257,7 +257,7 @@ const particles = new SmokeTrails(view3d.root, smokeTexture);
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, physics, rigidBody, lapTimer, audio, isOnGrass };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, isOnGrass };
 
 // -- Painel de teste das sombras (teclas 1 a 9, H esconde) --
 //

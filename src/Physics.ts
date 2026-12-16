@@ -1,4 +1,3 @@
-import type { Vector3 } from '@pixi/3d';
 import type { Listener, RigidBody, World } from 'crashcat';
 import {
   addBroadphaseLayer,
@@ -32,7 +31,7 @@ export class PhysicsWorld {
   /** Corpos que são piso (o chão e a malha do elevado): o carro rola sobre eles o tempo todo. */
   public readonly floors = new Set<RigidBody>();
 
-  constructor(spawn: Vector3) {
+  constructor(spawn: { x: number; y: number; z: number }) {
     if (!_registered) {
       registerAll();
       _registered = true;
