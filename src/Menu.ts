@@ -1,6 +1,7 @@
 /**
  * Menu de pausa (Esc): continuar ou trocar de carro. É HTML por cima do jogo, com o estilo em
- * `shell.html`. No celular, o botão ☰ no canto abre o mesmo menu.
+ * `shell.html`. No celular, o botão ☰ no canto abre o mesmo menu. O carro escolhido aparece
+ * girando numa prévia 3D.
  */
 
 export interface CarOption {
@@ -11,6 +12,8 @@ export interface CarOption {
 
 export class PauseMenu {
   public open = false;
+  /** Canvas da prévia 3D do carro (quem desenha nele é o `CarPreview`). */
+  public readonly previewCanvas: HTMLCanvasElement;
 
   private readonly _overlay: HTMLElement;
   private readonly _carButtons = new Map<string, HTMLButtonElement>();
@@ -45,6 +48,10 @@ export class PauseMenu {
     heading.textContent = 'Trocar de carro';
     panel.appendChild(heading);
 
+    this.previewCanvas = document.createElement('canvas');
+    this.previewCanvas.className = 'preview';
+    panel.appendChild(this.previewCanvas);
+
     for (const car of cars) {
       const b = document.createElement('button');
 
@@ -53,8 +60,8 @@ export class PauseMenu {
       b.querySelector('b')!.textContent = car.name;
       b.querySelector('small')!.textContent = car.detail;
       b.addEventListener('click', () => {
+        // O menu fica aberto, com o carro novo girando na prévia; "Continuar" volta ao jogo.
         this._select(car.id);
-        this.setOpen(false);
       });
       this._carButtons.set(car.id, b);
       panel.appendChild(b);

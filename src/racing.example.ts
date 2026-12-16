@@ -32,6 +32,7 @@ import { GameAudio } from './Audio';
 import { ChaseCamera } from './Camera';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
+import { CarPreview } from './CarPreview';
 import { createGtCar } from './GtCar';
 import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
@@ -306,10 +307,14 @@ const menu = new PauseMenu(
     paused = open;
     controls.releaseAll();
     audio.setPaused(open);
+    preview.setRunning(open);
   },
   (id) => {
     carId = id;
-    vehicle.setModel(CARS.find((c) => c.id === id)!.model);
+    const model = CARS.find((c) => c.id === id)!.model;
+
+    vehicle.setModel(model);
+    preview.show(model);
     try {
       localStorage.setItem(CAR_STORAGE_KEY, id);
     } catch {
@@ -317,6 +322,11 @@ const menu = new PauseMenu(
     }
   },
 );
+
+// Prévia 3D do carro escolhido, girando dentro do menu.
+const preview = new CarPreview(menu.previewCanvas);
+
+preview.show(CARS.find((c) => c.id === carId)!.model);
 
 // -- FX --
 
