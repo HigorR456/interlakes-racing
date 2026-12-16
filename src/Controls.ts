@@ -36,7 +36,7 @@ export class Controls {
     if (this._keys.KeyS || this._keys.ArrowDown) z -= 1;
 
     // O visualizador do Claude bloqueia o gamepad por política de permissões; nesse caso só teclado e toque.
-    let pads: ArrayLike<Gamepad | null> = [];
+    let pads: (Gamepad | null)[] = [];
 
     if (this._padsAllowed) {
       try {

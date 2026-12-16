@@ -1,3 +1,7 @@
+import type { Group, Texture } from 'three';
+import { SRGBColorSpace, Texture as ThreeTexture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
 // Arquivos embutidos na página: um fetch para /mirror/racing/* devolve os bytes locais.
 import A from 'virtual:assets';
 const BASE = 'https://racing.local/mirror/racing/';
@@ -20,8 +24,26 @@ globalThis.fetch = (async (input: any, init?: any) => {
   for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
   return new Response(b, { headers: { 'content-type': f.t } });
 }) as any;
-const n = (s: string) => BASE + s.replace('racing.', '');
-export const models = { racing: Object.fromEntries(Object.keys(A).filter((k) => k.endsWith('.glb')).map((k) => [k.slice(0, -4), 1])) } as Record<string, any>;
-export const model = (s: string) => n(s) + '.glb';
-export const texture = (s: string) => n(s) + '.png';
-export const sound = (s: string) => n(s) + '.ogg';
+/** Nomes dos modelos embutidos (arquivo sem `.glb`). */
+export const modelNames = Object.keys(A).filter((k) => k.endsWith('.glb')).map((k) => k.slice(0, -4));
+
+const url = (file: string): string => BASE + file;
+const gltf = new GLTFLoader();
+
+/** Carrega `assets/<nome>.glb` e devolve a cena dele (use `.clone()` para cada cópia). */
+export async function loadModel(name: string): Promise<Group> {
+  return (await gltf.loadAsync(url(name + '.glb'))).scene;
+}
+
+/** Carrega `assets/<nome>.png` como textura sRGB. */
+export async function loadTexture(name: string): Promise<Texture> {
+  const blob = await (await fetch(url(name + '.png'))).blob();
+  const texture = new ThreeTexture(await createImageBitmap(blob, { imageOrientation: 'flipY' }));
+
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  return texture;
+}
+
+export const sound = (s: string): string => url(s.replace('racing.', '') + '.ogg');
