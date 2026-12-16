@@ -79,14 +79,22 @@ export const VEHICLE_CONFIG = {
 
   // -- Visual (não mexe na física) --
   /** Inclinação lateral por unidade de aceleração lateral (rad por u/s²). */
-  BODY_ROLL: 0.006,
+  BODY_ROLL: 0.008,
+  /**
+   * Inclinação lateral extra pelo volante, proporcional à velocidade (rad com o volante todo na
+   * velocidade máxima). Em alta o carro gira pouco, mas a carroceria ainda pende para fora da curva.
+   */
+  BODY_ROLL_STEER: 0.11,
   /** Inclinação para frente/trás por unidade de aceleração longitudinal (rad por u/s²). */
-  BODY_PITCH: 0.015,
+  BODY_PITCH: 0.03,
   /** Limites da inclinação (rad). */
-  MAX_BODY_ROLL: 0.12,
-  MAX_BODY_PITCH: 0.08,
-  /** Quão rápido a carroceria acompanha (1/s); menor = suspensão mais mole. */
-  BODY_RESPONSE: 6,
+  MAX_BODY_ROLL: 0.2,
+  MAX_BODY_PITCH: 0.14,
+  /** Quão rápido as acelerações usadas na inclinação acompanham a física (1/s). */
+  BODY_RESPONSE: 8,
+  /** Suspensão: frequência da mola (rad/s; menor = mais mole) e amortecimento (1 = sem balanço). */
+  SUSPENSION_FREQUENCY: 9,
+  SUSPENSION_DAMPING: 0.45,
   /** Exagero do esterçamento das rodas da frente no desenho (em alta o ângulo real é pequeno). */
   VISUAL_STEER_GAIN: 1.6,
   MAX_VISUAL_STEER: 0.6,
@@ -110,15 +118,6 @@ const _qPitch = new Quaternion();
 const _qRoll = new Quaternion();
 const _qBodyTmp = new Quaternion();
 
-function lerpAngle(a: number, b: number, t: number): number {
-  let diff = b - a;
-
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-
-  return a + diff * t;
-}
-
 /** Fração de suavização exponencial, independente do FPS. */
 function smoothing(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * dt);
@@ -137,6 +136,8 @@ export class Vehicle {
   private readonly _wheelSpinAngle: number[] = [0, 0, 0, 0];
   private _bodyPitch = 0;
   private _bodyRoll = 0;
+  private _bodyPitchVel = 0;
+  private _bodyRollVel = 0;
   private readonly _bodyInitQuat = new Quaternion();
 
   /** Velocidade para frente (negativa de ré), na unidade de MAX_SPEED. */
@@ -365,6 +366,10 @@ export class Vehicle {
     this.lateralSpeed = 0;
     this.longitudinalAccel = 0;
     this.lateralAccel = 0;
+    this._bodyRoll = 0;
+    this._bodyPitch = 0;
+    this._bodyRollVel = 0;
+    this._bodyPitchVel = 0;
     this._steer = 0;
     this.steerAngle = 0;
     this.yaw = this._spawnYaw;
@@ -419,12 +424,24 @@ export class Vehicle {
   private _updateBody(dt: number): void {
     if (!this.bodyNode) return;
 
-    const s = smoothing(C.BODY_RESPONSE, dt);
+    const speedFrac = clamp(Math.abs(this.linearSpeed) / MAX_SPEED, 0, 1);
+    const steerRoll = this.grounded ? -this._steer * C.BODY_ROLL_STEER * speedFrac * Math.sign(this.linearSpeed) : 0;
     const targetPitch = clamp(-this.longitudinalAccel * C.BODY_PITCH, -C.MAX_BODY_PITCH, C.MAX_BODY_PITCH);
-    const targetRoll = clamp(this.lateralAccel * C.BODY_ROLL, -C.MAX_BODY_ROLL, C.MAX_BODY_ROLL);
+    const targetRoll = clamp(this.lateralAccel * C.BODY_ROLL + steerRoll, -C.MAX_BODY_ROLL, C.MAX_BODY_ROLL);
 
-    this._bodyPitch = lerpAngle(this._bodyPitch, targetPitch, s);
-    this._bodyRoll = lerpAngle(this._bodyRoll, targetRoll, s);
+    // Mola com amortecimento: a carroceria chega com um pequeno balanço, como se tivesse peso.
+    // Passos fixos curtos para o balanço ser igual em qualquer FPS.
+    const k = C.SUSPENSION_FREQUENCY * C.SUSPENSION_FREQUENCY;
+    const c = 2 * C.SUSPENSION_DAMPING * C.SUSPENSION_FREQUENCY;
+    const substeps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    const h = dt / substeps;
+
+    for (let i = 0; i < substeps; i++) {
+      this._bodyRollVel += (k * (targetRoll - this._bodyRoll) - c * this._bodyRollVel) * h;
+      this._bodyRoll += this._bodyRollVel * h;
+      this._bodyPitchVel += (k * (targetPitch - this._bodyPitch) - c * this._bodyPitchVel) * h;
+      this._bodyPitch += this._bodyPitchVel * h;
+    }
 
     _qPitch.setFromAxisAngle(_xAxis, this._bodyPitch);
     _qRoll.setFromAxisAngle(_zAxis, this._bodyRoll);
