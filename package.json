@@ -10,9 +10,11 @@
   "dependencies": {
     "@pixi/3d": "^0.1.0",
     "crashcat": "^0.0.5",
-    "pixi.js": "^8.23.0"
+    "pixi.js": "^8.23.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/three": "^0.187.0",
     "esbuild": "^0.28.2"
   }
 }

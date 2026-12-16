@@ -13,7 +13,7 @@ import type { Scene3DSource } from '@pixi/3d';
 import { Box, DirectionalLight, Material3D, Mesh3D, PlaneGeometry, Vector3, View3D } from '@pixi/3d';
 import type { Texture } from 'pixi.js';
 import { rigidBody } from 'crashcat';
-import { Application, Assets, Container } from 'pixi.js';
+import { Application, Assets } from 'pixi.js';
 
 import { model, models, texture } from './manifest';
 import { GameAudio } from './Audio';
@@ -233,19 +233,13 @@ function isOnGrass(x: number, z: number): boolean {
   return best > roadLimit2;
 }
 
-// -- HUD (PixiJS 2D over the 3D view) --
-
-const hudLayer = new Container();
-
-app.stage.addChild(hudLayer);
+// -- HUD (HTML por cima do jogo) --
 
 const lapTimer = new LapTimer(track);
 
-hudLayer.addChild(lapTimer.container);
+document.body.appendChild(lapTimer.container);
 
-const joystick = new TouchJoystick(app.screen.width, app.screen.height);
-
-hudLayer.addChild(joystick);
+const joystick = new TouchJoystick(app.canvas);
 
 const controls = new Controls(joystick);
 
@@ -333,8 +327,6 @@ window.addEventListener('keydown', (e) => {
 // -- Tick --
 
 app.ticker.add(() => {
-  joystick.resize(app.screen.width, app.screen.height);
-
   const dt = Math.min(app.ticker.deltaMS / 1000, 1 / 30);
 
   const input = controls.update();

@@ -5,7 +5,12 @@
 <!-- PixiJS 3D "Racing" (MIT, Copyright (c) 2026 PixiJS), a partir do port three.js de mrdoob (MIT). Modelos e sons: Kenney Starter Kit Racing (CC0); som de derrapagem: Landeplage. -->
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#b4cde0;font:600 16px system-ui,sans-serif;color:#fff}canvas{display:block}
 #loading,#hint{position:fixed;left:0;right:0;text-align:center;pointer-events:none}#loading{top:45%;color:#22303c}
-#hint{bottom:28px;transition:opacity .4s}#hint span{display:inline-block;background:#0008;padding:10px 16px;border-radius:12px;margin:0 12px}#hint.off{opacity:0}</style></head><body>
+#hint{bottom:28px;transition:opacity .4s}#hint span{display:inline-block;background:#0008;padding:10px 16px;border-radius:12px;margin:0 12px}#hint.off{opacity:0}
+#hud{position:fixed;left:12px;top:12px;width:192px;padding:10px 14px;background:#00000080;border-radius:12px;pointer-events:none;user-select:none;font-variant-numeric:tabular-nums}
+#hud .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;line-height:18px}
+#hud .label{font-size:11px;letter-spacing:1.4px;opacity:.7}#hud .current{font-size:26px;line-height:34px;margin-bottom:2px}
+.joy-ring,.joy-knob{position:fixed;left:0;top:0;border-radius:50%;pointer-events:none}.joy-ring[hidden],.joy-knob[hidden]{display:none}
+.joy-ring{width:140px;height:140px;background:#ffffff14;box-shadow:inset 0 0 0 2px #ffffff40}.joy-knob{width:60px;height:60px;background:#fff6}</style></head><body>
 <div id="loading">Carregando a pista…</div><div id="hint" hidden><span>Clique na tela e dirija com WASD ou as setas. No celular, arraste o dedo.</span></div>
 <script>addEventListener('unhandledrejection',e=>{var l=document.getElementById('loading');if(l)l.textContent='O jogo não carregou: '+(e.reason&&e.reason.message||e.reason)})</script>
 <script type="module">/*JS*/</script></body></html>

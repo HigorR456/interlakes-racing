@@ -1,30 +1,7 @@
-import type { PointData3D } from '@pixi/3d';
-import { BitmapFont, BitmapText, Container, Graphics } from 'pixi.js';
 
 import type { BuiltTrack } from './Track';
 
 const STORAGE_PREFIX = 'racing.bestLap.';
-const HUD_FONT = 'racing-hud';
-
-let _fontInstalled = false;
-
-function ensureFont(): void {
-  if (_fontInstalled) return;
-  _fontInstalled = true;
-
-  // Single rasterization shared by every HUD glyph. `chars` is restricted to
-  // exactly the characters the timer can produce, so the atlas is tiny.
-  BitmapFont.install({
-    name: HUD_FONT,
-    style: {
-      fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
-      fontWeight: '600',
-      fill: 0xffffff,
-    },
-    chars: '0123456789:.LAPSTBE ',
-    resolution: 2,
-  });
-}
 
 function loadBest(key: string): number | null {
   try {
@@ -55,7 +32,7 @@ function formatTime(t: number | null): string {
 }
 
 export class LapTimer {
-  public readonly container: Container;
+  public readonly container: HTMLElement;
 
   private readonly _track: BuiltTrack;
   private readonly _storageKey = `${STORAGE_PREFIX}default`;
@@ -70,86 +47,40 @@ export class LapTimer {
   private readonly _visited = new Set<number>();
 
   private _flashTime = 0;
-  private _flashColor = 0xffffff;
+  private _flashColor = '#fff';
 
-  private readonly _lapText: BitmapText;
-  private readonly _currentText: BitmapText;
-  private readonly _lastText: BitmapText;
-  private readonly _bestText: BitmapText;
-  private readonly _bg: Graphics;
+  private readonly _lapText: HTMLElement;
+  private readonly _currentText: HTMLElement;
+  private readonly _lastText: HTMLElement;
+  private readonly _bestText: HTMLElement;
 
   constructor(track: BuiltTrack) {
-    ensureFont();
-
     this._track = track;
     this._bestLap = loadBest(this._storageKey);
 
-    this.container = new Container();
-    this.container.x = 12;
-    this.container.y = 12;
+    // Painel em HTML por cima do jogo; o estilo fica em shell.html (#hud).
+    this.container = document.createElement('div');
+    this.container.id = 'hud';
+    this.container.innerHTML =
+      '<div class="row"><span class="label">LAP</span><span class="lap">1</span></div>' +
+      `<div class="current">${formatTime(0)}</div>` +
+      `<div class="row"><span class="label">LAST</span><span class="last">${formatTime(null)}</span></div>` +
+      `<div class="row"><span class="label">BEST</span><span class="best">${formatTime(this._bestLap)}</span></div>`;
 
-    this._bg = new Graphics().roundRect(0, 0, 220, 110, 12).fill({ color: 0x000000, alpha: 0.5 });
-    this.container.addChild(this._bg);
+    const q = (c: string): HTMLElement => this.container.querySelector(c)!;
 
-    const labelLap = new BitmapText({
-      text: 'LAP',
-      style: { fontFamily: HUD_FONT, fontSize: 11, letterSpacing: 1.4 },
-    });
-
-    labelLap.alpha = 0.7;
-    labelLap.position.set(14, 12);
-    this.container.addChild(labelLap);
-
-    this._lapText = new BitmapText({ text: '1', style: { fontFamily: HUD_FONT, fontSize: 13 } });
-    this._lapText.anchor.set(1, 0);
-    this._lapText.position.set(206, 12);
-    this.container.addChild(this._lapText);
-
-    this._currentText = new BitmapText({
-      text: formatTime(0),
-      style: { fontFamily: HUD_FONT, fontSize: 26 },
-    });
-    this._currentText.position.set(14, 30);
-    this.container.addChild(this._currentText);
-
-    const labelLast = new BitmapText({
-      text: 'LAST',
-      style: { fontFamily: HUD_FONT, fontSize: 11, letterSpacing: 1.4 },
-    });
-
-    labelLast.alpha = 0.7;
-    labelLast.position.set(14, 70);
-    this.container.addChild(labelLast);
-
-    this._lastText = new BitmapText({ text: formatTime(null), style: { fontFamily: HUD_FONT, fontSize: 13 } });
-    this._lastText.anchor.set(1, 0);
-    this._lastText.position.set(206, 70);
-    this.container.addChild(this._lastText);
-
-    const labelBest = new BitmapText({
-      text: 'BEST',
-      style: { fontFamily: HUD_FONT, fontSize: 11, letterSpacing: 1.4 },
-    });
-
-    labelBest.alpha = 0.7;
-    labelBest.position.set(14, 88);
-    this.container.addChild(labelBest);
-
-    this._bestText = new BitmapText({
-      text: formatTime(this._bestLap),
-      style: { fontFamily: HUD_FONT, fontSize: 13 },
-    });
-    this._bestText.anchor.set(1, 0);
-    this._bestText.position.set(206, 88);
-    this.container.addChild(this._bestText);
+    this._lapText = q('.lap');
+    this._currentText = q('.current');
+    this._lastText = q('.last');
+    this._bestText = q('.best');
   }
 
-  public update(dt: number, position: PointData3D, hasInput: boolean): void {
+  public update(dt: number, position: { x: number; z: number }, hasInput: boolean): void {
     if (!this._running && !hasInput) return;
     this._running = true;
 
     this._currentLapTime += dt;
-    this._currentText.text = formatTime(this._currentLapTime);
+    this._currentText.textContent = formatTime(this._currentLapTime);
 
     const cellSize = this._track.cellSize;
     const halfWidth = this._track.checkpointRadius;
@@ -191,9 +122,9 @@ export class LapTimer {
 
       const t = Math.max(0, this._flashTime / 1.2);
 
-      this._currentText.tint = t > 0.5 ? this._flashColor : 0xffffff;
-    } else if (this._currentText.tint !== 0xffffff) {
-      this._currentText.tint = 0xffffff;
+      this._currentText.style.color = t > 0.5 ? this._flashColor : '';
+    } else if (this._currentText.style.color) {
+      this._currentText.style.color = '';
     }
   }
 
@@ -209,11 +140,11 @@ export class LapTimer {
     this._lap += 1;
     this._currentLapTime = 0;
 
-    this._lapText.text = String(this._lap);
-    this._lastText.text = formatTime(this._lastLap);
-    this._bestText.text = formatTime(this._bestLap);
+    this._lapText.textContent = String(this._lap);
+    this._lastText.textContent = formatTime(this._lastLap);
+    this._bestText.textContent = formatTime(this._bestLap);
 
     this._flashTime = 1.2;
-    this._flashColor = isBest ? 0x5af168 : 0xff6e6e;
+    this._flashColor = isBest ? '#5af168' : '#ff6e6e';
   }
 }
