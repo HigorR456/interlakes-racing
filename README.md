@@ -19,6 +19,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 - **Teclado:** WASD ou setas.
 - **Celular:** arraste o dedo. Para os lados vira, para baixo dá ré, e o resto acelera.
+- **Esc** (ou o botão ☰ no canto): pausa e abre o menu para trocar de carro. A escolha fica salva no navegador.
 - O controle (gamepad) é ignorado quando o navegador o bloqueia, como no app do Claude.
 
 ## Estrutura
@@ -28,7 +29,9 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 | `src/racing.example.ts` | Monta a cena, o sol e as sombras, e roda o laço do jogo (`frame`) |
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
-| `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
+| `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat). `setModel` troca o desenho sem mexer na física |
+| `src/GtCar.ts` | Carro padrão: GT3 low-poly montado em código. A carroceria sai de perfis suaves (capô, teto, para-lamas alargados); as faixas magenta e ciano são calculadas no shader pela posição 3D, então continuam da lateral para a frente, a traseira e o capô; os textos vêm de uma textura. Faróis, grades, entradas de ar e lanternas são peças coladas na superfície por raio. Usa os mesmos nós do caminhão (`body`, `wheel-*`), então a suspensão e a inclinação nas curvas funcionam igual |
+| `src/Menu.ts`, `src/CarPreview.ts` | Menu de pausa (Esc): continuar ou trocar entre o GT3 e a caminhonete amarela, com o carro escolhido girando numa prévia 3D |
 | `src/Controls.ts`, `src/TouchJoystick.ts` | Teclado, controle e toque (o joystick é HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |

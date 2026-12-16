@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Corrida com câmera de perseguição</title>
-<meta name="claude:search" content="A playable 3D browser racing game built with Three.js, with a chase camera behind the truck. The player drives a yellow truck round a small track with forest and tents, drift smoke, skid marks and a lap timer, using keyboard, gamepad or touch.">
+<meta name="claude:search" content="A playable 3D browser racing game built with Three.js, with a chase camera behind the car. The player drives a white, magenta and cyan GT3 race car (or the original yellow truck, chosen from the Esc menu) round a small track with forest and tents, drift smoke, skid marks and a lap timer, using keyboard, gamepad or touch.">
 <!-- Feito com Three.js (MIT). Começou do exemplo "Racing" do PixiJS 3D (MIT, Copyright (c) 2026 PixiJS), a partir do port three.js de mrdoob (MIT). Modelos e sons: Kenney Starter Kit Racing (CC0); som de derrapagem: Landeplage. -->
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#b4cde0;font:600 16px system-ui,sans-serif;color:#fff}canvas{display:block}
 #loading,#hint{position:fixed;left:0;right:0;text-align:center;pointer-events:none}#loading{top:45%;color:#22303c}
@@ -10,7 +10,16 @@
 #hud .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;line-height:18px}
 #hud .label{font-size:11px;letter-spacing:1.4px;opacity:.7}#hud .current{font-size:26px;line-height:34px;margin-bottom:2px}
 .joy-ring,.joy-knob{position:fixed;left:0;top:0;border-radius:50%;pointer-events:none}.joy-ring[hidden],.joy-knob[hidden]{display:none}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0a0f1c99;backdrop-filter:blur(3px);z-index:10}#menu[hidden]{display:none}
+#menu .panel{width:min(320px,86vw);padding:20px 22px;background:#151a2ee6;border-radius:16px;box-shadow:0 10px 40px #0006}
+#menu h2{margin:0 0 14px;font-size:22px;letter-spacing:2px;text-transform:uppercase}#menu h3{margin:18px 0 8px;font-size:12px;letter-spacing:1.4px;opacity:.7;text-transform:uppercase}
+#menu button{display:block;width:100%;margin:8px 0 0;padding:11px 14px;border:2px solid transparent;border-radius:10px;background:#ffffff14;color:#fff;font:inherit;text-align:left;cursor:pointer}
+#menu button:hover{background:#ffffff26}#menu button.primary{background:#e6197f;text-align:center}#menu button.primary:hover{background:#ff2b93}
+#menu button.car small{display:block;font-size:12px;font-weight:400;opacity:.7}#menu button.car.selected{border-color:#18b8e6;background:#18b8e622}
+#menu canvas.preview{display:block;width:100%;height:170px;margin:4px 0 2px;border-radius:12px;background:radial-gradient(ellipse at 50% 70%,#2f3a66,#151a2e 70%)}
+#menu p{margin:16px 0 0;font-size:12px;font-weight:400;opacity:.6;text-align:center}
+#menu-button{position:fixed;right:12px;top:12px;width:44px;height:44px;border:0;border-radius:12px;background:#00000080;color:#fff;font-size:22px;cursor:pointer;z-index:5}
 .joy-ring{width:140px;height:140px;background:#ffffff14;box-shadow:inset 0 0 0 2px #ffffff40}.joy-knob{width:60px;height:60px;background:#fff6}</style></head><body>
-<div id="loading">Carregando a pista…</div><div id="hint" hidden><span>Clique na tela e dirija com WASD ou as setas. No celular, arraste o dedo.</span></div>
+<div id="loading">Carregando a pista…</div><div id="hint" hidden><span>Clique na tela e dirija com WASD ou as setas. Esc abre o menu (trocar de carro). No celular, arraste o dedo.</span></div>
 <script>addEventListener('unhandledrejection',e=>{var l=document.getElementById('loading');if(l)l.textContent='O jogo não carregou: '+(e.reason&&e.reason.message||e.reason)})</script>
 <script type="module">/*JS*/</script></body></html>
