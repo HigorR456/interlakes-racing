@@ -1,5 +1,5 @@
-import type { Scene3DSource } from '@pixi/3d';
-import { Container3D, Model3D, Quaternion, Vector3 } from '@pixi/3d';
+import type { Object3D } from 'three';
+import { Group, Quaternion, Vector3 } from 'three';
 import { rigidBody } from 'crashcat';
 
 import type { ControlsState } from './Controls';
@@ -128,14 +128,14 @@ function smoothing(rate: number, dt: number): number {
 }
 
 export class Vehicle {
-  public readonly container: Container3D;
+  public readonly container: Group;
 
-  public bodyNode: Container3D | null = null;
-  public wheels: Container3D[] = [];
-  public wheelFL: Container3D | null = null;
-  public wheelFR: Container3D | null = null;
-  public wheelBL: Container3D | null = null;
-  public wheelBR: Container3D | null = null;
+  public bodyNode: Object3D | null = null;
+  public wheels: Object3D[] = [];
+  public wheelFL: Object3D | null = null;
+  public wheelFR: Object3D | null = null;
+  public wheelBL: Object3D | null = null;
+  public wheelBR: Object3D | null = null;
 
   private readonly _wheelSpinAngle: number[] = [0, 0, 0, 0];
   private _bodyPitch = 0;
@@ -179,28 +179,28 @@ export class Vehicle {
   /** Direção (rad) em que o carro nasce. */
   private readonly _spawnYaw: number;
 
-  constructor(source: Scene3DSource, physics: PhysicsWorld, spawn: [number, number, number], spawnYaw = 0) {
+  constructor(source: Object3D, physics: PhysicsWorld, spawn: [number, number, number], spawnYaw = 0) {
     this.physics = physics;
     this._spawn = spawn;
     this._spawnYaw = spawnYaw;
     this.yaw = spawnYaw;
     this.spherePos.set(spawn[0], spawn[1], spawn[2]);
 
-    this.container = new Container3D();
+    this.container = new Group();
 
-    const root = new Model3D(source);
+    const root = source.clone();
 
     root.scale.set(0.5, 0.5, 0.5);
-    this.container.addChild(root);
+    this.container.add(root);
 
-    this.bodyNode = root.getChildByLabel('body', true);
+    this.bodyNode = root.getObjectByName('body') ?? null;
 
-    if (this.bodyNode) this.bodyNode.quaternion.copyTo(this._bodyInitQuat);
+    if (this.bodyNode) this._bodyInitQuat.copy(this.bodyNode.quaternion);
 
-    const wheelFL = root.getChildByLabel('wheel-front-left', true);
-    const wheelFR = root.getChildByLabel('wheel-front-right', true);
-    const wheelBL = root.getChildByLabel('wheel-back-left', true);
-    const wheelBR = root.getChildByLabel('wheel-back-right', true);
+    const wheelFL = root.getObjectByName('wheel-front-left') ?? null;
+    const wheelFR = root.getObjectByName('wheel-front-right') ?? null;
+    const wheelBL = root.getObjectByName('wheel-back-left') ?? null;
+    const wheelBR = root.getObjectByName('wheel-back-right') ?? null;
 
     this.wheelFL = wheelFL;
     this.wheelFR = wheelFR;
@@ -340,7 +340,7 @@ export class Vehicle {
     this.container.position.set(this.spherePos.x, this.spherePos.y - 0.5, this.spherePos.z);
 
     _q.setFromAxisAngle(_up, this.yaw);
-    this.container.quaternion.copyFrom(_q);
+    this.container.quaternion.copy(_q);
 
     if (dt > 0) {
       this.modelVelocity.set(
@@ -353,6 +353,8 @@ export class Vehicle {
 
     this._updateBody(dt);
     this._updateWheels(dt);
+    // As marcas de pneu e a fumaça leem a posição das rodas logo depois deste passo.
+    this.container.updateMatrixWorld(true);
 
     this.driftIntensity = this.grounded
       ? Math.max(0, Math.abs(this.lateralSpeed) - C.SKID_SLIP_START) * C.SKID_GAIN
@@ -458,8 +460,8 @@ export class Vehicle {
 
     _qPitch.setFromAxisAngle(_xAxis, this._bodyPitch);
     _qRoll.setFromAxisAngle(_zAxis, this._bodyRoll);
-    _qBodyTmp.copyFrom(this._bodyInitQuat).multiply(_qPitch).multiply(_qRoll);
-    this.bodyNode.quaternion.copyFrom(_qBodyTmp);
+    _qBodyTmp.copy(this._bodyInitQuat).multiply(_qPitch).multiply(_qRoll);
+    this.bodyNode.quaternion.copy(_qBodyTmp);
 
     this.bodyNode.position.y = lerp(this.bodyNode.position.y, 0.3, smoothing(5, dt));
   }
@@ -480,10 +482,10 @@ export class Vehicle {
     if (this.wheelBR) this._applyWheelTransform(this.wheelBR, this._wheelSpinAngle[3], 0);
   }
 
-  private _applyWheelTransform(wheel: Container3D, spin: number, steer: number): void {
+  private _applyWheelTransform(wheel: Object3D, spin: number, steer: number): void {
     _qSteer.setFromAxisAngle(_up, steer);
     _qSpin.setFromAxisAngle(_xAxis, spin);
     _qSteer.multiply(_qSpin);
-    wheel.quaternion.copyFrom(_qSteer);
+    wheel.quaternion.copy(_qSteer);
   }
 }

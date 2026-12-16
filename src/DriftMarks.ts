@@ -1,7 +1,5 @@
-import type { Container3D, Matrix4 } from '@pixi/3d';
-import { FlatMaterial, Geometry3D, Mesh3D, Vector3 } from '@pixi/3d';
-import type { Buffer } from 'pixi.js';
-import { Buffer as PixiBuffer, BufferUsage } from 'pixi.js';
+import type { Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector3 } from 'three';
 
 import { clamp } from './MathUtils';
 import type { Vehicle } from './Vehicle';
@@ -13,8 +11,6 @@ const FLOATS_PER_POSITION = 3;
 const FLOATS_PER_COLOR = 4;
 const POSITION_FLOATS_PER_SEGMENT = VERTS_PER_SEGMENT * FLOATS_PER_POSITION;
 const COLOR_FLOATS_PER_SEGMENT = VERTS_PER_SEGMENT * FLOATS_PER_COLOR;
-const POSITION_BYTES_PER_SEGMENT = POSITION_FLOATS_PER_SEGMENT * 4;
-const COLOR_BYTES_PER_SEGMENT = COLOR_FLOATS_PER_SEGMENT * 4;
 
 const WIDTH = 0.08;
 const Y_OFFSET = 0.05;
@@ -26,28 +22,25 @@ const INV_INTENSITY_RANGE = 1 / (INTENSITY_MAX - INTENSITY_MIN);
 const _wheelPos = new Vector3();
 
 /**
- * One streaming drift ribbon. Owns a {@link Geometry3D} with a fixed-size
- * positions buffer and a custom `aColor` (RGBA) attribute, plus partial
- * GPU uploads via {@link Buffer.update} per emitted segment.
- *
- * Ported from the three.js `BufferGeometry` + `vertexColors` approach in
- * the Starter-Kit-Racing reference. Unwritten segment slots stay at zero
+ * One streaming drift ribbon. Owns a `BufferGeometry` with a fixed-size
+ * positions buffer and an RGBA vertex colour, plus partial GPU uploads
+ * (`addUpdateRange`) per emitted segment. Unwritten segment slots stay at zero
  * (degenerate triangles) so the rasterizer skips them — no `drawCount`
  * management required.
  */
 class DriftTrail {
-  public readonly mesh: Mesh3D;
+  public readonly mesh: Mesh;
 
   private readonly _positions: Float32Array;
   private readonly _colors: Float32Array;
-  private readonly _positionsBuffer: Buffer;
-  private readonly _colorsBuffer: Buffer;
+  private readonly _positionsBuffer: BufferAttribute;
+  private readonly _colorsBuffer: BufferAttribute;
 
   private readonly _prev = new Vector3();
   private _segmentIndex = 0;
   private _active = false;
 
-  constructor(parent: Container3D, material: FlatMaterial) {
+  constructor(parent: Object3D, material: MeshBasicMaterial) {
     this._positions = new Float32Array(MAX_SEGMENTS * POSITION_FLOATS_PER_SEGMENT);
     this._colors = new Float32Array(MAX_SEGMENTS * COLOR_FLOATS_PER_SEGMENT);
 
@@ -62,47 +55,19 @@ class DriftTrail {
       this._colors[o + 2] = 1;
     }
 
-    this._positionsBuffer = new PixiBuffer({
-      data: this._positions,
-      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
-      label: 'driftTrail-positions',
-      shrinkToFit: false,
-    });
+    this._positionsBuffer = new BufferAttribute(this._positions, FLOATS_PER_POSITION).setUsage(DynamicDrawUsage);
+    this._colorsBuffer = new BufferAttribute(this._colors, FLOATS_PER_COLOR).setUsage(DynamicDrawUsage);
 
-    this._colorsBuffer = new PixiBuffer({
-      data: this._colors,
-      usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
-      label: 'driftTrail-colors',
-      shrinkToFit: false,
-    });
+    const geometry = new BufferGeometry();
 
-    const geometry = new Geometry3D({
-      attributes: {
-        aPosition: {
-          buffer: this._positionsBuffer,
-          format: 'float32x3',
-          stride: FLOATS_PER_POSITION * 4,
-          offset: 0,
-        },
-        aColor: {
-          buffer: this._colorsBuffer,
-          format: 'float32x4',
-          stride: FLOATS_PER_COLOR * 4,
-          offset: 0,
-        },
-      },
-      topology: 'triangle-list',
-      dynamic: true,
-    });
+    geometry.setAttribute('position', this._positionsBuffer);
+    geometry.setAttribute('color', this._colorsBuffer);
 
-    this.mesh = new Mesh3D({
-      geometry,
-      material,
-      castShadow: false,
-      receiveShadow: false,
-    });
-
-    parent.addChild(this.mesh);
+    this.mesh = new Mesh(geometry, material);
+    // A malha cobre a pista toda e cresce sem recalcular o volume: nunca é descartada pela câmera.
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    parent.add(this.mesh);
   }
 
   public track(curr: Vector3, intensity: number, emit: boolean): void {
@@ -112,7 +77,7 @@ class DriftTrail {
       this._writeSegment(this._prev, curr, alpha);
     }
 
-    this._prev.copyFrom(curr);
+    this._prev.copy(curr);
     this._active = emit;
   }
 
@@ -179,8 +144,10 @@ class DriftTrail {
       colors[colorOffset + i * FLOATS_PER_COLOR + 3] = alpha;
     }
 
-    this._positionsBuffer.update(POSITION_BYTES_PER_SEGMENT, positionOffset * 4);
-    this._colorsBuffer.update(COLOR_BYTES_PER_SEGMENT, colorOffset * 4);
+    this._positionsBuffer.addUpdateRange(positionOffset, POSITION_FLOATS_PER_SEGMENT);
+    this._positionsBuffer.needsUpdate = true;
+    this._colorsBuffer.addUpdateRange(colorOffset, COLOR_FLOATS_PER_SEGMENT);
+    this._colorsBuffer.needsUpdate = true;
 
     this._segmentIndex = (segmentIndex + 1) % MAX_SEGMENTS;
   }
@@ -188,18 +155,22 @@ class DriftTrail {
 
 export class DriftMarks {
   private readonly _trails: DriftTrail[];
-  private readonly _material: FlatMaterial;
+  private readonly _material: MeshBasicMaterial;
 
-  constructor(parent: Container3D) {
-    this._material = new FlatMaterial({
-      baseColor: [0.07, 0.07, 0.07, 1],
-      alphaMode: 'blend',
-      doubleSided: true,
+  constructor(parent: Object3D) {
+    this._material = new MeshBasicMaterial({
+      // quase preto, sem luz nem tone mapping, como no PixiJS 3D
+      color: new Color().setRGB(0.07, 0.07, 0.07, SRGBColorSpace),
+      toneMapped: false,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+      // empurra a marca para a frente do asfalto, sem brigar com ele
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -4,
     });
-
-    // WebGL applies the polygon offset; WebGPU ignores it, so there the
-    // per-segment Y_OFFSET alone keeps the marks from fighting the road.
-    this._material.state.polygonOffset = -4;
 
     this._trails = [new DriftTrail(parent, this._material), new DriftTrail(parent, this._material)];
   }
@@ -210,18 +181,18 @@ export class DriftMarks {
     const groundY = vehicle.container.position.y + Y_OFFSET;
 
     if (vehicle.wheelBL) {
-      readWheelGroundPosition(vehicle.wheelBL.worldTransform, groundY, _wheelPos);
+      readWheelGroundPosition(vehicle.wheelBL, groundY, _wheelPos);
       this._trails[0].track(_wheelPos, intensity, emit);
     }
 
     if (vehicle.wheelBR) {
-      readWheelGroundPosition(vehicle.wheelBR.worldTransform, groundY, _wheelPos);
+      readWheelGroundPosition(vehicle.wheelBR, groundY, _wheelPos);
       this._trails[1].track(_wheelPos, intensity, emit);
     }
   }
 }
 
-function readWheelGroundPosition(worldTransform: Matrix4, groundY: number, out: Vector3): void {
-  worldTransform.extractPosition(out);
+function readWheelGroundPosition(wheel: Object3D, groundY: number, out: Vector3): void {
+  out.setFromMatrixPosition(wheel.matrixWorld);
   out.y = groundY;
 }

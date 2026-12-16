@@ -1,6 +1,6 @@
 # Interlakes Racing
 
-Jogo de corrida 3D no navegador, feito com [PixiJS 3D](https://pixijs.com/3d). Parte do exemplo **Racing** do PixiJS 3D, com uma câmera de perseguição (atrás do carro, como nos jogos de corrida) no lugar da câmera fixa vista de cima.
+Jogo de corrida 3D no navegador, feito com [Three.js](https://threejs.org). Começou como o exemplo **Racing** do PixiJS 3D (que por sua vez veio do port three.js do Kenney Starter Kit Racing), com uma câmera de perseguição (atrás do carro, como nos jogos de corrida) no lugar da câmera fixa vista de cima.
 
 ## Como rodar
 
@@ -11,7 +11,9 @@ npm run build
 
 O build gera o `index.html`, um arquivo único com código, modelos e sons embutidos. Abra no Chrome ou Edge com duplo clique. Ele também roda dentro do visualizador de artefatos do Claude.
 
-Gera também `test.html`, que expõe `window.__g` (app, veículo, câmera, sol) para testes automatizados.
+Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo, câmera, sol...) para testes automatizados. `__g.frame(dt)` avança o jogo um quadro sem depender do relógio.
+
+`npm run typecheck` confere os tipos do TypeScript.
 
 ## Controles
 
@@ -23,12 +25,14 @@ Gera também `test.html`, que expõe `window.__g` (app, veículo, câmera, sol) 
 
 | Arquivo | O que faz |
 |---|---|
-| `src/racing.example.ts` | Monta a cena, o sol e as sombras, e roda o laço do jogo |
+| `src/racing.example.ts` | Monta a cena, o sol e as sombras, e roda o laço do jogo (`frame`) |
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
-| `src/Controls.ts`, `src/TouchJoystick.ts` | Teclado, controle e toque |
-| `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML |
+| `src/Controls.ts`, `src/TouchJoystick.ts` | Teclado, controle e toque (o joystick é HTML) |
+| `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
+| `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
+| `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
 
 ## Física do carro
@@ -44,7 +48,7 @@ Todos os valores ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com um 
 
 ## Sombras
 
-O padrão é um único mapa fixo sobre a pista, que não pisca. As cascatas originais, que seguem a câmera, ficam comentadas em `src/racing.example.ts`. O painel de testes de sombra (teclas 1 a 9) fica desligado por `SHOW_SHADOW_TEST_PANEL`.
+Um único mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
 
 ## Pista
 

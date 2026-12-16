@@ -1,5 +1,5 @@
-import type { Scene3DSource } from '@pixi/3d';
-import { Container3D, Model3D, Quaternion, Vector3 } from '@pixi/3d';
+import type { Object3D } from 'three';
+import { Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
 import type { WallSpec } from './Physics';
@@ -327,19 +327,19 @@ const _q = new Quaternion();
 const _yAxis = new Vector3(0, 1, 0);
 
 function placeModel(
-  source: Scene3DSource,
-  parent: Container3D,
+  source: Object3D,
+  parent: Object3D,
   x: number,
   y: number,
   z: number,
   yawRad: number,
-): Container3D {
-  const root = new Model3D(source);
+): Object3D {
+  const root = source.clone();
 
   root.position.set(x, y, z);
   _q.setFromAxisAngle(_yAxis, yawRad);
-  root.quaternion.copyFrom(_q);
-  parent.addChild(root);
+  root.quaternion.copy(_q);
+  parent.add(root);
 
   return root;
 }
@@ -397,12 +397,12 @@ function distToPolygon(x: number, z: number, poly: [number, number][]): number {
   return inside ? 0 : best;
 }
 
-export function buildTrack(parent: Container3D, sources: Record<string, Scene3DSource>): BuiltTrack {
-  const trackGroup = new Container3D();
+export function buildTrack(parent: Object3D, sources: Record<string, Object3D>): BuiltTrack {
+  const trackGroup = new Group();
 
   trackGroup.scale.set(GRID_SCALE, GRID_SCALE, GRID_SCALE);
   trackGroup.position.set(0, -0.5, 0);
-  parent.addChild(trackGroup);
+  parent.add(trackGroup);
 
   const { placed, end } = layoutPieces();
   const gap = Math.hypot(end.x - TRACK_START.x, end.z - TRACK_START.z);

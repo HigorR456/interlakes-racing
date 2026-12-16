@@ -1,5 +1,7 @@
-import type { Camera3D, PointData3D } from '@pixi/3d';
-import { Vector3 } from '@pixi/3d';
+import type { PerspectiveCamera } from 'three';
+import { Vector3 } from 'three';
+
+type PointData3D = { x: number; y: number; z: number };
 
 import { clamp } from './MathUtils';
 import type { WallSpec } from './Physics';
@@ -32,12 +34,13 @@ export class ChaseCamera {
   public fovBoost = FOV_FAST;
 
   constructor(
-    public readonly camera: Camera3D,
+    public readonly camera: PerspectiveCamera,
     private readonly _walls: WallSpec[],
   ) {
     camera.near = 0.1;
     camera.far = 200;
     camera.fov = FOV;
+    camera.updateProjectionMatrix();
   }
 
   public update(dt: number, target: PointData3D, yaw: number, velocity: PointData3D): void {
@@ -76,7 +79,10 @@ export class ChaseCamera {
 
     const fov = FOV + this.fovBoost * s;
 
-    if (Math.abs(this.camera.fov - fov) > 0.01) this.camera.fov = fov;
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /** Distância do carro até o muro mais próximo na direção dada (raio contra caixas, no plano do chão). */

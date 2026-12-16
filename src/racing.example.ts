@@ -1,86 +1,95 @@
 declare const __TEST__: boolean;
 /**
- * Racing: Kenney's Starter Kit Racing, ported to Pixi 3D from mrdoob's three.js port.
+ * Racing: começou como o exemplo Racing do PixiJS 3D (Kenney's Starter Kit Racing, a partir do
+ * port three.js de mrdoob) e agora roda em Three.js.
  *
- * A truck rides a crashcat physics sphere round a grid of glTF track pieces,
- * under a sun with cascaded shadows and ACES tone mapping, with particle smoke,
- * streamed skid marks and a PixiJS 2D lap timer over the view.
+ * O carro anda sobre uma esfera da física (crashcat) numa pista montada com peças glTF, sob um sol
+ * com sombra fixa e tone mapping ACES, com fumaça, marcas de pneu e um cronômetro em HTML por cima.
  *
- * Controls: WASD or arrow keys, gamepad, or touch joystick.
+ * Controles: WASD ou setas, controle (gamepad) ou toque.
  */
 
-import type { Scene3DSource } from '@pixi/3d';
-import { Box, DirectionalLight, Material3D, Mesh3D, PlaneGeometry, Vector3, View3D } from '@pixi/3d';
-import type { Texture } from 'pixi.js';
 import { rigidBody } from 'crashcat';
-import { Application, Assets } from 'pixi.js';
+import type { Object3D, Texture } from 'three';
+import {
+  ACESFilmicToneMapping,
+  Box3,
+  Color,
+  DirectionalLight,
+  Fog,
+  HemisphereLight,
+  Mesh,
+  MeshStandardMaterial,
+  PCFShadowMap,
+  PerspectiveCamera,
+  PlaneGeometry,
+  Scene,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 
-import { model, models, texture } from './manifest';
 import { GameAudio } from './Audio';
 import { ChaseCamera } from './Camera';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
 import { LapTimer } from './LapTimer';
+import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import { TouchJoystick } from './TouchJoystick';
 import { buildTrack } from './Track';
 import { MAX_SPEED, Vehicle } from './Vehicle';
 
-try {
-  new Function('');
-} catch {
-  await import('pixi.js/unsafe-eval');
-}
+const BACKGROUND = 0xadb2ba;
+// Intensidades ajustadas para o visual ficar igual ao da versão PixiJS 3D
+// (lá eram céu 1 e sol 2, numa escala sem a divisão por π que o Three.js faz).
+const SKY_INTENSITY = 3.2;
+const SUN_INTENSITY = 2.6;
 
-await Assets.init({ preferences: { preferWorkers: false } });
+// stencil pede um buffer de profundidade de 24 bits (sem ele alguns navegadores dão 16, e a pista
+// distante briga com o chão)
+const renderer = new WebGLRenderer({ antialias: true, stencil: true, powerPreference: 'high-performance' });
 
-const app = new Application();
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(BACKGROUND);
+renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = PCFShadowMap;
+document.body.appendChild(renderer.domElement);
 
-await app.init({
-  resizeTo: window,
-  preference: 'webgl',
-  backgroundColor: 0xadb2ba,
-  resolution: Math.min(window.devicePixelRatio || 1, 2),
-  antialias: true,
-  autoDensity: true,
+const [smokeTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), ...modelNames.map((key) => loadModel(key))]);
+
+const sources: Record<string, Object3D> = Object.create(null);
+
+modelNames.forEach((key, i) => {
+  const source = sourceList[i];
+
+  // todas as peças fazem e recebem sombra (as cópias herdam isso)
+  source.traverse((o) => {
+    if ((o as Mesh).isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    }
+  });
+  sources[key] = source;
 });
 
-document.body.appendChild(app.canvas);
+const scene = new Scene();
 
-const MODEL_KEYS = Object.keys(models.racing) as (keyof typeof models.racing)[];
+scene.background = new Color(BACKGROUND);
+// Pista distante some num fundo da mesma cor.
+scene.fog = new Fog(BACKGROUND, 30, 55);
 
-const [smokeTexture, ...sourceList] = await Promise.all([
-  Assets.load<Texture>(texture('racing.smoke')),
-  ...MODEL_KEYS.map((key) => Assets.load<Scene3DSource>(model(`racing.${key}`))),
-]);
+// Luz do céu e do chão: céu nublado frio sobre chão com tom de grama.
+scene.add(new HemisphereLight(0xc8d8e8, 0x7a8a5a, SKY_INTENSITY));
 
-const sources: Record<string, Scene3DSource> = Object.create(null);
-
-MODEL_KEYS.forEach((key, i) => {
-  sources[key] = sourceList[i];
-});
-
-const view3d = new View3D({
-  autoResize: true,
-  shadowQuality: 'high',
-  toneMapping: 'aces',
-  exposure: 1.0,
-  // Sky/ground fill — cool overcast sky over warm grass-toned ground.
-  environment: { skyColor: 0xc8d8e8, groundColor: 0x7a8a5a, intensity: 1 },
-  // Distant track geometry fades into a background of the same colour.
-  background: 0xadb2ba,
-  fog: { type: 'linear', color: 0xadb2ba, near: 30, far: 55 },
-});
-
-app.stage.addChild(view3d);
-
-
-const camera = view3d.camera;
+const camera = new PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 200);
 
 // -- Track --
 
-const track = buildTrack(view3d.root, sources);
+const track = buildTrack(scene, sources);
 
 const trackW = track.bounds.maxX - track.bounds.minX;
 const trackD = track.bounds.maxZ - track.bounds.minZ;
@@ -89,53 +98,73 @@ const trackCZ = (track.bounds.minZ + track.bounds.maxZ) / 2;
 
 // -- Lights --
 //
-// One directional sun. Hemisphere fill lives on `view3d.environment` above.
+// Um sol direcional. A luz do céu (HemisphereLight) já foi posta na cena acima.
 
-const sun = new DirectionalLight({
-  color: 0xfff4e0,
-  intensity: 2,
-  castShadow: true,
-  // SOMBRA SIMPLES (padrão atual): um único mapa fixo sobre a pista inteira. Não segue a câmera,
-  // então não há grade de sombras se movendo nem divisão entre cascatas, e o piscar some.
-  // Só árvores a mais de ~35 unidades do centro da pista deixam de projetar sombra (ficam na névoa).
-  shadow: {
-    bias: 0.0008,
-    normalBias: 0.05,
-    bounds: Box.fromCenterSize({ x: trackCX, y: 4, z: trackCZ }, { x: trackW + 10, y: 30, z: trackD + 10 }),
-  },
+const sun = new DirectionalLight(0xfff4e0, SUN_INTENSITY);
 
-  // SOMBRA ORIGINAL (cascatas que seguem a câmera): é a que piscava nas sombras distantes.
-  // Para voltar, apague o bloco "shadow" acima e descomente este:
-  // shadow: {
-  //   bias: 0.0008,
-  //   normalBias: 0.05,
-  //   maxDistance: 80,
-  //   cascades: 3,
-  //   lambda: 0.6,
-  // },
-});
+// SOMBRA SIMPLES: um único mapa fixo sobre a pista inteira. Não segue a câmera, então não há
+// grade de sombras se movendo nem divisão entre cascatas, e nada pisca.
+const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
+const shadowBounds = new Box3().setFromCenterAndSize(
+  new Vector3(trackCX, 4, trackCZ),
+  new Vector3(trackW + 10, 30, trackD + 10),
+);
 
-sun.position.set(11.4, 15, -5.3);
-sun.lookAt({ x: 0, y: 0, z: 0 });
-view3d.root.addChild(sun);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.05;
+fitShadowToBox(sun, SUN_DIR, shadowBounds);
+scene.add(sun, sun.target);
+
+/** Coloca o sol na direção dada e ajusta a câmera ortográfica da sombra para cobrir a caixa toda. */
+function fitShadowToBox(light: DirectionalLight, dir: Vector3, box: Box3): void {
+  const center = box.getCenter(new Vector3());
+  const radius = box.getSize(new Vector3()).length() / 2;
+
+  light.position.copy(center).addScaledVector(dir, radius + 10);
+  light.target.position.copy(center);
+  light.updateMatrixWorld();
+  light.target.updateMatrixWorld();
+  light.shadow.camera.position.copy(light.position);
+  light.shadow.camera.lookAt(center);
+  light.shadow.camera.updateMatrixWorld();
+
+  // os 8 cantos da caixa, no espaço da luz
+  const inv = light.shadow.camera.matrixWorldInverse;
+  const local = new Box3();
+  const p = new Vector3();
+
+  for (let i = 0; i < 8; i++) {
+    p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
+    local.expandByPoint(p.applyMatrix4(inv));
+  }
+
+  const cam = light.shadow.camera;
+
+  cam.left = local.min.x;
+  cam.right = local.max.x;
+  cam.bottom = local.min.y;
+  cam.top = local.max.y;
+  cam.near = Math.max(0.1, -local.max.z);
+  cam.far = -local.min.z;
+  cam.updateProjectionMatrix();
+}
 
 // -- Ground plane (catches shadows) --
 
-const ground = new Mesh3D({
-  geometry: new PlaneGeometry({ width: trackW + 200, height: trackD + 200 }),
-  material: new Material3D({
-    // mesma grama das peças de decoração: aparece entre a pista (que agora tem curvas e diagonais) e a grade
-    baseColor: 0x328260,
-    metallic: 0.0,
-    roughness: 0.9,
-  }),
-  castShadow: false,
-  receiveShadow: true,
-});
+const ground = new Mesh(
+  new PlaneGeometry(trackW + 200, trackD + 200),
+  // mesma grama das peças de decoração: aparece entre a pista (que agora tem curvas e diagonais) e a grade
+  // Fica a poucos milímetros do asfalto: o deslocamento de profundidade o empurra para trás,
+  // senão de longe ele aparece por cima da pista.
+  new MeshStandardMaterial({ color: 0x328260, metalness: 0, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 16 }),
+);
 
+ground.receiveShadow = true;
 ground.rotation.set(-Math.PI / 2, 0, 0);
 ground.position.set(trackCX, -0.13, trackCZ);
-view3d.root.addChild(ground);
+scene.add(ground);
 
 // -- Track (já montada acima, junto das luzes) --
 
@@ -174,7 +203,7 @@ window.addEventListener('pointerdown', unlockAudio);
 
 const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spawn, track.spawnYaw);
 
-view3d.root.addChild(vehicle.container);
+scene.add(vehicle.container);
 
 // O som de batida toca a cada contato novo. No piso, isso só pode valer quando o carro volta a
 // tocá-lo depois de estar no ar: o chão é uma caixa só, mas a malha do elevado tem um triângulo
@@ -239,96 +268,31 @@ const lapTimer = new LapTimer(track);
 
 document.body.appendChild(lapTimer.container);
 
-const joystick = new TouchJoystick(app.canvas);
+const joystick = new TouchJoystick(renderer.domElement);
 
 const controls = new Controls(joystick);
 
 // -- FX --
 
-const driftMarks = new DriftMarks(view3d.root);
-const particles = new SmokeTrails(view3d.root, smokeTexture);
+const driftMarks = new DriftMarks(scene);
+const particles = new SmokeTrails(scene, smokeTexture as Texture);
 
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { app, vehicle, controls, view3d, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, isOnGrass };
 
-// -- Painel de teste das sombras (teclas 1 a 9, H esconde) --
-//
-// Desligado por padrão. Mude SHOW_SHADOW_TEST_PANEL para true para voltar a testar.
-const SHOW_SHADOW_TEST_PANEL = false;
-//
-// Cada tecla liga ou desliga um ajuste na hora, para achar qual para o piscar.
+// -- Tamanho da tela --
 
-const SHADOW_TESTS: { key: string; label: string; apply: (on: boolean) => void }[] = [
-  { key: 'Digit1', label: 'Sombras desligadas', apply: (on) => void (sun.castShadow = !on) },
-  { key: 'Digit2', label: 'Qualidade ultra (4096)', apply: (on) => void (view3d.shadowQuality = on ? 'ultra' : 'high') },
-  { key: 'Digit3', label: 'Alcance 56 (era 80)', apply: (on) => void (sun.shadow.maxDistance = on ? 56 : 80) },
-  { key: 'Digit4', label: '4 cascatas (eram 3)', apply: (on) => void (sun.shadow.cascades = on ? 4 : 3) },
-  { key: 'Digit5', label: 'normalBias 0.15 (era 0.05)', apply: (on) => void (sun.shadow.normalBias = on ? 0.15 : 0.05) },
-  { key: 'Digit6', label: 'bias 0.003 (era 0.0008)', apply: (on) => void (sun.shadow.bias = on ? 0.003 : 0.0008) },
-  { key: 'Digit7', label: 'Campo de visão fixo', apply: (on) => void (followCamera.fovBoost = on ? 0 : 14) },
-  { key: 'Digit8', label: 'Resolução 1x (era até 2x)', apply: (on) => void app.renderer.resize(app.screen.width, app.screen.height, on ? 1 : Math.min(window.devicePixelRatio || 1, 2)) },
-  {
-    key: 'Digit9',
-    label: 'Sombra antiga com cascatas (a que piscava)',
-    apply: (on) => {
-      // Ligado: volta às cascatas que seguem a câmera. Desligado: sombra fixa sobre a pista (padrão).
-      sun.shadow.bounds = on ? undefined : Box.fromCenterSize({ x: trackCX, y: 4, z: trackCZ }, { x: trackW + 10, y: 30, z: trackD + 10 });
-      sun.shadow.cascades = on ? 3 : undefined;
-    },
-  },
-];
-const testState = SHADOW_TESTS.map(() => false);
-const panel = document.createElement('div');
-
-panel.style.cssText =
-  'position:fixed;top:12px;right:12px;background:#000a;color:#fff;font:12px/1.6 system-ui,sans-serif;padding:8px 12px;border-radius:10px;pointer-events:none;white-space:pre';
-panel.style.display = SHOW_SHADOW_TEST_PANEL ? '' : 'none';
-document.body.appendChild(panel);
-
-const drawPanel = (): void => {
-  panel.textContent =
-    'TESTE DE SOMBRAS (H esconde)\n' +
-    SHADOW_TESTS.map((t, i) => `${testState[i] ? '[x]' : '[ ]'} ${i + 1}  ${t.label}`).join('\n') +
-    '\n0  volta tudo ao original';
-};
-
-drawPanel();
-
-window.addEventListener('keydown', (e) => {
-  if (!SHOW_SHADOW_TEST_PANEL || e.repeat) return;
-
-  if (e.code === 'KeyH') {
-    panel.style.display = panel.style.display === 'none' ? '' : 'none';
-
-    return;
-  }
-
-  if (e.code === 'Digit0') {
-    SHADOW_TESTS.forEach((t, i) => {
-      testState[i] = false;
-      t.apply(false);
-    });
-    drawPanel();
-
-    return;
-  }
-
-  const i = SHADOW_TESTS.findIndex((t) => t.key === e.code);
-
-  if (i < 0) return;
-
-  testState[i] = !testState[i];
-  SHADOW_TESTS[i].apply(testState[i]);
-  drawPanel();
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
 });
 
 // -- Tick --
 
-app.ticker.add(() => {
-  const dt = Math.min(app.ticker.deltaMS / 1000, 1 / 30);
-
+/** Um quadro do jogo: física, carro, câmera, efeitos, som, cronômetro e desenho. */
+function frame(dt: number): void {
   const input = controls.update();
 
   onFloorNow = false;
@@ -338,13 +302,10 @@ app.ticker.add(() => {
   vehicle.grounded = onFloor;
   vehicle.update(dt, input);
 
-  sun.position.set(vehicle.spherePos.x + 11.4, 15, vehicle.spherePos.z - 5.3);
-  sun.lookAt({ x: vehicle.spherePos.x, y: 0, z: vehicle.spherePos.z });
-
   followCamera.update(dt, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);
 
   driftMarks.update(dt, vehicle);
-  particles.update(app.ticker, vehicle);
+  particles.update(dt, vehicle);
   audio.update(dt, vehicle.linearSpeed / MAX_SPEED, input.z, vehicle.driftIntensity);
 
   const hasInput = input.touchActive || Math.abs(input.x) > 0.05 || Math.abs(input.z) > 0.05;
@@ -352,4 +313,18 @@ app.ticker.add(() => {
   if (hasInput) hint?.classList.add('off');
 
   lapTimer.update(dt, vehicle.container.position, hasInput);
+
+  renderer.render(scene, camera);
+}
+
+let lastTime = performance.now();
+
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min((now - lastTime) / 1000, 1 / 30);
+
+  lastTime = now;
+  frame(dt);
 });
+
+// Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, isOnGrass, frame };
