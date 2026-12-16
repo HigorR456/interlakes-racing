@@ -258,7 +258,7 @@ const LANDING_AIR = 0.2; // segundos no ar antes que a volta ao piso conte como 
 const LANDING_FALL = 1.5; // velocidade de queda mínima (m/s) para tocar o som
 let onFloor = false; // tocava o piso no passo anterior da física
 let onFloorNow = false;
-let airTime = 0; // segundos desde o último contato com o piso
+let airTime = Infinity; // segundos desde o último contato com o piso (o carro nasce no ar)
 let fallSpeed = 0; // maior velocidade de queda desde o último contato
 
 physics.listener = {
@@ -379,10 +379,11 @@ function frame(dt: number): void {
 let lastTime = performance.now();
 
 renderer.setAnimationLoop((now) => {
+  // o primeiro quadro pode vir com horário anterior ao do início (dt negativo dava NaN no carro)
   const dt = Math.min((now - lastTime) / 1000, 1 / 30);
 
   lastTime = now;
-  frame(dt);
+  if (dt > 0) frame(dt);
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
