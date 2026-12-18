@@ -670,14 +670,16 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   };
 }
 
+/** Altura (unidades do modelo) do piso de cima a partir da qual o chão embaixo dele é rebaixado. */
+const COVER_MIN = 0.5;
+
 function coveredFloor(samples: CenterSample[]): (x: number, z: number) => boolean {
   const S = GRID_SCALE;
   const B = 4; // balde da grade de busca, em unidades do modelo
   const buckets = new Map<string, number[]>();
-  const n = samples.length;
-  const raised = samples.map((s) => s.high || s.ramp);
-  // peças elevadas e rampas, menos 2 unidades em cada ponta (ali o piso do chão ainda segura o carro)
-  const inner = samples.map((_, i) => [-2, -1, 0, 1, 2].every((k) => raised[(i + k + n) % n]));
+  // Só onde o piso de cima está bem acima do chão (COVER_MIN): perto do pé das rampas ele fica rente
+  // ao chão, e um chão rebaixado ali deixava uma beirada onde o carro, saindo pelo lado, batia e pulava.
+  const inner = samples.map((s) => (s.high || s.ramp) && s.y > COVER_MIN);
 
   samples.forEach((s, i) => {
     const k = `${Math.floor(s.x / B)},${Math.floor(s.z / B)}`;
@@ -689,7 +691,7 @@ function coveredFloor(samples: CenterSample[]): (x: number, z: number) => boolea
   const t = ESCAPE_TERRAIN;
   const grass = new Set<string>();
 
-  for (const [iz, ix0, hs] of t.rows) hs.forEach((h, j) => h > 0.003 && grass.add(`${ix0 + j},${iz}`));
+  for (const [iz, ix0, hs] of t.rows) hs.forEach((h, j) => h > COVER_MIN && grass.add(`${ix0 + j},${iz}`));
 
   return (xw: number, zw: number): boolean => {
     const x = xw / S;

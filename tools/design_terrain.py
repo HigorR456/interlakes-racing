@@ -58,6 +58,7 @@ MAX_SLOPE = 0.11  # inclinação máxima do chão (o fundo sobe até respeitar),
 ROUND = 4.0  # borrão final, que arredonda as quinas deixadas pelo limite de inclinação
 SHORE_LOOK = 6.0  # a água fica na altura do chão mais baixo até essa distância do lago
 SHORE_ROUND = 2.0  # arredondamento depois de escavar os lagos
+SHORE_SOFT = 1.5  # arredonda a quina onde o barranco escavado encontra o relevo (altura)
 SHORE_FLAT = 2.5  # faixa plana, na altura da água, em volta de cada lago
 LAKE_DIP = 0.8  # quanto o fundo do lago fica abaixo da água
 
@@ -196,7 +197,7 @@ def main():
         lakes[name] = d
         level = float(F[(d >= 0) & (d < SHORE_LOOK)].min())
         cone = level + MAX_SLOPE * np.maximum(0, d - SHORE_FLAT)
-        F = F + keep * (np.minimum(F, cone) - F)
+        F = F + keep * (smooth_min(F, cone, SHORE_SOFT) - F)
         F = F + (1 - smoothstep(SHORE_LOOK, 2 * SHORE_LOOK, d)) * np.maximum(0, level - F)
     F = blur(F, SHORE_ROUND / STEP)
 

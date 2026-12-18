@@ -255,7 +255,7 @@ scene.add(vehicle.container);
 // como contato novo), e no relevo a esfera desgruda por um ou dois passos sem pular. O volume da
 // aterrissagem vem da velocidade de queda, não da velocidade para frente.
 const LANDING_AIR = 0.2; // segundos no ar antes que a volta ao piso conte como pouso
-const LANDING_FALL = 1.5; // velocidade de queda mínima (m/s) para tocar o som
+const LANDING_FALL = 2.5; // velocidade de queda mínima (m/s) para tocar o som
 let onFloor = false; // tocava o piso no passo anterior da física
 let onFloorNow = false;
 let airTime = Infinity; // segundos desde o último contato com o piso (o carro nasce no ar)
