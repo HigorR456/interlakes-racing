@@ -15,6 +15,7 @@ Saídas em assets/:
                                 peças sem o muro da esquerda (l), da direita (r) ou dos dois (lr),
                                 para as áreas de escape de src/barriers.json (só as que a pista usa)
   track-barriers.glb            barreiras das áreas de escape (src/barriers.json)
+  track-kerbs.glb               zebras (src/barriers.json)
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
@@ -364,6 +365,13 @@ PROFILE = [
 ZEBRA = [ASPHALT, ASPHALT]
 STRIPE = 10.0 / 6.0  # comprimento de uma listra da zebra na reta original
 GRAY = (140, 450)
+# Zebras (make_kerbs): cores da antiga zebra da pista (verde, amarela)
+KERB_COLORS = [(368, 371), (368, 499)]
+KERB_STRIPE = 1.25  # comprimento de cada listra
+KERB_STEP = 0.25  # passo ao longo da pista (curvas e afinamento redondos)
+KERB_LIFT = 0.012  # um fio acima do piso
+KERB_UNDER = 0.06  # entra um pouco sobre a beira do asfalto (sem fresta)
+KERB_SKIRT = 0.08  # saia na beira de fora, até abaixo do chão
 
 
 def curve_module(R, high):
@@ -757,6 +765,86 @@ def make_barriers(track_png):
     write_glb(A + 'track-barriers.glb', out, track_png, sampler=sampler)
 
 
+def make_kerbs(track_png):
+    """Zebras de src/barriers.json ('kerbs'): faixas listradas (verde e amarela) do lado de fora da
+    beira do asfalto, num modelo só em coordenadas absolutas (como as barreiras).
+
+    Cada zebra vai de 'from' a 'to' (distância desde a largada) e tem 'width' de largura a partir de
+    'edge' (a beira do asfalto). Nas pontas ela afina até sumir ao longo de 'taper', numa curva suave
+    (começa e termina sem quina). Fica na altura do piso da pista (ou da grama elevada ao lado, se for
+    mais alta), um fio acima dele, com uma saia na beira de fora até um pouco abaixo do chão.
+    """
+    import sys
+    sys.path.insert(0, 'tools')
+    from design_barriers import layout, point_on, deck_heights, height_at
+    data = json.load(open('src/barriers.json'))
+    kerbs = data.get('kerbs') or []
+    out = Mesh()
+    if kerbs:
+        placed = layout(json.load(open('src/track.json')))
+        deck_heights(placed)
+        total = sum(p['length'] for p in placed)
+        grass = terrain_grid('terrain')
+
+        def grass_h(x, z):
+            if not grass:
+                return 0.0
+            nodes, x0, z0, step = grass
+            fx, fz = (x - x0) / step, (z - z0) / step
+            ix, iz = math.floor(fx), math.floor(fz)
+            u, v = fx - ix, fz - iz
+            h = [[nodes.get((ix + a, iz + b), 0.0) for a in (0, 1)] for b in (0, 1)]
+            return (h[0][0] * (1 - u) + h[0][1] * u) * (1 - v) + (h[1][0] * (1 - u) + h[1][1] * u) * v
+
+        def at(s):
+            s %= total
+            p = next((q for q in placed if q['s0'] <= s < q['s0'] + q['length']), placed[-1])
+            u = s - p['s0']
+            x, z, yaw = point_on(p, u)
+            return x, z, yaw, height_at(p, u)
+
+        def oriented(p, n):
+            """Põe os 4 pontos no sentido anti-horário visto do lado da normal."""
+            a = [p[1][i] - p[0][i] for i in range(3)]
+            b = [p[2][i] - p[0][i] for i in range(3)]
+            c = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            return p if c[0] * n[0] + c[1] * n[1] + c[2] * n[2] >= 0 else p[::-1]
+
+        for kb in kerbs:
+            side, a, b = kb['side'], kb['from'], kb['to']
+            width, taper, edge = kb['width'], kb['taper'], kb['edge']
+            n = max(2, math.ceil((b - a) / KERB_STEP))
+            cuts = {a + (b - a) * j / n for j in range(n + 1)}
+            cuts |= {a + KERB_STRIPE * j for j in range(1, int((b - a) / KERB_STRIPE) + 1)}
+            cuts = sorted(c for c in cuts if a <= c <= b)
+
+            def section(s):
+                t = max(0.0, min(1.0, (s - a) / taper, (b - s) / taper))
+                w = width * t * t * (3 - 2 * t)
+                x, z, yaw, h = at(s)
+                lx, lz = math.cos(yaw) * side, -math.sin(yaw) * side
+                xi, zi = x + lx * (edge - KERB_UNDER), z + lz * (edge - KERB_UNDER)
+                xo, zo = x + lx * (edge + w), z + lz * (edge + w)
+                y = max(h, grass_h(xi, zi), grass_h(xo, zo)) + KERB_LIFT
+                return (xi, y, zi), (xo, y, zo), (lx, 0.0, lz), w
+
+            for j in range(len(cuts) - 1):
+                s0, s1 = cuts[j], cuts[j + 1]
+                color = KERB_COLORS[int(((s0 + s1) / 2 - a) // KERB_STRIPE) % 2]
+                uv = (color[0] / 512, color[1] / 512)
+                i0, o0, l0, w0 = section(s0)
+                i1, o1, l1, w1 = section(s1)
+                out.quad(*oriented([i0, i1, o1, o0], (0, 1, 0)), (0.0, 1.0, 0.0), uv)
+                if max(w0, w1) > 1e-3:
+                    d0 = (o0[0], o0[1] - KERB_SKIRT, o0[2])
+                    d1 = (o1[0], o1[1] - KERB_SKIRT, o1[2])
+                    nl = ((l0[0] + l1[0]) / 2, 0.0, (l0[2] + l1[2]) / 2)
+                    out.quad(*oriented([o0, o1, d1, d0], nl), nl, uv)
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    write_glb(A + 'track-kerbs.glb', out, track_png, sampler=sampler)
+    print(f'track-kerbs.glb: {len(kerbs)} zebras, {len(out.pos)} vértices')
+
+
 def terrain_grid(key='terrain'):
     """Grade de alturas de src/barriers.json ('terrain': grama das áreas de escape; 'plateau': chão
     elevado fora da pista): {(ix, iz): altura}, x0, z0, passo."""
@@ -956,6 +1044,7 @@ if __name__ == '__main__':
     make_ramps(track_png)
     make_open_pieces(track_png)
     make_barriers(track_png)
+    make_kerbs(track_png)
     make_terrain()
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():

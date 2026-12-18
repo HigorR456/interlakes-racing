@@ -452,6 +452,8 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   // barreiras das áreas de escape: um modelo só, em coordenadas absolutas
   if (sources['track-barriers']) placeModel(sources['track-barriers'], trackGroup, 0, 0.5, 0, 0);
+  // zebras: também um modelo só (tools/make_assets.py, a partir de src/barriers.json)
+  if (sources['track-kerbs']) placeModel(sources['track-kerbs'], trackGroup, 0, 0.5, 0, 0);
   if (sources['decoration-escape-terrain']) placeModel(sources['decoration-escape-terrain'], trackGroup, 0, 0.5, 0, 0);
   // o chão elevado passa por baixo da beira da pista; onde ele chega à altura do asfalto, ficava
   // rente a ele e, com o relevo, aparecia por cima. PLATEAU_SINK o deixa sempre embaixo.

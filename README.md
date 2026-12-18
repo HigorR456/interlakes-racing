@@ -81,9 +81,14 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 |---|---|
 | `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Só vale para peças no chão |
 | `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (modelo `track-barriers`, mesmo perfil do muro da pista, sobre uma base de concreto onde a grama está elevada) |
+| `kerbs` | zebras: `side`, trecho `from`/`to`, largura `width` para fora da beira do asfalto (`edge`) e comprimento `taper` do afinamento nas pontas; vira o modelo `track-kerbs` |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
 | `terrain` | altura da grama das áreas de escape junto às rampas e ao elevado (grade de 0,5 unidade); vira o modelo `decoration-escape-terrain` e um piso de colisão |
 | `plateau` | chão elevado fora da pista, além dos muros e barreiras (grade de 1 unidade); vira o modelo `decoration-plateau`, só visual. As células de decoração em cima dele sobem junto |
+
+### Zebras
+
+As zebras (verde e amarela, como a antiga zebra da pista) ficam do lado de fora do asfalto, nos trechos riscados de vermelho no print `tools/kerb_sketch.webp`: cada risco só diz o lado, o começo e o fim. Cada uma tem 1,2 de largura a partir da beira do asfalto e afina até sumir nas pontas, numa curva suave (chanfro sem quina). Onde havia muro da pista, ele sai e uma barreira toma o lugar dele. Essa barreira, e qualquer barreira antiga perto demais, se afasta para dar lugar à zebra: começa a abrir 8 unidades antes (`KERB_LEAD`), em curva suave, e volta do mesmo jeito depois. Se o muro que fica (elevado, largada) não deixa ao menos 6 unidades para isso (`KERB_LEAD_MIN`), a zebra encolhe. Ao lado das rampas ela fica na altura da grama elevada. A zebra é rente ao piso: o carro passa por cima sem degrau.
 
 As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve-r{raio}-{l,r}-open-{l,r,lr}`.
 
@@ -101,7 +106,7 @@ Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta d
 ### Ferramentas
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`.
-- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
+- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados (e as zebras, de `tools/kerb_sketch.webp`) e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; vermelho: zebras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
 - `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo sobre o print, com uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.
