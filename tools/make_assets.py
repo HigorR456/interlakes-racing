@@ -15,6 +15,7 @@ Saídas em assets/:
                                 peças sem o muro da esquerda (l), da direita (r) ou dos dois (lr),
                                 para as áreas de escape de src/barriers.json (só as que a pista usa)
   track-barriers.glb            barreiras das áreas de escape (src/barriers.json)
+  track-kerbs.glb               zebras (src/barriers.json)
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
@@ -243,6 +244,83 @@ def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
 
 # --------------------------------------------------------------------------- peças de pista
 
+def remove_zebra(path):
+    """Troca a zebra de uma peça original (reta, largada) por asfalto, mexendo só nas uv do arquivo.
+
+    Zebra: vértices no nível do asfalto, entre 3,95 e 4,55 do eixo, com a cor na coluna 352..383
+    da paleta. O arco da largada usa a mesma coluna, mas fica no alto e não muda.
+    """
+    b = bytearray(open(path, 'rb').read())
+    jl = struct.unpack('<I', b[12:16])[0]
+    j = json.loads(b[20:20 + jl])
+    start = 28 + jl
+    at = j['meshes'][0]['primitives'][0]['attributes']
+
+    def view(i):
+        a = j['accessors'][i]
+        bv = j['bufferViews'][a['bufferView']]
+        return start + bv.get('byteOffset', 0) + a.get('byteOffset', 0), bv.get('byteStride'), a['count']
+
+    p_off, p_stride, n = view(at['POSITION'])
+    t_off, t_stride, _ = view(at['TEXCOORD_0'])
+    changed = 0
+    for i in range(n):
+        x, y, _ = struct.unpack_from('<3f', b, p_off + i * (p_stride or 12))
+        u, v = struct.unpack_from('<2f', b, t_off + i * (t_stride or 8))
+        if y < 0.05 and 3.95 <= abs(x) <= 4.55 and 352 <= u * 512 < 384:
+            struct.pack_into('<2f', b, t_off + i * (t_stride or 8), ASPHALT[0] / 512, ASPHALT[1] / 512)
+            changed += 1
+    open(path, 'wb').write(bytes(b))
+    return changed
+
+
+def single_line(path):
+    """Deixa uma linha lateral só em uma peça original (reta, largada), mexendo no arquivo.
+
+    A peça tinha duas: uma faixa no chão (3,0 a 3,25 do eixo, cor LINE) e, mais para fora, uma
+    faixa clara elevada (3,5 a 4,0, altura 0,1). A do chão vira asfalto; a elevada desce ao nível
+    do asfalto, com o topo (3,6 a 3,9) na cor LINE, e as laterais somem. Embaixo dela a peça
+    tem uma face de asfalto (3,25 a 4,0): a faixa fica LINE_LIFT acima, para as duas não brigarem.
+    """
+    b = bytearray(open(path, 'rb').read())
+    jl = struct.unpack('<I', b[12:16])[0]
+    j = json.loads(b[20:20 + jl])
+    start = 28 + jl
+    at = j['meshes'][0]['primitives'][0]['attributes']
+
+    def view(i):
+        a = j['accessors'][i]
+        bv = j['bufferViews'][a['bufferView']]
+        return start + bv.get('byteOffset', 0) + a.get('byteOffset', 0), bv.get('byteStride'), a['count']
+
+    p_off, p_stride, n = view(at['POSITION'])
+    n_off, n_stride, _ = view(at['NORMAL'])
+    t_off, t_stride, _ = view(at['TEXCOORD_0'])
+    changed = 0
+    for i in range(n):
+        pp, np_, tp = p_off + i * (p_stride or 12), n_off + i * (n_stride or 12), t_off + i * (t_stride or 8)
+        x, y, z = struct.unpack_from('<3f', b, pp)
+        ny = struct.unpack_from('<3f', b, np_)[1]
+        u, v = struct.unpack_from('<2f', b, tp)
+        px = (round(u * 512), round(v * 512))
+        if y < 0.05 and 2.95 <= abs(x) <= 3.3 and px == LINE:
+            uv = ASPHALT
+        elif y < 0.15 and 3.45 <= abs(x) <= 4.05 and px[0] == 240:
+            # o topo (3,6 a 3,9) desce; o pé das laterais (3,5 e 4,0) vai para a beira do topo, e as
+            # laterais somem (largura zero): o asfalto de baixo cobre o resto
+            uv = LINE
+            if y < 0.05:
+                x = math.copysign(3.6 if abs(x) < 3.75 else 3.9, x)
+            struct.pack_into('<3f', b, pp, x, LINE_LIFT, z)
+            struct.pack_into('<3f', b, np_, 0.0, 1.0, 0.0)
+        else:
+            continue
+        struct.pack_into('<2f', b, tp, uv[0] / 512, uv[1] / 512)
+        changed += 1
+    open(path, 'wb').write(bytes(b))
+    return changed
+
+
 def lift(dy):
     return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
 
@@ -270,21 +348,30 @@ def make_track_pieces(track_png):
 # Cada face: (x0, y0, x1, y1, uv0, uv1, normal 2D (nx, ny)); uv em pixels da paleta 512x512.
 # 'Z' marca a zebra: a cor alterna ao longo da pista.
 ASPHALT = (112, 499)
+LINE_LIFT = 0.01  # altura da linha sobre o asfalto nas peças originais (ver single_line)
+LINE = (304, 499)  # cor da linha lateral (a que ficava mais para dentro, no chão)
 PROFILE = [
     (0.0, 0.0, 3.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
-    (3.0, 0.0, 3.25, 0.0, (304, 499), (304, 499), (0, 1)),            # linha branca
-    (3.25, 0.0, 3.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
-    (3.5, 0.0, 3.6, 0.1, (240, 371), (240, 269), (-0.71, 0.71)),       # linha lateral (azul clara)
-    (3.6, 0.1, 3.9, 0.1, (240, 269), (240, 269), (0, 1)),
-    (3.9, 0.1, 4.0, 0.0, (240, 269), (240, 371), (0.71, 0.71)),
+    (3.0, 0.0, 3.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.5, 0.0, 3.6, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.6, 0.0, 3.9, 0.0, LINE, LINE, (0, 1)),                           # linha lateral (uma só, rente)
+    (3.9, 0.0, 4.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
     (4.0, 0.0, 4.5, 0.0, 'Z', 'Z', (0, 1)),                             # zebra verde e amarela
     (4.5, 0.0, 4.6, 0.75, (304, 499), (304, 397), (-0.85, 0.5)),      # muro
     (4.6, 0.75, 4.9, 0.75, (304, 397), (304, 397), (0, 1)),
     (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
 ]
-ZEBRA = [(368, 371), (368, 499)]  # verde, amarelo (depois da troca de cores da paleta)
+# A zebra saiu: a faixa dela é asfalto, como o resto da pista (as duas listras usam a mesma cor).
+ZEBRA = [ASPHALT, ASPHALT]
 STRIPE = 10.0 / 6.0  # comprimento de uma listra da zebra na reta original
 GRAY = (140, 450)
+# Zebras (make_kerbs): cores da antiga zebra da pista (verde, amarela)
+KERB_COLORS = [(368, 371), (368, 499)]
+KERB_STRIPE = 1.25  # comprimento de cada listra
+KERB_STEP = 0.25  # passo ao longo da pista (curvas e afinamento redondos)
+KERB_LIFT = 0.012  # um fio acima do piso
+KERB_UNDER = 0.06  # entra um pouco sobre a beira do asfalto (sem fresta)
+KERB_SKIRT = 0.08  # saia na beira de fora, até abaixo do chão
 
 
 def curve_module(R, high):
@@ -678,6 +765,86 @@ def make_barriers(track_png):
     write_glb(A + 'track-barriers.glb', out, track_png, sampler=sampler)
 
 
+def make_kerbs(track_png):
+    """Zebras de src/barriers.json ('kerbs'): faixas listradas (verde e amarela) do lado de fora da
+    beira do asfalto, num modelo só em coordenadas absolutas (como as barreiras).
+
+    Cada zebra vai de 'from' a 'to' (distância desde a largada) e tem 'width' de largura a partir de
+    'edge' (a beira do asfalto). Nas pontas ela afina até sumir ao longo de 'taper', numa curva suave
+    (começa e termina sem quina). Fica na altura do piso da pista (ou da grama elevada ao lado, se for
+    mais alta), um fio acima dele, com uma saia na beira de fora até um pouco abaixo do chão.
+    """
+    import sys
+    sys.path.insert(0, 'tools')
+    from design_barriers import layout, point_on, deck_heights, height_at
+    data = json.load(open('src/barriers.json'))
+    kerbs = data.get('kerbs') or []
+    out = Mesh()
+    if kerbs:
+        placed = layout(json.load(open('src/track.json')))
+        deck_heights(placed)
+        total = sum(p['length'] for p in placed)
+        grass = terrain_grid('terrain')
+
+        def grass_h(x, z):
+            if not grass:
+                return 0.0
+            nodes, x0, z0, step = grass
+            fx, fz = (x - x0) / step, (z - z0) / step
+            ix, iz = math.floor(fx), math.floor(fz)
+            u, v = fx - ix, fz - iz
+            h = [[nodes.get((ix + a, iz + b), 0.0) for a in (0, 1)] for b in (0, 1)]
+            return (h[0][0] * (1 - u) + h[0][1] * u) * (1 - v) + (h[1][0] * (1 - u) + h[1][1] * u) * v
+
+        def at(s):
+            s %= total
+            p = next((q for q in placed if q['s0'] <= s < q['s0'] + q['length']), placed[-1])
+            u = s - p['s0']
+            x, z, yaw = point_on(p, u)
+            return x, z, yaw, height_at(p, u)
+
+        def oriented(p, n):
+            """Põe os 4 pontos no sentido anti-horário visto do lado da normal."""
+            a = [p[1][i] - p[0][i] for i in range(3)]
+            b = [p[2][i] - p[0][i] for i in range(3)]
+            c = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+            return p if c[0] * n[0] + c[1] * n[1] + c[2] * n[2] >= 0 else p[::-1]
+
+        for kb in kerbs:
+            side, a, b = kb['side'], kb['from'], kb['to']
+            width, taper, edge = kb['width'], kb['taper'], kb['edge']
+            n = max(2, math.ceil((b - a) / KERB_STEP))
+            cuts = {a + (b - a) * j / n for j in range(n + 1)}
+            cuts |= {a + KERB_STRIPE * j for j in range(1, int((b - a) / KERB_STRIPE) + 1)}
+            cuts = sorted(c for c in cuts if a <= c <= b)
+
+            def section(s):
+                t = max(0.0, min(1.0, (s - a) / taper, (b - s) / taper))
+                w = width * t * t * (3 - 2 * t)
+                x, z, yaw, h = at(s)
+                lx, lz = math.cos(yaw) * side, -math.sin(yaw) * side
+                xi, zi = x + lx * (edge - KERB_UNDER), z + lz * (edge - KERB_UNDER)
+                xo, zo = x + lx * (edge + w), z + lz * (edge + w)
+                y = max(h, grass_h(xi, zi), grass_h(xo, zo)) + KERB_LIFT
+                return (xi, y, zi), (xo, y, zo), (lx, 0.0, lz), w
+
+            for j in range(len(cuts) - 1):
+                s0, s1 = cuts[j], cuts[j + 1]
+                color = KERB_COLORS[int(((s0 + s1) / 2 - a) // KERB_STRIPE) % 2]
+                uv = (color[0] / 512, color[1] / 512)
+                i0, o0, l0, w0 = section(s0)
+                i1, o1, l1, w1 = section(s1)
+                out.quad(*oriented([i0, i1, o1, o0], (0, 1, 0)), (0.0, 1.0, 0.0), uv)
+                if max(w0, w1) > 1e-3:
+                    d0 = (o0[0], o0[1] - KERB_SKIRT, o0[2])
+                    d1 = (o1[0], o1[1] - KERB_SKIRT, o1[2])
+                    nl = ((l0[0] + l1[0]) / 2, 0.0, (l0[2] + l1[2]) / 2)
+                    out.quad(*oriented([o0, o1, d1, d0], nl), nl, uv)
+    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    write_glb(A + 'track-kerbs.glb', out, track_png, sampler=sampler)
+    print(f'track-kerbs.glb: {len(kerbs)} zebras, {len(out.pos)} vértices')
+
+
 def terrain_grid(key='terrain'):
     """Grade de alturas de src/barriers.json ('terrain': grama das áreas de escape; 'plateau': chão
     elevado fora da pista): {(ix, iz): altura}, x0, z0, passo."""
@@ -869,11 +1036,15 @@ def make_building(tex):
 
 if __name__ == '__main__':
     track_png = recolor_track_palette()
+    for name in ('track-straight', 'track-finish'):
+        remove_zebra(A + name + '.glb')
+        print(name, 'linha lateral:', single_line(A + name + '.glb'), 'vértices')
     make_track_pieces(track_png)
     make_curves(track_png)
     make_ramps(track_png)
     make_open_pieces(track_png)
     make_barriers(track_png)
+    make_kerbs(track_png)
     make_terrain()
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():

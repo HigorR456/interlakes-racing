@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, MeshBasicMaterial, SRGBColorSpace, Vector3 } from 'three';
 
 import { clamp } from './MathUtils';
+import { terrainHeightWorld } from './Terrain';
 import type { Vehicle } from './Vehicle';
 
 const MAX_SEGMENTS = 4096;
@@ -178,7 +179,9 @@ export class DriftMarks {
   public update(_dt: number, vehicle: Vehicle): void {
     const emit = vehicle.driftIntensity > 0.5 && Math.abs(vehicle.linearSpeed) > 0.15;
     const intensity = vehicle.driftIntensity;
-    const groundY = vehicle.container.position.y + Y_OFFSET;
+    const c = vehicle.container.position;
+    // na baixada, cada roda fica na altura do chão embaixo dela (o carro pode estar de lado)
+    const groundY = c.y + Y_OFFSET - terrainHeightWorld(c.x, c.z);
 
     if (vehicle.wheelBL) {
       readWheelGroundPosition(vehicle.wheelBL, groundY, _wheelPos);
@@ -194,5 +197,5 @@ export class DriftMarks {
 
 function readWheelGroundPosition(wheel: Object3D, groundY: number, out: Vector3): void {
   out.setFromMatrixPosition(wheel.matrixWorld);
-  out.y = groundY;
+  out.y = groundY + terrainHeightWorld(out.x, out.z);
 }
