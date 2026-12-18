@@ -77,7 +77,7 @@ KERB_SKETCH = 'tools/kerb_sketch.webp'
 KERB_EDGE = 4.5  # beira do asfalto (onde começava o muro da pista)
 KERB_W = 1.2  # largura da zebra, para fora da beira do asfalto
 KERB_TAPER = 3.0  # nas pontas a zebra afina até sumir (chanfro arredondado), neste comprimento
-KERB_GAP = 0.3  # folga entre a zebra e a barreira
+KERB_GAP = 0.45  # folga entre a zebra e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
 KERB_LEAD = 8.0  # a barreira começa a se afastar este tanto antes da zebra (e volta depois dela)
 KERB_LEAD_MIN = 6.0  # se o muro que fica não deixa tanto, a zebra começa (ou termina) mais para dentro
 
@@ -1074,18 +1074,35 @@ def main():
             final.append(line)
     # empurra para fora o que ficou perto demais de uma zebra (barreiras novas e antigas)
     if kerbs:
+        def push(x, z):
+            """O ponto, afastado da pista até a distância que a zebra pede (e se mexeu)."""
+            d, lat, k = nearest(x, z)
+            sx, sz, yaw, s0 = samples[k][:4]
+            # s exato do ponto (o eixo é amostrado a cada 0,5): sem isso a barreira sai em degraus
+            s_ = s0 + (x - sx) * math.sin(yaw) + (z - sz) * math.cos(yaw)
+            side = 1 if lat > 0 else -1
+            need = kerb_need(side, s_)
+            if abs(lat) >= need:
+                return (x, z), False
+            return lateral(x, z, yaw, side * (need - abs(lat))), True
+
         pushed = []
         for w in final:
-            out = []
-            for x, z in dense(w, 0.5):
-                d, lat, k = nearest(x, z)
-                side = 1 if lat > 0 else -1
-                need = kerb_need(side, samples[k][3])
-                if abs(lat) < need:
-                    yaw = samples[k][2]
-                    x, z = lateral(x, z, yaw, side * (need - abs(lat)))
-                out.append((x, z))
-            pushed.append(out)
+            pts_ = dense(w, 0.5)
+            moved = [False] * len(pts_)
+            for j, (x, z) in enumerate(pts_):
+                pts_[j], moved[j] = push(x, z)
+            if any(moved):
+                # alisa o trecho mexido (e um pouco em volta) e empurra de novo: a barreira afastada
+                # sai sem dobrinhas, que com a luz de cada face apareciam como facetas
+                near_ = [any(moved[max(0, j - 8):j + 9]) for j in range(len(pts_))]
+                for _ in range(4):
+                    sm = list(pts_)
+                    for j in range(2, len(pts_) - 2):
+                        if near_[j]:
+                            sm[j] = (sum(p[0] for p in pts_[j - 2:j + 3]) / 5, sum(p[1] for p in pts_[j - 2:j + 3]) / 5)
+                    pts_ = [push(x, z)[0] if near_[j] else (x, z) for j, (x, z) in enumerate(sm)]
+            pushed.append(pts_)
         final = pushed
         runs = open_runs()
         for kb in kerbs:
@@ -1345,7 +1362,13 @@ def main():
         h = float(win.max()) if win.size else 0.0
         # junto da beira aberta da pista (na emenda com o muro dela) a barreira fica na altura do piso
         d, lat, k = nearest(x, z)
-        if d < 6.0 and open_at(k, 1 if lat > 0 else -1):
+        side = 1 if lat > 0 else -1
+        if kerbs and kerb_need(side, samples[k][3]) > WALL_X + 0.01 and d < 8.0:
+            # ao lado de uma zebra: na altura do piso dela (a grama mais alta perto, na rampa, é a de
+            # trás, e a barreira ficava acima da zebra); só a grama logo embaixo pode subir isso
+            win = hall[max(0, iz - 1):iz + 2, max(0, ix - 1):ix + 2]
+            return max(samples[k][5], float(win.max()) if win.size else 0.0)
+        if d < 6.0 and open_at(k, side):
             h = max(h, samples[k][5])
         return h
 

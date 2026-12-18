@@ -298,6 +298,7 @@ const roadLimit2 = (track.roadHalfWidth + 0.15) ** 2;
 /** Verdadeiro quando o ponto (mundo) está mais longe do eixo da pista do que a beira do asfalto. */
 function isOnGrass(x: number, z: number): boolean {
   let best = Infinity;
+  let limit2 = roadLimit2;
 
   for (let i = 0, j = roadPath.length - 1; i < roadPath.length; j = i++) {
     const a = roadPath[j];
@@ -307,11 +308,18 @@ function isOnGrass(x: number, z: number): boolean {
     const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
     const ex = x - (a.x + dx * t);
     const ez = z - (a.z + dz * t);
+    const d2 = ex * ex + ez * ez;
 
-    best = Math.min(best, ex * ex + ez * ez);
+    if (d2 < best) {
+      best = d2;
+      // zebra do lado em que o carro está (esquerda de quem dirige: (dz, -dx)) conta como asfalto
+      const kerb = ex * dz - ez * dx > 0 ? Math.max(a.kerbL, b.kerbL) : Math.max(a.kerbR, b.kerbR);
+
+      limit2 = (track.roadHalfWidth + kerb + 0.15) ** 2;
+    }
   }
 
-  return best > roadLimit2;
+  return best > limit2;
 }
 
 // -- HUD (HTML por cima do jogo) --

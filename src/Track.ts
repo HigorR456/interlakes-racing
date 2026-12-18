@@ -68,6 +68,16 @@ const TRACK_PIECES = trackData.pieces as TrackPiece[];
  *               visual (modelo decoration-plateau); árvores, barracas e prédios sobem com ele
  */
 const OPEN_SIDES = barriers.open as { side: number; from: number; to: number }[];
+const KERBS = (barriers.kerbs ?? []) as { side: number; from: number; to: number; width: number }[];
+
+/** Largura da zebra (unidades do modelo) do lado `side` no ponto `s` da pista; 0 sem zebra. */
+function kerbWidth(side: number, s: number): number {
+  let w = 0;
+
+  for (const k of KERBS) if (k.side === side && k.from <= s && s <= k.to) w = Math.max(w, k.width);
+
+  return w;
+}
 const ESCAPE_WALLS = barriers.walls as [number, number, number][][];
 const ESCAPE_TERRAIN = barriers.terrain as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
 const PLATEAU = barriers.plateau as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
@@ -291,6 +301,8 @@ interface CenterSample {
   /** Trecho elevado ou rampa. */
   high: boolean;
   ramp: boolean;
+  /** Distância desde a largada, em unidades do modelo (só nos pontos de sampleCenterline). */
+  s?: number;
 }
 
 /** Ponto do eixo da peça `p` a uma fração `t` do comprimento dela. */
@@ -320,7 +332,7 @@ function sampleCenterline(placed: PlacedPiece[], ds: number): CenterSample[] {
   for (const p of placed) {
     const n = Math.max(1, Math.ceil(p.length / ds));
 
-    for (let i = 0; i < n; i++) out.push(pointOn(p, i / n));
+    for (let i = 0; i < n; i++) out.push({ ...pointOn(p, i / n), s: p.s0 + (p.length * i) / n });
   }
 
   return out;
@@ -376,7 +388,7 @@ export interface BuiltTrack {
   /** Meia largura (mundo) de cada portão: cobre a pista e as áreas de escape. */
   checkpointRadius: number;
   /** Eixo da pista (mundo), um ponto a cada ~0,75; `y` = altura do piso; `high` = trecho elevado ou rampa. */
-  path: { x: number; z: number; y: number; high: boolean; ramp: boolean }[];
+  path: { x: number; z: number; y: number; high: boolean; ramp: boolean; kerbL: number; kerbR: number }[];
   /** Meia largura da pista (mundo), da linha do eixo até o começo do muro: além disso é grama. */
   roadHalfWidth: number;
   cellSize: number;
@@ -668,8 +680,11 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
       y: GROUND_TOP + (s.y + terrainHeight(s.x, s.z)) * GRID_SCALE,
       high: s.high,
       ramp: s.ramp,
+      // largura da zebra de cada lado (mundo): ali o carro anda como no asfalto
+      kerbL: kerbWidth(1, s.s ?? 0) * GRID_SCALE,
+      kerbR: kerbWidth(-1, s.s ?? 0) * GRID_SCALE,
     })),
-    // a zebra termina a 4,5 do eixo (unidades do modelo); o muro começa ali
+    // o asfalto termina a 4,5 do eixo (unidades do modelo); ali começa o muro ou a zebra
     roadHalfWidth: 4.5 * GRID_SCALE,
     cellSize: cell,
     coveredFloor: coveredFloor(samples),
