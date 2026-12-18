@@ -167,7 +167,8 @@ const groundMaterial = new MeshStandardMaterial({
   polygonOffsetFactor: 4,
   polygonOffsetUnits: 16,
 });
-const GROUND_Y = -0.13;
+// 2,5 cm abaixo do asfalto (-0,115): com o relevo, 1,5 cm não bastava e o chão aparecia na beira da pista
+const GROUND_Y = -0.14;
 const groundOuter = {
   minX: trackCX - trackW / 2 - 100,
   maxX: trackCX + trackW / 2 + 100,

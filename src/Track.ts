@@ -11,6 +11,8 @@ import trackData from './track.json';
 const SHOW_TREES = true;
 
 const CELL_RAW = 9.99;
+/** Quanto o chão elevado (decoration-plateau) fica abaixo da altura dele, em unidades do modelo. */
+const PLATEAU_SINK = 0.03;
 const GRID_SCALE = 0.75;
 
 // Altura dos trechos elevados, em unidades do modelo. Tem de ser igual a ELEV em tools/make_assets.py.
@@ -451,7 +453,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   // barreiras das áreas de escape: um modelo só, em coordenadas absolutas
   if (sources['track-barriers']) placeModel(sources['track-barriers'], trackGroup, 0, 0.5, 0, 0);
   if (sources['decoration-escape-terrain']) placeModel(sources['decoration-escape-terrain'], trackGroup, 0, 0.5, 0, 0);
-  if (sources['decoration-plateau']) placeModel(sources['decoration-plateau'], trackGroup, 0, 0.5, 0, 0);
+  // o chão elevado passa por baixo da beira da pista; onde ele chega à altura do asfalto, ficava
+  // rente a ele e, com o relevo, aparecia por cima. PLATEAU_SINK o deixa sempre embaixo.
+  if (sources['decoration-plateau']) placeModel(sources['decoration-plateau'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
 
   for (const name of Object.keys(scenery.lakes)) {
     const source = sources[`decoration-lake-${name}`];

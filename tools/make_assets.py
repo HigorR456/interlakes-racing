@@ -273,6 +273,53 @@ def remove_zebra(path):
     return changed
 
 
+def single_line(path):
+    """Deixa uma linha lateral só em uma peça original (reta, largada), mexendo no arquivo.
+
+    A peça tinha duas: uma faixa no chão (3,0 a 3,25 do eixo, cor LINE) e, mais para fora, uma
+    faixa clara elevada (3,5 a 4,0, altura 0,1). A do chão vira asfalto; a elevada desce ao nível
+    do asfalto, com o topo (3,6 a 3,9) na cor LINE, e as laterais somem. Embaixo dela a peça
+    tem uma face de asfalto (3,25 a 4,0): a faixa fica LINE_LIFT acima, para as duas não brigarem.
+    """
+    b = bytearray(open(path, 'rb').read())
+    jl = struct.unpack('<I', b[12:16])[0]
+    j = json.loads(b[20:20 + jl])
+    start = 28 + jl
+    at = j['meshes'][0]['primitives'][0]['attributes']
+
+    def view(i):
+        a = j['accessors'][i]
+        bv = j['bufferViews'][a['bufferView']]
+        return start + bv.get('byteOffset', 0) + a.get('byteOffset', 0), bv.get('byteStride'), a['count']
+
+    p_off, p_stride, n = view(at['POSITION'])
+    n_off, n_stride, _ = view(at['NORMAL'])
+    t_off, t_stride, _ = view(at['TEXCOORD_0'])
+    changed = 0
+    for i in range(n):
+        pp, np_, tp = p_off + i * (p_stride or 12), n_off + i * (n_stride or 12), t_off + i * (t_stride or 8)
+        x, y, z = struct.unpack_from('<3f', b, pp)
+        ny = struct.unpack_from('<3f', b, np_)[1]
+        u, v = struct.unpack_from('<2f', b, tp)
+        px = (round(u * 512), round(v * 512))
+        if y < 0.05 and 2.95 <= abs(x) <= 3.3 and px == LINE:
+            uv = ASPHALT
+        elif y < 0.15 and 3.45 <= abs(x) <= 4.05 and px[0] == 240:
+            # o topo (3,6 a 3,9) desce; o pé das laterais (3,5 e 4,0) vai para a beira do topo, e as
+            # laterais somem (largura zero): o asfalto de baixo cobre o resto
+            uv = LINE
+            if y < 0.05:
+                x = math.copysign(3.6 if abs(x) < 3.75 else 3.9, x)
+            struct.pack_into('<3f', b, pp, x, LINE_LIFT, z)
+            struct.pack_into('<3f', b, np_, 0.0, 1.0, 0.0)
+        else:
+            continue
+        struct.pack_into('<2f', b, tp, uv[0] / 512, uv[1] / 512)
+        changed += 1
+    open(path, 'wb').write(bytes(b))
+    return changed
+
+
 def lift(dy):
     return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
 
@@ -300,13 +347,14 @@ def make_track_pieces(track_png):
 # Cada face: (x0, y0, x1, y1, uv0, uv1, normal 2D (nx, ny)); uv em pixels da paleta 512x512.
 # 'Z' marca a zebra: a cor alterna ao longo da pista.
 ASPHALT = (112, 499)
+LINE_LIFT = 0.01  # altura da linha sobre o asfalto nas peças originais (ver single_line)
+LINE = (304, 499)  # cor da linha lateral (a que ficava mais para dentro, no chão)
 PROFILE = [
     (0.0, 0.0, 3.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
-    (3.0, 0.0, 3.25, 0.0, (304, 499), (304, 499), (0, 1)),            # linha branca
-    (3.25, 0.0, 3.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
-    (3.5, 0.0, 3.6, 0.1, (240, 371), (240, 269), (-0.71, 0.71)),       # linha lateral (azul clara)
-    (3.6, 0.1, 3.9, 0.1, (240, 269), (240, 269), (0, 1)),
-    (3.9, 0.1, 4.0, 0.0, (240, 269), (240, 371), (0.71, 0.71)),
+    (3.0, 0.0, 3.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.5, 0.0, 3.6, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.6, 0.0, 3.9, 0.0, LINE, LINE, (0, 1)),                           # linha lateral (uma só, rente)
+    (3.9, 0.0, 4.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
     (4.0, 0.0, 4.5, 0.0, 'Z', 'Z', (0, 1)),                             # zebra verde e amarela
     (4.5, 0.0, 4.6, 0.75, (304, 499), (304, 397), (-0.85, 0.5)),      # muro
     (4.6, 0.75, 4.9, 0.75, (304, 397), (304, 397), (0, 1)),
@@ -902,6 +950,7 @@ if __name__ == '__main__':
     track_png = recolor_track_palette()
     for name in ('track-straight', 'track-finish'):
         remove_zebra(A + name + '.glb')
+        print(name, 'linha lateral:', single_line(A + name + '.glb'), 'vértices')
     make_track_pieces(track_png)
     make_curves(track_png)
     make_ramps(track_png)
