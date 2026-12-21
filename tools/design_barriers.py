@@ -34,13 +34,16 @@ Como funciona
      da beira aberta a grama entra um pouco sob o asfalto, para não sobrar fresta.
   6. A área do risco 'raise' (fora da pista, além dos muros e barreiras, até a beira do mapa) sobe
      com a pista mais próxima; onde termina no meio do mapa, desce suave até o chão. Só visual.
+  3b. Zebras: cada risco vermelho de KERB_SKETCH vira uma zebra (lado, começo e fim). Onde ela passa,
+     o muro da pista sai (vira barreira na mesma linha) e toda barreira perto demais se afasta,
+     em curva suave que começa KERB_LEAD antes e volta depois, para a zebra caber do lado de fora.
   7. Cada barreira leva, a cada ponto, a altura da grama mais alta dos dois lados (e, na emenda com
      a beira aberta da pista, a altura do piso), e fica por cima dela numa base de concreto.
 
 Saídas
   - src/barriers.json, lido por src/Track.ts e tools/make_assets.py (rode o make_assets.py depois)
   - tools/escape_overlay.jpg: o resultado sobre o último print (azul: lado aberto; branco: muros da pista;
-    rosa: barreiras; verde claro: área de escape, mais rosada onde a grama é mais alta; laranja: chão
+    rosa: barreiras; vermelho: zebras; verde claro: área de escape, mais rosada onde a grama é mais alta; laranja: chão
     elevado fora da pista)
   Para testes: FIT_CACHE=arquivo.json guarda o encaixe dos prints (a busca leva um minuto cada).
 """
@@ -68,6 +71,20 @@ SKETCHES = [
     ('tools/escape_sketch4.webp', {'open': 'red'}),
     ('tools/escape_sketch5.webp', {'remove': 'yellow', 'add': 'red'}),
 ]
+
+# Zebras: print com riscos vermelhos ao lado da pista (só dizem o lado, o começo e o fim de cada uma)
+KERB_SKETCH = 'tools/kerb_sketch.webp'
+KERB_EDGE = 4.5  # beira do asfalto (onde começava o muro da pista)
+KERB_W = 1.2  # largura da zebra, para fora da beira do asfalto
+KERB_GAP = 0.45  # folga entre a zebra e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
+KERB_LEAD = 8.0  # a barreira começa a se afastar este tanto antes da zebra (e volta depois dela)
+KERB_LEAD_MIN = 6.0  # se o muro que fica não deixa tanto, a zebra começa (ou termina) mais para dentro
+
+
+def kerb_mask(img):
+    r, g, b = img[..., 0], img[..., 1], img[..., 2]
+    return (r > 200) & (g < 140) & (b < 80)
+
 
 # Barreiras feitas à mão (unidades do modelo), somadas às dos prints antes da limpeza. Cada item é
 # um ponto (x, z) ou um trecho que acompanha a pista: ('track', lado, s inicial, s final, lateral).
@@ -426,6 +443,81 @@ def angle_between(a, b):
     return math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1])))
 
 
+def dense(w, ds=1.0):
+    """Pontos a cada ds (no máximo) ao longo da linha."""
+    out = [w[0]]
+    for a, b_ in zip(w, w[1:]):
+        n = max(1, math.ceil(math.hypot(b_[0] - a[0], b_[1] - a[1]) / ds))
+        out += [(a[0] + (b_[0] - a[0]) * j / n, a[1] + (b_[1] - a[1]) * j / n) for j in range(1, n + 1)]
+    return out
+
+
+def find_kerbs(samples, S):
+    """Zebras do print KERB_SKETCH: [{'side', 'from', 'to'}] (lado: 1 = esquerda de quem dirige).
+
+    Cada risco (pedaço ligado de pixels vermelhos perto da pista) dá o lado (onde fica a maior parte
+    dele) e o trecho de pista que ele cobre. O risco é rápido: só começo, fim e lado contam.
+    """
+    if not os.path.exists(KERB_SKETCH):
+        return []
+    img = np.asarray(Image.open(KERB_SKETCH).convert('RGB')).astype(int)
+    cache = os.environ.get('FIT_CACHE')
+    memo = json.load(open(cache)) if cache and os.path.exists(cache) else {}
+    if KERB_SKETCH in memo:
+        sc, t = memo[KERB_SKETCH][0], np.array(memo[KERB_SKETCH][1])
+    else:
+        sc, t = fit_image(img, S)
+        if cache:
+            memo[KERB_SKETCH] = [float(sc), [float(t[0]), float(t[1])]]
+            json.dump(memo, open(cache, 'w'))
+    print(f'// {KERB_SKETCH}: {sc:.4f} px por unidade, deslocamento ({t[0]:.1f}, {t[1]:.1f}) px')
+    mask = kerb_mask(img)
+    # pedaços ligados (vizinhos dos 8 lados, com uma folga de 2 px para juntar riscos falhados)
+    near = dilate(mask, 2)
+    H, W = mask.shape
+    label = np.full(mask.shape, -1)
+    groups = []
+    for y0, x0 in zip(*np.nonzero(near)):
+        if label[y0, x0] >= 0:
+            continue
+        label[y0, x0] = len(groups)
+        stack, members = [(y0, x0)], []
+        while stack:
+            y, x = stack.pop()
+            if mask[y, x]:
+                members.append((x, y))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    yy, xx = y + dy, x + dx
+                    if 0 <= yy < H and 0 <= xx < W and near[yy, xx] and label[yy, xx] < 0:
+                        label[yy, xx] = len(groups)
+                        stack.append((yy, xx))
+        groups.append(members)
+    total = samples[-1][3] + (samples[-1][3] - samples[-2][3])
+    kerbs = []
+    for members in groups:
+        if len(members) < 15:
+            continue  # tronco de árvore, ponto solto
+        ss, lats = [], []
+        for px, py in members:
+            x, z = (px - t[0]) / sc, (py - t[1]) / sc
+            d2 = (S[:, 0] - x) ** 2 + (S[:, 1] - z) ** 2
+            k = int(d2.argmin())
+            if d2[k] > 9.0 ** 2:
+                continue
+            sx, sz, yaw = samples[k][:3]
+            ss.append(samples[k][3])
+            lats.append((x - sx) * math.cos(yaw) - (z - sz) * math.sin(yaw))
+        if len(ss) < 15:
+            continue
+        ss = np.array(ss)
+        if ss.max() - ss.min() > total / 2:  # risco que passa pela largada
+            ss = np.where(ss < total / 2, ss + total, ss)
+        kerbs.append({'side': 1 if float(np.median(lats)) > 0 else -1,
+                      'from': round(float(ss.min()), 2), 'to': round(float(ss.max()), 2)})
+    return sorted(kerbs, key=lambda k: k['from'])
+
+
 def fillet_polyline(pts, tans, arc_step=math.radians(5)):
     """Linha com arcos nas dobras. tans[i] = recuo (tangente) do arco no vértice i (0 = canto vivo)."""
     out = [pts[0]]
@@ -624,18 +716,22 @@ def main():
                 for c in chain:
                     is_open[(c, side)] = True
 
-    runs = []
-    for side in (1, -1):
-        cur = None
-        for i, p in enumerate(placed):
-            if is_open[(i, side)]:
-                if cur and abs(cur['to'] - p['s0']) < 1e-6:
-                    cur['to'] = p['s0'] + p['length']
+    def open_runs():
+        runs = []
+        for side in (1, -1):
+            cur = None
+            for i, p in enumerate(placed):
+                if is_open[(i, side)]:
+                    if cur and abs(cur['to'] - p['s0']) < 1e-6:
+                        cur['to'] = p['s0'] + p['length']
+                    else:
+                        cur = {'side': side, 'from': p['s0'], 'to': p['s0'] + p['length']}
+                        runs.append(cur)
                 else:
-                    cur = {'side': side, 'from': p['s0'], 'to': p['s0'] + p['length']}
-                    runs.append(cur)
-            else:
-                cur = None
+                    cur = None
+        return runs
+
+    runs = open_runs()
     for run in runs:
         print(f'// sem muro: lado {"esquerdo" if run["side"] > 0 else "direito"}, s {run["from"]:.1f} a {run["to"]:.1f}')
 
@@ -897,6 +993,131 @@ def main():
     final = [w for w in final if length_of(w) >= 6.0]
     print(f'// {len(final)} barreiras, {sum(len(w) - 1 for w in final)} trechos')
 
+    # ---------------------------------------------------------------- zebras
+    # Cada risco do print das zebras vira uma zebra do lado dele, de fora da beira do asfalto. Onde
+    # ela passa, a barreira (ou o muro da pista, que vira barreira) se afasta para dar lugar a ela:
+    # começa a abrir KERB_LEAD antes, em curva suave, e volta do mesmo jeito depois.
+    kerbs = find_kerbs(samples, S)
+    # duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só (a barreira
+    # não chega a voltar entre elas, e as pontas das zebras ficariam uma em cima da outra)
+    merged = []
+    for kb in sorted(kerbs, key=lambda k: (k['side'], k['from'])):
+        last = merged[-1] if merged and merged[-1]['side'] == kb['side'] else None
+        if last and kb['from'] - last['to'] < 2 * KERB_LEAD:
+            last['to'] = max(last['to'], kb['to'])
+            print(f'// zebras juntas: lado {"esquerdo" if kb["side"] > 0 else "direito"}, até s {kb["to"]:.1f}')
+        else:
+            merged.append(dict(kb))
+    kerbs = sorted(merged, key=lambda k: k['from'])
+    kerb_open = set()  # (peça, lado) que perderam o muro por causa de uma zebra
+
+    def kerb_need(side, s):
+        """Distância mínima do eixo até o eixo da barreira naquele lado e ponto (WALL_X sem zebra)."""
+        bump = 0.0
+        for kb in kerbs:
+            if kb['side'] != side:
+                continue
+            a, b = kb['from'], kb['to']
+            if s < a:
+                t = 1 - (a - s) / max(0.5, a - kb['lead_a'])
+            elif s > b:
+                t = 1 - (s - b) / max(0.5, kb['lead_b'] - b)
+            else:
+                t = 1.0
+            t = max(0.0, min(1.0, t))
+            bump = max(bump, t * t * (3 - 2 * t))
+        return WALL_X + (KERB_W + KERB_GAP) * bump
+
+    for kb in kerbs:
+        side, a, b = kb['side'], kb['from'] - KERB_LEAD, kb['to'] + KERB_LEAD
+        for i, p in enumerate(placed):
+            if p['s0'] >= b or p['s0'] + p['length'] <= a or is_open[(i, side)]:
+                continue
+            if p['high'] or p['kind'] == 'finish':
+                print(f'AVISO: zebra em s {kb["from"]:.1f} encosta numa peça do elevado ou na largada (o muro fica)')
+                continue
+            is_open[(i, side)] = True
+            kerb_open.add((i, side))
+    # a transição da barreira cabe no trecho sem muro: onde o muro continua (elevado, largada), ela
+    # já tem de estar de volta na linha dele
+    def open_span(side, s):
+        i = next((j for j, p in enumerate(placed) if p['s0'] <= s < p['s0'] + p['length']), None)
+        if i is None or not is_open[(i, side)]:
+            return s, s
+        lo, hi, j = placed[i]['s0'], placed[i]['s0'] + placed[i]['length'], i
+        while j > 0 and is_open[(j - 1, side)]:
+            j -= 1
+            lo = placed[j]['s0']
+        j = i
+        while j + 1 < len(placed) and is_open[(j + 1, side)]:
+            j += 1
+            hi = placed[j]['s0'] + placed[j]['length']
+        return lo, hi
+
+    for kb in kerbs:
+        lo, _ = open_span(kb['side'], kb['from'])
+        _, hi = open_span(kb['side'], kb['to'] - 1e-6)
+        kb['lead_a'] = max(kb['from'] - KERB_LEAD, lo)
+        kb['lead_b'] = min(kb['to'] + KERB_LEAD, hi)
+        # sem espaço para a barreira abrir com calma (o muro que fica termina logo antes ou logo
+        # depois), a zebra encolhe
+        if kb['from'] - kb['lead_a'] < KERB_LEAD_MIN:
+            kb['from'] = round(kb['lead_a'] + KERB_LEAD_MIN, 2)
+        if kb['lead_b'] - kb['to'] < KERB_LEAD_MIN:
+            kb['to'] = round(kb['lead_b'] - KERB_LEAD_MIN, 2)
+        if lo > kb['from'] - 1e-6 or hi < kb['to'] - 1e-6:
+            print(f'AVISO: zebra em s {kb["from"]:.1f} a {kb["to"]:.1f} passa por trecho com muro')
+
+    # no lugar do muro que saiu, uma barreira na linha dele (que a etapa abaixo afasta da zebra)
+    for side in (1, -1):
+        line = []
+        for i, p in enumerate(placed):
+            if (i, side) not in kerb_open:
+                if line:
+                    final.append(line)
+                    line = []
+                continue
+            m_ = max(1, math.ceil(p['length'] / 0.5))
+            pts_ = [lateral(*point_on(p, p['length'] * j / m_), side * WALL_X) for j in range(m_ + 1)]
+            line += pts_[1:] if line else pts_
+        if line:
+            final.append(line)
+    # empurra para fora o que ficou perto demais de uma zebra (barreiras novas e antigas)
+    if kerbs:
+        def push(x, z):
+            """O ponto, afastado da pista até a distância que a zebra pede (e se mexeu)."""
+            d, lat, k = nearest(x, z)
+            sx, sz, yaw, s0 = samples[k][:4]
+            # s exato do ponto (o eixo é amostrado a cada 0,5): sem isso a barreira sai em degraus
+            s_ = s0 + (x - sx) * math.sin(yaw) + (z - sz) * math.cos(yaw)
+            side = 1 if lat > 0 else -1
+            need = kerb_need(side, s_)
+            if abs(lat) >= need:
+                return (x, z), False
+            return lateral(x, z, yaw, side * (need - abs(lat))), True
+
+        pushed = []
+        for w in final:
+            pts_ = dense(w, 0.5)
+            moved = [False] * len(pts_)
+            for j, (x, z) in enumerate(pts_):
+                pts_[j], moved[j] = push(x, z)
+            if any(moved):
+                # alisa o trecho mexido (e um pouco em volta) e empurra de novo: a barreira afastada
+                # sai sem dobrinhas, que com a luz de cada face apareciam como facetas
+                near_ = [any(moved[max(0, j - 8):j + 9]) for j in range(len(pts_))]
+                for _ in range(4):
+                    sm = list(pts_)
+                    for j in range(2, len(pts_) - 2):
+                        if near_[j]:
+                            sm[j] = (sum(p[0] for p in pts_[j - 2:j + 3]) / 5, sum(p[1] for p in pts_[j - 2:j + 3]) / 5)
+                    pts_ = [push(x, z)[0] if near_[j] else (x, z) for j, (x, z) in enumerate(sm)]
+            pushed.append(pts_)
+        final = pushed
+        runs = open_runs()
+        for kb in kerbs:
+            print(f'// zebra: lado {"esquerdo" if kb["side"] > 0 else "direito"}, s {kb["from"]:.1f} a {kb["to"]:.1f}')
+
     # ---------------------------------------------------------------- áreas de escape
     def grow(m, n, allowed=None):
         """Dilata a máscara n passos (vizinhos dos 8 lados), só dentro de allowed."""
@@ -996,6 +1217,10 @@ def main():
         x, z, yaw, s, i, h = samples[k]
         for side in (1, -1):
             if not is_open[(i, side)]:
+                continue
+            # onde o muro saiu só por causa de uma zebra, perto das pontas a barreira ainda está
+            # quase na linha do muro: o ponto a 5,5 cairia do outro lado dela
+            if (i, side) in kerb_open and kerb_need(side, s) < 6.0:
                 continue
             ex, ez = lateral(x, z, yaw, side * 5.5)
             ix, iz = int(round((ex - minx) / G)), int(round((ez - minz) / G))
@@ -1147,16 +1372,16 @@ def main():
         h = float(win.max()) if win.size else 0.0
         # junto da beira aberta da pista (na emenda com o muro dela) a barreira fica na altura do piso
         d, lat, k = nearest(x, z)
-        if d < 6.0 and open_at(k, 1 if lat > 0 else -1):
+        side = 1 if lat > 0 else -1
+        if kerbs and kerb_need(side, samples[k][3]) > WALL_X + 0.01 and d < 8.0:
+            # ao lado de uma zebra: na altura do piso dela (a grama mais alta perto, na rampa, é a de
+            # trás, e a barreira ficava acima da zebra); só a grama logo embaixo pode subir isso
+            win = hall[max(0, iz - 1):iz + 2, max(0, ix - 1):ix + 2]
+            return max(samples[k][5], float(win.max()) if win.size else 0.0)
+        if d < 6.0 and open_at(k, side):
             h = max(h, samples[k][5])
         return h
 
-    def dense(w, ds=1.0):
-        out = [w[0]]
-        for a, b_ in zip(w, w[1:]):
-            n = max(1, math.ceil(math.hypot(b_[0] - a[0], b_[1] - a[1]) / ds))
-            out += [(a[0] + (b_[0] - a[0]) * j / n, a[1] + (b_[1] - a[1]) * j / n) for j in range(1, n + 1)]
-        return out
 
     def thin3(pts, eps_xz=0.02, eps_h=0.02):
         """Tira os pontos que a reta entre os vizinhos já descreve (no plano e na altura)."""
@@ -1189,11 +1414,17 @@ def main():
         'comment': 'Gerado por tools/design_barriers.py. Lido por src/Track.ts e tools/make_assets.py. '
                    'open: lados da pista sem muro (side 1 = esquerda de quem dirige; from/to = distância desde a '
                    'largada). walls: barreiras (x, z, altura da grama ao lado; unidades do modelo). '
-                   'clearCells: células da grade sem árvores. terrain: grama elevada das áreas de escape ao lado '
+                   'kerbs: zebras (lado, trecho from/to, largura para fora da beira do asfalto em edge, '
+                   'comprimento do afinamento no começo e no fim, na mesma curva da barreira). clearCells: células da grade sem árvores. terrain: grama elevada das áreas de escape ao lado '
                    'das rampas, grade de alturas (linhas [iz, ix0, alturas]; x = x0 + ix * step). plateau: chão '
                    'elevado fora da pista, só visual (mesmo formato).',
         'open': [{'side': r['side'], 'from': round(r['from'], 3), 'to': round(r['to'], 3)} for r in runs],
         'walls': out_walls,
+        # a zebra ocupa todo o trecho em que a barreira se afasta, com a largura seguindo a mesma
+        # curva dela: cresce de lead_a até from e diminui de to até lead_b
+        'kerbs': [{'side': kb['side'], 'from': round(kb['lead_a'], 2), 'to': round(kb['lead_b'], 2), 'width': KERB_W,
+                   'taperIn': round(kb['from'] - kb['lead_a'], 2), 'taperOut': round(kb['lead_b'] - kb['to'], 2),
+                   'edge': KERB_EDGE} for kb in kerbs],
         'clearCells': cells,
         'terrain': {'x0': round(float(minx), 4), 'z0': round(float(minz), 4), 'step': G, 'rows': rows},
         'plateau': {'x0': round(float(minx), 4), 'z0': round(float(minz), 4), 'step': 2 * G, 'rows': prow},
@@ -1203,6 +1434,7 @@ def main():
         f.write(f'  "comment": {json.dumps(data["comment"], ensure_ascii=False)},\n')
         f.write('  "open": [\n' + ',\n'.join('    ' + json.dumps(r) for r in data['open']) + '\n  ],\n')
         f.write('  "walls": [\n' + ',\n'.join('    ' + json.dumps(w) for w in data['walls']) + '\n  ],\n')
+        f.write('  "kerbs": [\n' + ',\n'.join('    ' + json.dumps(k) for k in data['kerbs']) + '\n  ],\n')
         f.write(f'  "clearCells": {json.dumps(data["clearCells"])},\n')
         tr = data['terrain']
         f.write(f'  "terrain": {{"x0": {tr["x0"]}, "z0": {tr["z0"]}, "step": {tr["step"]}, "rows": [\n')
@@ -1244,6 +1476,12 @@ def main():
             d.line([(a * k, b_ * k) for a, b_ in q], fill=(40, 90, 255, 255) if is_open[(i, side)] else (255, 255, 255, 255), width=3)
     for w in final:
         d.line([(to_px(*q)[0] * k, to_px(*q)[1] * k) for q in w], fill=(255, 0, 220, 255), width=4)
+    total_s = sum(p['length'] for p in placed)
+    for kb in kerbs:
+        q = [to_px(*lateral(x, z, yaw, kb['side'] * (KERB_EDGE + KERB_W / 2))) for x, z, yaw, s_, _, _ in samples
+             if kb['from'] <= s_ <= kb['to'] or kb['from'] <= s_ + total_s <= kb['to']]
+        if len(q) > 1:
+            d.line([(a * k, b_ * k) for a, b_ in q], fill=(255, 40, 0, 255), width=5)
     over.alpha_composite(ov)
     over.convert('RGB').resize((W, H), Image.LANCZOS).save('tools/escape_overlay.jpg', quality=88)
     print('// tools/escape_overlay.jpg gravado')
