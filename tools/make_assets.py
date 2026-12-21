@@ -313,7 +313,7 @@ PROFILE = [
 GRAY = (140, 450)
 # Zebras (make_kerbs): as listras se repetem nesta ordem (branca, amarela, verde)
 KERB_COLORS = [WHITE, (208, 320), (368, 371)]
-KERB_STRIPE = 1.25  # comprimento de cada listra
+KERB_STRIPE = 1.25  # comprimento de cada listra, medido no meio da zebra (quase: cabe um número inteiro)
 KERB_STEP = 0.25  # passo ao longo da pista (curvas e afinamento redondos)
 KERB_LIFT = 0.025  # um fio acima do piso (e da base das barreiras ao lado das rampas)
 KERB_UNDER = 0.06  # entra um pouco sobre a beira do asfalto (sem fresta)
@@ -736,10 +736,6 @@ def make_kerbs(track_png):
             width, edge = kb['width'], kb['edge']
             t_in, t_out = kb.get('taperIn', kb.get('taper', 3.0)), kb.get('taperOut', kb.get('taper', 3.0))
             n = max(2, math.ceil((b - a) / KERB_STEP))
-            cuts = {a + (b - a) * j / n for j in range(n + 1)}
-            cuts |= {a + KERB_STRIPE * j for j in range(1, int((b - a) / KERB_STRIPE) + 1)}
-            cuts = sorted(c for c in cuts if a <= c <= b)
-
             def section(s):
                 t = max(0.0, min(1.0, (s - a) / t_in, (b - s) / t_out))
                 w = width * t * t * (3 - 2 * t)
@@ -750,9 +746,30 @@ def make_kerbs(track_png):
                 y = max(h, grass_h(xi, zi), grass_h(xo, zo)) + KERB_LIFT
                 return (xi, y, zi), (xo, y, zo), (lx, 0.0, lz), w
 
-            for j in range(len(cuts) - 1):
-                s0, s1 = cuts[j], cuts[j + 1]
-                color = KERB_COLORS[int(((s0 + s1) / 2 - a) // KERB_STRIPE) % len(KERB_COLORS)]
+            # as listras são medidas no meio da zebra, não no eixo da pista: por dentro de uma curva o
+            # caminho dela é bem mais curto (e por fora, mais longo), e as listras sairiam desiguais
+            grid = [a + (b - a) * j / n for j in range(n + 1)]
+            mids = [((i[0] + o[0]) / 2, (i[2] + o[2]) / 2) for i, o, _, _ in map(section, grid)]
+            along = [0.0]
+            for m0, m1 in zip(mids, mids[1:]):
+                along.append(along[-1] + math.dist(m0, m1))
+            # número inteiro de listras, para a última não sair cortada
+            count = max(1, round(along[-1] / KERB_STRIPE))
+            stripe = along[-1] / count
+            cuts = []  # (s, listra que começa ou continua ali)
+            k = 0
+            for j in range(n):
+                cuts.append((grid[j], k))
+                while k + 1 < count and (k + 1) * stripe < along[j + 1]:
+                    k += 1
+                    t = (k * stripe - along[j]) / (along[j + 1] - along[j])
+                    cuts.append((grid[j] + (grid[j + 1] - grid[j]) * t, k))
+            cuts.append((b, k))
+
+            for (s0, k0), (s1, _) in zip(cuts, cuts[1:]):
+                if s1 - s0 < 1e-6:
+                    continue
+                color = KERB_COLORS[k0 % len(KERB_COLORS)]
                 uv = (color[0] / 512, color[1] / 512)
                 i0, o0, l0, w0 = section(s0)
                 i1, o1, l1, w1 = section(s1)
