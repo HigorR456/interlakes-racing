@@ -76,7 +76,6 @@ SKETCHES = [
 KERB_SKETCH = 'tools/kerb_sketch.webp'
 KERB_EDGE = 4.5  # beira do asfalto (onde começava o muro da pista)
 KERB_W = 1.2  # largura da zebra, para fora da beira do asfalto
-KERB_TAPER = 3.0  # nas pontas a zebra afina até sumir (chanfro arredondado), neste comprimento
 KERB_GAP = 0.45  # folga entre a zebra e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
 KERB_LEAD = 8.0  # a barreira começa a se afastar este tanto antes da zebra (e volta depois dela)
 KERB_LEAD_MIN = 6.0  # se o muro que fica não deixa tanto, a zebra começa (ou termina) mais para dentro
@@ -999,6 +998,17 @@ def main():
     # ela passa, a barreira (ou o muro da pista, que vira barreira) se afasta para dar lugar a ela:
     # começa a abrir KERB_LEAD antes, em curva suave, e volta do mesmo jeito depois.
     kerbs = find_kerbs(samples, S)
+    # duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só (a barreira
+    # não chega a voltar entre elas, e as pontas das zebras ficariam uma em cima da outra)
+    merged = []
+    for kb in sorted(kerbs, key=lambda k: (k['side'], k['from'])):
+        last = merged[-1] if merged and merged[-1]['side'] == kb['side'] else None
+        if last and kb['from'] - last['to'] < 2 * KERB_LEAD:
+            last['to'] = max(last['to'], kb['to'])
+            print(f'// zebras juntas: lado {"esquerdo" if kb["side"] > 0 else "direito"}, até s {kb["to"]:.1f}')
+        else:
+            merged.append(dict(kb))
+    kerbs = sorted(merged, key=lambda k: k['from'])
     kerb_open = set()  # (peça, lado) que perderam o muro por causa de uma zebra
 
     def kerb_need(side, s):
@@ -1405,12 +1415,15 @@ def main():
                    'open: lados da pista sem muro (side 1 = esquerda de quem dirige; from/to = distância desde a '
                    'largada). walls: barreiras (x, z, altura da grama ao lado; unidades do modelo). '
                    'kerbs: zebras (lado, trecho from/to, largura para fora da beira do asfalto em edge, '
-                   'comprimento do afinamento nas pontas). clearCells: células da grade sem árvores. terrain: grama elevada das áreas de escape ao lado '
+                   'comprimento do afinamento no começo e no fim, na mesma curva da barreira). clearCells: células da grade sem árvores. terrain: grama elevada das áreas de escape ao lado '
                    'das rampas, grade de alturas (linhas [iz, ix0, alturas]; x = x0 + ix * step). plateau: chão '
                    'elevado fora da pista, só visual (mesmo formato).',
         'open': [{'side': r['side'], 'from': round(r['from'], 3), 'to': round(r['to'], 3)} for r in runs],
         'walls': out_walls,
-        'kerbs': [{'side': kb['side'], 'from': kb['from'], 'to': kb['to'], 'width': KERB_W, 'taper': KERB_TAPER,
+        # a zebra ocupa todo o trecho em que a barreira se afasta, com a largura seguindo a mesma
+        # curva dela: cresce de lead_a até from e diminui de to até lead_b
+        'kerbs': [{'side': kb['side'], 'from': round(kb['lead_a'], 2), 'to': round(kb['lead_b'], 2), 'width': KERB_W,
+                   'taperIn': round(kb['from'] - kb['lead_a'], 2), 'taperOut': round(kb['lead_b'] - kb['to'], 2),
                    'edge': KERB_EDGE} for kb in kerbs],
         'clearCells': cells,
         'terrain': {'x0': round(float(minx), 4), 'z0': round(float(minz), 4), 'step': G, 'rows': rows},

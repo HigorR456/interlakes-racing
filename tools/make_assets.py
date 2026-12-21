@@ -369,7 +369,7 @@ GRAY = (140, 450)
 KERB_COLORS = [(368, 371), (368, 499)]
 KERB_STRIPE = 1.25  # comprimento de cada listra
 KERB_STEP = 0.25  # passo ao longo da pista (curvas e afinamento redondos)
-KERB_LIFT = 0.012  # um fio acima do piso
+KERB_LIFT = 0.025  # um fio acima do piso (e da base das barreiras ao lado das rampas)
 KERB_UNDER = 0.06  # entra um pouco sobre a beira do asfalto (sem fresta)
 KERB_SKIRT = 0.08  # saia na beira de fora, até abaixo do chão
 
@@ -770,8 +770,8 @@ def make_kerbs(track_png):
     beira do asfalto, num modelo só em coordenadas absolutas (como as barreiras).
 
     Cada zebra vai de 'from' a 'to' (distância desde a largada) e tem 'width' de largura a partir de
-    'edge' (a beira do asfalto). Nas pontas ela afina até sumir ao longo de 'taper', numa curva suave
-    (começa e termina sem quina). Fica na altura do piso da pista (ou da grama elevada ao lado, se for
+    'edge' (a beira do asfalto). No começo ela cresce ao longo de 'taperIn' e no fim diminui ao longo
+    de 'taperOut', na mesma curva suave (smoothstep) com que a barreira se afasta dela. Fica na altura do piso da pista (ou da grama elevada ao lado, se for
     mais alta), um fio acima dele, com uma saia na beira de fora até um pouco abaixo do chão.
     """
     import sys
@@ -812,14 +812,15 @@ def make_kerbs(track_png):
 
         for kb in kerbs:
             side, a, b = kb['side'], kb['from'], kb['to']
-            width, taper, edge = kb['width'], kb['taper'], kb['edge']
+            width, edge = kb['width'], kb['edge']
+            t_in, t_out = kb.get('taperIn', kb.get('taper', 3.0)), kb.get('taperOut', kb.get('taper', 3.0))
             n = max(2, math.ceil((b - a) / KERB_STEP))
             cuts = {a + (b - a) * j / n for j in range(n + 1)}
             cuts |= {a + KERB_STRIPE * j for j in range(1, int((b - a) / KERB_STRIPE) + 1)}
             cuts = sorted(c for c in cuts if a <= c <= b)
 
             def section(s):
-                t = max(0.0, min(1.0, (s - a) / taper, (b - s) / taper))
+                t = max(0.0, min(1.0, (s - a) / t_in, (b - s) / t_out))
                 w = width * t * t * (3 - 2 * t)
                 x, z, yaw, h = at(s)
                 lx, lz = math.cos(yaw) * side, -math.sin(yaw) * side
