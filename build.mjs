@@ -1,7 +1,7 @@
 import {build} from 'esbuild';import fs from 'fs';
 const D='./assets/';const T={glb:'model/gltf-binary',png:'image/png',ogg:'audio/ogg'};
 const png0=fs.readFileSync(D+'Textures/colormap.png');
-const pngT=fs.readFileSync(D+'Textures/colormap-track.png'); // zebra verde/amarela e linha lateral azul, só nas peças track-*
+const pngT=fs.readFileSync(D+'Textures/colormap-track.png'); // cores da pista e da zebra, só nas peças track-*
 function embed(b,png){ // coloca a textura dentro do próprio .glb (modelos que já a trazem embutida ficam como estão)
  const jl=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+jl));const bl=b.readUInt32LE(20+jl);
  if(j.images&&j.images[0]&&j.images[0].bufferView!==undefined)return b;

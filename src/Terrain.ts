@@ -71,8 +71,7 @@ function touchesTerrain(minX: number, minZ: number, maxX: number, maxZ: number):
  * Subdivide os triângulos que tocam a baixada até nenhuma aresta passar de `maxEdge` na
  * horizontal (o relevo só muda com x e z, então troncos e muros não precisam ser picados).
  * Sem frestas: cada aresta é cortada em 2^k pedaços iguais, com k tirado só do comprimento dela,
- * e o triângulo é partido ao meio pela aresta que ainda tem mais pedaços até nenhuma ter mais de
- * um. Dois triângulos vizinhos cortam a aresta comum nos mesmos pontos, qualquer que seja a ordem.
+ * e o triângulo é partido ao meio pela aresta mais longa até nenhuma passar de `maxEdge`. Dois triângulos vizinhos cortam a aresta comum nos mesmos pontos, qualquer que seja a ordem.
  * Todos os atributos (posição, normal, uv, ...) são interpolados.
  */
 function subdivide(geo: BufferGeometry, maxEdge: number): BufferGeometry {
@@ -115,26 +114,26 @@ function subdivide(geo: BufferGeometry, maxEdge: number): BufferGeometry {
       pos.getX(a) * w[0] + pos.getX(b) * w[1] + pos.getX(c) * w[2],
       pos.getZ(a) * w[0] + pos.getZ(b) * w[1] + pos.getZ(c) * w[2],
     ];
-    const pieces = (p: number[], q: number[]): number => {
+    const len = (p: number[], q: number[]): number => {
       const [px, pz] = xz(p);
       const [qx, qz] = xz(q);
-      const l = Math.hypot(px - qx, pz - qz);
 
-      return l <= maxEdge ? 1 : 2 ** Math.ceil(Math.log2(l / maxEdge) - 1e-9);
+      return Math.hypot(px - qx, pz - qz);
     };
     const mid = (p: number[], q: number[]): number[] => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
     const split = (p: number[], q: number[], r: number[], depth: number): void => {
-      const n = [pieces(p, q), pieces(q, r), pieces(r, p)];
+      const n = [len(p, q), len(q, r), len(r, p)];
       const m = Math.max(...n);
 
-      if (m === 1 || depth > 24) {
+      if (m <= maxEdge * (1 + 1e-9) || depth > 24) {
         emit(p);
         emit(q);
         emit(r);
 
         return;
       }
-      // parte pela aresta com mais pedaços, mantendo a orientação do triângulo
+      // parte a aresta mais longa ao meio, mantendo a orientação do triângulo (partir outra, no
+      // empate, deixava triângulos quase sem largura, que apareciam como riscos no asfalto)
       if (n[0] === m) {
         const s = mid(p, q);
 
