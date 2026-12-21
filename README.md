@@ -28,12 +28,27 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 | `src/racing.example.ts` | Monta a cena, o sol e as sombras, e roda o laço do jogo (`frame`) |
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
+| `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Controls.ts`, `src/TouchJoystick.ts` | Teclado, controle e toque (o joystick é HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
+
+## Organização de `assets/`
+
+Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo como chave (`loadModel('track-straight')`), então os nomes não podem se repetir entre pastas.
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `assets/models/track/` | peças da pista (`track-*`) |
+| `assets/models/decoration/` | cenário gerado: lagos, prédio, tendas, floresta, terreno |
+| `assets/models/vehicles/` | carros pilotáveis e caminhões (`vehicle-truck-*`) |
+| `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
+| `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
+| `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
+| `assets/audio/` | motor, derrapagem e impacto |
 
 ## Física do carro
 
@@ -66,7 +81,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building` | prédio branco com janelas pretas |
 
-A zebra (verde e amarela) e a linha lateral (azul clara) vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`.
+No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
 
 As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
 
@@ -80,31 +95,34 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 |---|---|
 | `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Só vale para peças no chão |
 | `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (modelo `track-barriers`, mesmo perfil do muro da pista, sobre uma base de concreto onde a grama está elevada) |
+| `kerbs` | zebras: `side`, trecho `from`/`to`, largura `width` para fora da beira do asfalto (`edge`) e comprimento do afinamento no começo e no fim (`taperIn`/`taperOut`, a mesma curva com que a barreira se afasta); vira o modelo `track-kerbs` |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
 | `terrain` | altura da grama das áreas de escape junto às rampas e ao elevado (grade de 0,5 unidade); vira o modelo `decoration-escape-terrain` e um piso de colisão |
 | `plateau` | chão elevado fora da pista, além dos muros e barreiras (grade de 1 unidade); vira o modelo `decoration-plateau`, só visual. As células de decoração em cima dele sobem junto |
 
+### Zebras
+
+As zebras (listras branca, amarela e verde, nessa ordem, em `KERB_COLORS`, todas com cerca de 1,25 de comprimento, medido ao longo da própria zebra, também nas curvas) ficam do lado de fora do asfalto, nos trechos riscados de vermelho no print `tools/kerb_sketch.webp`: cada risco só diz o lado, o começo e o fim. Onde havia muro da pista, ele sai e uma barreira toma o lugar dele. Essa barreira, e qualquer barreira antiga perto demais, se afasta para dar lugar à zebra: começa a abrir 8 unidades antes do trecho riscado (`KERB_LEAD`), em curva suave, e volta do mesmo jeito depois. A zebra acompanha a barreira em todo esse caminho: nasce fina onde a barreira começa a abrir, cresce na mesma curva até 1,2 de largura a partir da beira do asfalto e diminui do mesmo jeito no fim (`taperIn`/`taperOut`). Se o muro que fica (elevado, largada) não deixa ao menos 6 unidades para a transição (`KERB_LEAD_MIN`), o trecho riscado encolhe. Duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só. Ao lado das rampas ela fica na altura da grama elevada. A zebra é rente ao piso: o carro passa por cima sem degrau e anda nela como no asfalto (`isOnGrass` em `src/racing.example.ts` conta a largura da zebra de cada lado, que vem em `track.path`). A barreira afastada é alisada (sem facetas), fica a 0,45 da zebra (`KERB_GAP`, espaço para a base de concreto) e, ao lado das rampas, na altura do piso da zebra.
+
 As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve-r{raio}-{l,r}-open-{l,r,lr}`.
+
+### Relevo
+
+Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta deles, e a pista, a grama, as árvores, as barracas e as barreiras descem junto. O relevo vem de `src/terrain.json` (gerado por `tools/design_terrain.py`), uma grade de alturas de 1 unidade do modelo; fora dela o chão é plano. A parte alta (o trecho elevado, as rampas e o chão elevado) fica como estava: perto dela o relevo vai a zero aos poucos.
+
+- **Suave:** a pista desce no máximo 15% para frente e 13% de lado, e nenhuma crista é fechada a ponto de tirar o carro do chão na velocidade máxima.
+- **Lagos:** a água fica no ponto mais baixo da baixada. A altura dela é a do chão mais baixo no anel em volta do lago (`SHORE_LOOK`); o chão em volta é rebaixado até essa altura (sem cavar perto da parte alta, e com a quina do barranco arredondada por `SHORE_SOFT`), a margem fica plana até `SHORE_FLAT` e o fundo afunda `LAKE_DIP` abaixo da água, então o contorno da água nunca fica por cima do barranco.
+- **Visual:** `applyTerrain` (em `src/Terrain.ts`) subdivide as peças que tocam a baixada (arestas de até 1,35 na horizontal; na decoração longe do asfalto, até 5) e sobe ou desce cada vértice, inclinando a normal junto. Os cortes de cada aresta dependem só do comprimento dela, então peças vizinhas não abrem frestas. Os lagos descem inteiros, com a água plana. O chão visual fica 2,5 cm abaixo do asfalto e o chão elevado (`decoration-plateau`) desce `PLATEAU_SINK`, para nenhuma grama aparecer por cima da pista onde o chão é curvo.
+- **Física:** o chão inteiro é uma malha só (`floorMesh`): a grade do relevo e, em volta, um anel plano até a borda do mapa, sem emenda entre os dois. Debaixo do elevado e da grama elevada o chão desce um pouco (`coveredFloor`), para não brotar pelo piso de cima, mas só onde esse piso está a mais de `COVER_MIN` do chão: no pé das rampas os dois ficam rentes, sem beirada onde o carro bata ao sair pelo lado. Cada muro é uma caixa só por trecho, inclinada com o chão, e os pisos do elevado (11 vértices de uma beira à outra) e da grama elevada também somam o relevo.
+- **Som:** a batida toca em todo contato novo com um muro. No chão, só no pouso depois de um pulo de verdade (0,2 s no ar e queda acima de 2,5 m/s), com o volume pela velocidade de queda; desgrudar por um instante no relevo não faz barulho nem corta a direção.
+- **Carro:** inclina para frente e de lado com o chão sob ele (só visual); as marcas de pneu e a fumaça ficam na altura do chão de cada roda.
 
 ### Ferramentas
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`.
-- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
+- `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados (e as zebras, de `tools/kerb_sketch.webp`) e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; vermelho: zebras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
+- `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo sobre o print, com uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.
+
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.
-
-
-## Organização de `assets/`
-
-Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo como chave (`loadModel('track-straight')`), então os nomes não podem se repetir entre pastas.
-
-| Pasta | Conteúdo |
-| --- | --- |
-| `assets/models/track/` | peças da pista (`track-*`) |
-| `assets/models/decoration/` | cenário gerado: lagos, prédio, tendas, floresta, terreno |
-| `assets/models/vehicles/` | carros pilotáveis e caminhões (`vehicle-truck-*`) |
-| `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
-| `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
-| `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
-| `assets/audio/` | motor, derrapagem e impacto |
