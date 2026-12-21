@@ -66,7 +66,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building` | prédio branco com janelas pretas |
 
-A zebra (verde e amarela) e a linha lateral (azul clara) vêm da paleta `assets/Textures/colormap-track.png`, usada só pelas peças `track-*`.
+A zebra (verde e amarela) e a linha lateral (azul clara) vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`.
 
 As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
 
@@ -93,3 +93,18 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédio. Os contornos dos lagos e a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.
+
+
+## Organização de `assets/`
+
+Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo como chave (`loadModel('track-straight')`), então os nomes não podem se repetir entre pastas.
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `assets/models/track/` | peças da pista (`track-*`) |
+| `assets/models/decoration/` | cenário gerado: lagos, prédio, tendas, floresta, terreno |
+| `assets/models/vehicles/` | carros pilotáveis e caminhões (`vehicle-truck-*`) |
+| `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
+| `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
+| `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
+| `assets/audio/` | motor, derrapagem e impacto |
