@@ -9,8 +9,11 @@
 #hud{position:fixed;left:12px;top:12px;width:192px;padding:10px 14px;background:#00000080;border-radius:12px;pointer-events:none;user-select:none;font-variant-numeric:tabular-nums}
 #hud .row{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;line-height:18px}
 #hud .label{font-size:11px;letter-spacing:1.4px;opacity:.7}#hud .current{font-size:26px;line-height:34px;margin-bottom:2px}
-.joy-ring,.joy-knob{position:fixed;left:0;top:0;border-radius:50%;pointer-events:none}.joy-ring[hidden],.joy-knob[hidden]{display:none}
-.joy-ring{width:140px;height:140px;background:#ffffff14;box-shadow:inset 0 0 0 2px #ffffff40}.joy-knob{width:60px;height:60px;background:#fff6}</style></head><body>
-<div id="loading">Carregando a pista…</div><div id="hint" hidden><span>Clique na tela e dirija com WASD ou as setas. No celular, arraste o dedo.</span></div>
+.touch-pair{position:fixed;bottom:24px;display:none;gap:10px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}.touch .touch-pair{display:flex}
+.touch-steer{left:14px}.touch-pedals{right:14px}
+.touch-btn{width:clamp(62px,20vw,92px);height:clamp(62px,20vw,92px);box-sizing:border-box;display:grid;place-items:center;border-radius:22px;background:#0006;border:2px solid #ffffff59}
+.touch-btn svg{width:52%;fill:#fff;pointer-events:none}.touch-btn.brake{background:#b3261e8c}.touch-btn.gas{background:#1b7f3b8c}.touch-btn.down{background:#ffffff8c;border-color:#fff;transform:scale(.94)}
+.touch #hint{top:38%;bottom:auto}#hint .on-touch,.touch #hint .on-keys{display:none}.touch #hint .on-touch{display:inline-block}</style></head><body>
+<div id="loading">Carregando a pista…</div><div id="hint" hidden><span class="on-keys">Clique na tela e dirija com WASD ou as setas.</span><span class="on-touch">Vire com os botões da esquerda; freie e acelere com os da direita.</span></div>
 <script>addEventListener('unhandledrejection',e=>{var l=document.getElementById('loading');if(l)l.textContent='O jogo não carregou: '+(e.reason&&e.reason.message||e.reason)})</script>
 <script type="module">/*JS*/</script></body></html>

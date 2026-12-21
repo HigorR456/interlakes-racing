@@ -18,7 +18,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 ## Controles
 
 - **Teclado:** WASD ou setas.
-- **Celular:** arraste o dedo. Para os lados vira, para baixo dá ré, e o resto acelera.
+- **Celular:** botões na tela. À esquerda ficam os de virar; à direita, o de frear (que também dá ré) e o de acelerar. Só aparecem em telas de toque.
 - O controle (gamepad) é ignorado quando o navegador o bloqueia, como no app do Claude.
 
 ## Estrutura
@@ -30,7 +30,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
-| `src/Controls.ts`, `src/TouchJoystick.ts` | Teclado, controle e toque (o joystick é HTML) |
+| `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `sound`) |

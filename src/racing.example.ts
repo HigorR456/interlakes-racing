@@ -38,7 +38,7 @@ import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
-import { TouchJoystick } from './TouchJoystick';
+import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
 import { MAX_SPEED, Vehicle } from './Vehicle';
@@ -328,9 +328,7 @@ const lapTimer = new LapTimer(track);
 
 document.body.appendChild(lapTimer.container);
 
-const joystick = new TouchJoystick(renderer.domElement);
-
-const controls = new Controls(joystick);
+const controls = new Controls(new TouchButtons(renderer.domElement));
 
 // -- FX --
 

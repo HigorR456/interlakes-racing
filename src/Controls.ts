@@ -1,4 +1,4 @@
-import type { TouchJoystick } from './TouchJoystick';
+import type { TouchButtons } from './TouchButtons';
 
 export interface ControlsState {
   x: number;
@@ -9,10 +9,10 @@ export interface ControlsState {
 export class Controls {
   private readonly _keys: Record<string, boolean> = Object.create(null);
   private _padsAllowed = true;
-  private readonly _joystick: TouchJoystick | null;
+  private readonly _buttons: TouchButtons | null;
 
-  constructor(joystick: TouchJoystick | null = null) {
-    this._joystick = joystick;
+  constructor(buttons: TouchButtons | null = null) {
+    this._buttons = buttons;
 
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
@@ -61,21 +61,12 @@ export class Controls {
       break;
     }
 
-    const touchActive = false;
-
-    if (this._joystick && this._joystick.touchActive) {
-      const jx = this._joystick.dirX;
-      const jy = this._joystick.dirY;
-      const mag = Math.sqrt(jx * jx + jy * jy);
-
-      if (mag > 0.15) {
-// Câmera atrás do carro: lado vira, para baixo dá ré, o resto acelera.
-        x = jx;
-        z = jy > 0.6 ? -1 : 1;
-        }
+    if (this._buttons) {
+      if (this._buttons.x !== 0) x = this._buttons.x;
+      if (this._buttons.z !== 0) z = this._buttons.z;
     }
 
-    return { x, z, touchActive };
+    return { x, z, touchActive: false };
   }
 
   private readonly _onKeyDown = (e: KeyboardEvent): void => {
