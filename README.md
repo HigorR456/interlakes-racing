@@ -26,7 +26,7 @@ Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, colo
 O céu é um cubo de seis imagens. Para pôr um novo:
 
 1. Crie uma pasta em `assets/skyboxes/` com `px`, `nx`, `py`, `ny`, `pz` e `nz` (`.png`, `.jpg` ou `.webp`), quadradas e do mesmo tamanho, no layout de cruz padrão: `nx pz px nz` na fileira do meio, `py` acima de `pz` e `ny` abaixo.
-2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
+2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina, quanto a luz puxa para essa cor (`lightTint`, de 0 a 1) e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
 
 Ele aparece sozinho no menu. O primeiro da lista é o céu com que o jogo começa. Trocar de céu no menu vale na hora, sem recomeçar a corrida.
 
@@ -85,7 +85,7 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 
 ## Sombras
 
-Um único mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
+Um único mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. As cores das luzes puxam para a cor da neblina do céu escolhido, sem mudar o brilho (`lightTint` em `src/Skies.ts`). As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
 
 ## Pista
 

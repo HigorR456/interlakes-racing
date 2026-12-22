@@ -83,8 +83,10 @@ modelNames.forEach((key, i) => {
 
 const scene = new Scene();
 
-// Luz do céu e do chão: céu nublado frio sobre chão com tom de grama.
-scene.add(new HemisphereLight(0xc8d8e8, 0x7a8a5a, SKY_INTENSITY));
+// Luz do céu e do chão. As cores das luzes vêm do céu escolhido (applySky, em Skies.ts).
+const ambient = new HemisphereLight(0xffffff, 0xffffff, SKY_INTENSITY);
+
+scene.add(ambient);
 
 const camera = new PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 200);
 
@@ -101,14 +103,14 @@ const trackCZ = (track.bounds.minZ + track.bounds.maxZ) / 2;
 //
 // Um sol direcional. A luz do céu (HemisphereLight) já foi posta na cena acima.
 
-const sun = new DirectionalLight(0xfff4e0, SUN_INTENSITY);
+const sun = new DirectionalLight(0xffffff, SUN_INTENSITY);
 
 // SOMBRA SIMPLES: um único mapa fixo sobre a pista inteira. Não segue a câmera, então não há
 // grade de sombras se movendo nem divisão entre cascatas, e nada pisca.
 const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
 
 // Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
-applySky(scene, SKIES[0], skyTexture, SUN_DIR);
+applySky(scene, SKIES[0], skyTexture, SUN_DIR, sun, ambient);
 
 let wantedSky = SKIES[0];
 
@@ -125,7 +127,7 @@ async function changeSky(sky: SkySpec): Promise<void> {
 
   const previous = scene.background as CubeTexture;
 
-  applySky(scene, sky, texture, SUN_DIR);
+  applySky(scene, sky, texture, SUN_DIR, sun, ambient);
   previous.dispose();
 }
 
