@@ -35,7 +35,8 @@ export class LapTimer {
   public readonly container: HTMLElement;
 
   private readonly _track: BuiltTrack;
-  private readonly _storageKey = `${STORAGE_PREFIX}default`;
+  // um nome por traçado: ao mudar a pista, troque-o (os tempos do traçado antigo não valem no novo)
+  private readonly _storageKey = `${STORAGE_PREFIX}long`;
 
   private _lap = 1;
   private _bestLap: number | null;

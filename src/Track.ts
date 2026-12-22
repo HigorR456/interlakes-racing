@@ -1,4 +1,4 @@
-import type { Object3D } from 'three';
+import type { BufferGeometry, Mesh, Object3D } from 'three';
 import { Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
@@ -24,6 +24,11 @@ const GROUND_TOP = -0.115;
 const PIECE_LEN = 10;
 /** Cada módulo de curva gira 7,5°. Tem de ser igual a CURVE_STEP em tools/make_assets.py. */
 const CURVE_STEP_DEG = 7.5;
+
+/** Em quantos módulos (de ~7,5°) uma curva de `turn` graus é dividida. Igual a modules() em tools/design_track.py. */
+function curveModules(turn: number): number {
+  return Math.max(1, Math.round(Math.abs(turn) / CURVE_STEP_DEG));
+}
 /** Raios do catálogo de curvas (eixo da pista), em unidades do modelo. */
 export type CurveRadius = 8 | 12 | 18 | 26 | 36;
 type Slope = 'up' | 'down';
@@ -33,8 +38,9 @@ type Slope = 'up' | 'down';
  * retas podem ficar em qualquer ângulo (diagonais sem "escadinha") e as curvas têm vários raios.
  *
  *   straight   reta de qualquer comprimento (modelo track-straight, esticado ou repetido)
- *   curve      curva de raio `radius`; `turn` em graus, múltiplo de 7,5. Positivo vira à esquerda.
- *              É montada com módulos track-curve-r{raio}-{l|r} de 7,5° cada.
+ *   curve      curva de raio `radius`; `turn` em graus. Positivo vira à esquerda. É montada
+ *              com módulos track-curve-r{raio}-{l|r} de 7,5° cada; se `turn` não é múltiplo de
+ *              7,5, todos abrem ou fecham um pouquinho (bendModule).
  *   finish     largada (10 de comprimento)
  *   high       peça elevada (ELEV acima do chão), com base de concreto
  *   slope      peça de rampa ('up' sobe do chão ao elevado, 'down' desce). Peças seguidas com o
@@ -98,15 +104,26 @@ function plateauHeight(x: number, z: number): number {
   return (at(ix, iz) * (1 - u) + at(ix + 1, iz) * u) * (1 - v) + (at(ix, iz + 1) * (1 - u) + at(ix + 1, iz + 1) * u) * v;
 }
 
-/** Menor altura do chão elevado num quadrado de meio-lado `half` (o modelo fica todo por baixo da grama). */
-function plateauMin(x: number, z: number, half: number): number {
-  let h = Infinity;
+/** Menor e maior altura do chão elevado num quadrado de meio-lado `half`. */
+function plateauRange(x: number, z: number, half: number): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
 
   for (let i = -2; i <= 2; i++) {
-    for (let k = -2; k <= 2; k++) h = Math.min(h, plateauHeight(x + (i * half) / 2, z + (k * half) / 2));
+    for (let k = -2; k <= 2; k++) {
+      const h = plateauHeight(x + (i * half) / 2, z + (k * half) / 2);
+
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
   }
 
-  return h;
+  return [lo, hi];
+}
+
+/** Menor altura do chão elevado no quadrado (o modelo fica todo por baixo da grama). */
+function plateauMin(x: number, z: number, half: number): number {
+  return plateauRange(x, z, half)[0];
 }
 
 const CLEAR_CELLS = new Set((barriers.clearCells as [number, number][]).map(([x, z]) => `${x},${z}`));
@@ -194,8 +211,8 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
 
     if (p.piece === 'curve') {
       const sign = p.turn > 0 ? 1 : -1;
-      const steps = Math.round(Math.abs(p.turn) / CURVE_STEP_DEG);
-      const a = CURVE_STEP_DEG * DEG;
+      const steps = curveModules(p.turn);
+      const a = (Math.abs(p.turn) / steps) * DEG;
 
       for (let i = 0; i < steps; i++) {
         placed.push({ ...base, kind: 'curve', x, z, yaw, length: p.radius * a, radius: p.radius, sign, angle: a });
@@ -230,7 +247,7 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
   const slopes: (Slope | undefined)[] = [];
 
   for (const p of TRACK_PIECES) {
-    const n = p.piece === 'curve' ? Math.round(Math.abs(p.turn) / CURVE_STEP_DEG) : p.piece === 'straight' ? Math.max(1, Math.round(p.length / PIECE_LEN)) : 1;
+    const n = p.piece === 'curve' ? curveModules(p.turn) : p.piece === 'straight' ? Math.max(1, Math.round(p.length / PIECE_LEN)) : 1;
     const slope = p.piece === 'finish' ? undefined : p.slope;
 
     for (let i = 0; i < n; i++) slopes.push(slope);
@@ -362,6 +379,51 @@ function placeModel(
   return root;
 }
 
+/**
+ * Abre ou fecha um módulo de curva (7,5°) para o ângulo da peça, girando cada vértice em volta do
+ * centro da curva: o raio e o perfil não mudam. `cache` reaproveita a geometria entre peças iguais.
+ */
+function bendModule(root: Object3D, p: PlacedPiece, cache: Map<string, BufferGeometry>): void {
+  const k = p.angle / (CURVE_STEP_DEG * DEG);
+
+  if (Math.abs(k - 1) < 1e-6) return;
+  const cx = p.sign * p.radius;
+
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+
+    if (!mesh.isMesh) return;
+    const key = `${mesh.geometry.uuid},${k.toFixed(5)}`;
+    let geo = cache.get(key);
+
+    if (!geo) {
+      geo = mesh.geometry.clone();
+      const pos = geo.attributes.position;
+      const nor = geo.attributes.normal;
+
+      for (let i = 0; i < pos.count; i++) {
+        const rx = p.sign * (cx - pos.getX(i));
+        const rz = pos.getZ(i);
+        const r = Math.hypot(rx, rz);
+        const phi = Math.atan2(rz, rx);
+
+        pos.setX(i, cx - p.sign * r * Math.cos(phi * k));
+        pos.setZ(i, r * Math.sin(phi * k));
+        const yaw = p.sign * phi * (k - 1);
+        const nx = nor.getX(i);
+        const nz = nor.getZ(i);
+
+        nor.setX(i, nx * Math.cos(yaw) + nz * Math.sin(yaw));
+        nor.setZ(i, nz * Math.cos(yaw) - nx * Math.sin(yaw));
+      }
+      geo.computeBoundingBox();
+      geo.computeBoundingSphere();
+      cache.set(key, geo);
+    }
+    mesh.geometry = geo;
+  });
+}
+
 export interface DeckMesh {
   positions: number[];
   indices: number[];
@@ -434,6 +496,8 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   if (gap > 0.05) console.warn(`A pista não fecha: sobra ${gap.toFixed(3)} unidades entre o fim e a largada.`);
 
+  const bent = new Map<string, BufferGeometry>();
+
   for (const p of placed) {
     // cada rampa é um modelo só, colocado na entrada da primeira peça dela
     if (p.ramp && p.rampS0 > 0) continue;
@@ -446,7 +510,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     }
 
     if (p.kind === 'curve' || p.ramp) {
-      placeModel(source, trackGroup, p.x, 0.5, p.z, p.yaw);
+      const m = placeModel(source, trackGroup, p.x, 0.5, p.z, p.yaw);
+
+      if (!p.ramp) bendModule(m, p, bent);
     } else {
       // reta e largada têm o centro na origem do modelo
       const [fx, fz] = fwd(p.yaw);
@@ -575,12 +641,14 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
     if (dist <= 1) {
       const h = pseudoHash(gx, gz);
+      const [plateauLo, plateauHi] = plateauRange(px, pz, CELL_RAW / 2);
       const truck = truckCells.get(`${gx},${gz}`);
 
       if (truck) {
         key = 'decoration-tents';
         yawQuarters = truck.tentQuarters;
-      } else if (h % 11 === 0) {
+      } else if (h % 11 === 0 && plateauHi - plateauLo < 0.02) {
+        // barraca só em chão elevado plano: na descida ao lado da rampa a grama cobriria o piso dela
         key = 'decoration-tents';
         yawQuarters = h % 4;
       } else {
