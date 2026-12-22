@@ -28,12 +28,12 @@ sys.path.insert(0, 'tools')
 import design_barriers as db  # noqa: E402
 import design_track as dt  # noqa: E402
 
-HALF = 3.0  # meia largura do asfalto (a pista principal tem 4,5)
+HALF = 2.0  # meia largura do asfalto (a pista principal tem 4,5)
 WALL = HALF + 0.25  # eixo das barreiras
 MAIN_EDGE, MAIN_WALL = 4.5, 4.75  # beira do asfalto e eixo do muro da pista principal
 R_IN = 33.0
 BEND_AT, R_BEND = 87.7, 10.0
-BUMP_CLEAR = 9.0  # distância do eixo da pista principal ao dos boxes no bico do meio
+BUMP_CLEAR = 8.0  # distância do eixo da pista principal ao dos boxes no bico do meio
 R_OUT = 40.0
 DESCENT = 80.0
 # Pátio: 7 boxes (células do modelo decoration-tents, de 10 x 10, em escala CELL / 10)

@@ -15,6 +15,8 @@ const CELL_RAW = 9.99;
 /** Quanto o chão elevado (decoration-plateau) fica abaixo da altura dele, em unidades do modelo. */
 const PLATEAU_SINK = 0.03;
 const GRID_SCALE = 0.75;
+/** Linha de largada: distância do meio da peça `finish`, para a frente (como em tools/make_assets.py). */
+const FINISH_LINE = 3.7;
 
 // Altura dos trechos elevados, em unidades do modelo. Tem de ser igual a ELEV em tools/make_assets.py.
 const ELEV = 3.0;
@@ -679,7 +681,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     x: (finish.x + (ffx * finish.length) / 2) * GRID_SCALE,
     z: (finish.z + (ffz * finish.length) / 2) * GRID_SCALE,
   };
-  const finishCenter = new Vector3(finishWorld.x, 0, finishWorld.z);
+  // a linha fica logo à frente do grid, onde o carro nasce
+  const lineAt = FINISH_LINE * GRID_SCALE;
+  const finishCenter = new Vector3(finishWorld.x + ffx * lineAt, 0, finishWorld.z + ffz * lineAt);
   const finishForward = new Vector3(ffx, 0, ffz);
   const finishRight = new Vector3(finishForward.z, 0, -finishForward.x);
 

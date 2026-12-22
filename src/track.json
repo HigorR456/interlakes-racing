@@ -11,8 +11,8 @@
     {"piece": "straight", "length": 16.526, "slope": "down"},
     {"piece": "curve", "radius": 26, "turn": 50.69471, "slope": "down"},
     {"piece": "curve", "radius": 26, "turn": 43.45261},
-    {"piece": "straight", "length": 46.126},
-    {"piece": "straight", "length": 48.517},
+    {"piece": "straight", "length": 37.706},
+    {"piece": "straight", "length": 56.937},
     {"piece": "curve", "radius": 8, "turn": 93.35268},
     {"piece": "straight", "length": 22.342},
     {"piece": "curve", "radius": 18, "turn": 67.5},
@@ -38,7 +38,7 @@
     {"piece": "straight", "length": 18.331, "slope": "up"},
     {"piece": "curve", "radius": 36, "turn": 57.58859, "slope": "up"},
     {"piece": "straight", "length": 14.007, "slope": "up"},
-    {"piece": "straight", "length": 24.561, "high": true},
-    {"piece": "straight", "length": 43.976, "high": true}
+    {"piece": "straight", "length": 19.953, "high": true},
+    {"piece": "straight", "length": 48.584, "high": true}
   ]
 }

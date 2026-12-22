@@ -319,7 +319,8 @@ const roadPath = track.path;
 const roadLimit2 = (track.roadHalfWidth + 0.15) ** 2;
 
 /** Verdadeiro quando o ponto (mundo) está mais longe do eixo da pista do que a beira do asfalto. */
-function isOnGrass(x: number, z: number): boolean {
+/** Piso embaixo do ponto (mundo). Onde a pista dos boxes sai e volta, vale o asfalto da principal. */
+function surfaceAt(x: number, z: number): 'track' | 'pit' | 'grass' {
   let best = Infinity;
   let limit2 = roadLimit2;
 
@@ -342,7 +343,9 @@ function isOnGrass(x: number, z: number): boolean {
     }
   }
 
-  return best > limit2 && !track.pit.onPavement(x, z, 0.15);
+  if (best <= limit2) return 'track';
+
+  return track.pit.onPavement(x, z, 0.15) ? 'pit' : 'grass';
 }
 
 // -- HUD (HTML por cima do jogo) --
@@ -407,7 +410,10 @@ function frame(dt: number): void {
     airTime += dt;
     fallSpeed = Math.max(fallSpeed, -physics.sphereBody.motionProperties.linearVelocity[1]);
   }
-  vehicle.offTrack = isOnGrass(vehicle.spherePos.x, vehicle.spherePos.z);
+  const surface = surfaceAt(vehicle.spherePos.x, vehicle.spherePos.z);
+
+  vehicle.offTrack = surface === 'grass';
+  vehicle.inPit = surface === 'pit';
   // desgrudar por um instante no relevo não conta como estar no ar (não corta a direção)
   vehicle.grounded = onFloor || airTime < 0.1;
   vehicle.update(dt, input);
@@ -439,4 +445,4 @@ renderer.setAnimationLoop((now) => {
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, isOnGrass, frame };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame };

@@ -289,12 +289,61 @@ def lift(dy):
     return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
 
 
-def narrow_arch(p, n):
-    """Largada elevada: o arco fica mais estreito, com os pés em cima dos muros (a pista dos boxes passa ao lado)."""
-    if p[1] > 0.8 or abs(p[0]) > 5.01:
-        nx, nl = n[0] / 0.72, math.hypot(n[0] / 0.72, n[1], n[2]) or 1
-        return (p[0] * 0.72, p[1] + ELEV, p[2]), (nx / nl, n[1] / nl, n[2] / nl)
-    return (p[0], p[1] + ELEV, p[2]), n
+def make_finish(m):
+    """Peça da largada: marcas do grid em branco, a linha de largada e o arco (redondo, fino, apoiado
+    no topo dos muros) em cima dela. Do modelo original ficam o piso, o muro e as marcas."""
+    out = Mesh()
+    white = (WHITE[0] / 512, WHITE[1] / 512)
+    keep = Mesh()
+    keep.pos, keep.nor, keep.uv = m['pos'], m['nor'], \
+        [white if 0.005 < p[1] < 0.05 and abs(p[0]) < 3 else uv for p, uv in zip(m['pos'], m['uv'])]
+    for t in range(0, len(m['idx']), 3):
+        tri = m['idx'][t:t + 3]
+        v = [m['pos'][i] for i in tri]
+        arch = any(p[1] > 0.8 or abs(p[0]) > 5.01 for p in v) or \
+            (max(p[1] for p in v) > 0.8 and min(abs(p[0]) for p in v) > 4)
+        if not arch:
+            keep.idx += tri
+    out.add_mesh(vars(keep), lift(0))
+    y, (a, b) = 0.012, FINISH_LINE
+    out.quad((-4.1, y, b), (4.1, y, b), (4.1, y, a), (-4.1, y, a), (0.0, 1.0, 0.0), white)
+
+    # arco: meio círculo com o centro na altura do topo do muro, da mesma espessura que ele (4,6 a 4,9)
+    r0, r1, base, z = 4.6, 4.9, 0.74, (a + b) / 2
+    n, w, e = 48, ARCH_DEPTH / 2, 0.07
+    section = [(r0, -w), (r0, w), (r1 - e, w), (r1, w - e), (r1, e - w), (r1 - e, -w)]  # (raio, z)
+
+    def color(t):
+        """Verde nos pés e no topo, amarelo no meio de cada lado, como no modelo original."""
+        t = min(t, 1 - t) * 180
+        return 371 - 1.6 * t if t < 30 else 490 - 2.9 * (t - 30) if t < 60 else 289 - 0.6 * (t - 60)
+
+    for i in range(n):
+        ta, tb = math.pi * i / n, math.pi * (i + 1) / n
+        uv = (368 / 512, color((i + 0.5) / n) / 512)
+        for (ra, za), (rb, zb) in zip(section, section[1:] + section[:1]):
+            nr, nz = zb - za, ra - rb  # normal da face no plano (raio, z), para fora
+            k = math.hypot(nr, nz)
+            nr, nz = -nr / k, -nz / k
+            if (ra + rb) / 2 > r0 + 0.01:
+                mr, mz = (ra + rb) / 2 - (r0 + r1) / 2, (za + zb) / 2
+                if nr * mr + nz * mz < 0:
+                    nr, nz = -nr, -nz
+            else:
+                nr, nz = -1.0, 0.0
+            start = len(out.pos)
+            for t, r, zz in ((ta, ra, za), (tb, ra, za), (tb, rb, zb), (ta, rb, zb)):
+                out.pos.append((r * math.cos(t), base + r * math.sin(t), z + zz))
+                out.nor.append((nr * math.cos(t), nr * math.sin(t), nz))
+                out.uv.append(uv)
+            # sentido do triângulo conforme a normal
+            p, q, s = (out.pos[start + j] for j in range(3))
+            u, v = [q[j] - p[j] for j in range(3)], [s[j] - p[j] for j in range(3)]
+            c = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+            f = sum(x * y_ for x, y_ in zip(c, out.nor[start])) > 0
+            out.idx += [start, start + 1, start + 2, start, start + 2, start + 3] if f else \
+                [start, start + 2, start + 1, start, start + 3, start + 2]
+    return vars(out)
 
 
 def make_track_pieces(track_png):
@@ -308,7 +357,7 @@ def make_track_pieces(track_png):
     for name, src in (('straight', 'track-straight'), ('finish', 'track-finish')):
         m = read_glb(A + 'models/track/' + src + '.glb')
         out = Mesh()
-        out.add_mesh(m, narrow_arch if name == 'finish' else lift(ELEV))
+        out.add_mesh(make_finish(m) if name == 'finish' else m, lift(ELEV))
         # bloco de apoio sob a peça elevada
         out.box(-half, -0.4, -half, half, ELEV - 0.03, half, concrete, top=False, bottom=False)
         write_glb(A + 'models/track/' + f'track-{name}-high.glb', out, track_png, sampler=sampler)
@@ -331,6 +380,8 @@ PROFILE = [
     (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
 ]
 GRAY = (140, 450)
+FINISH_LINE = (3.5, 3.9)  # linha de largada na peça, logo à frente do grid (FINISH_LINE em src/Track.ts é o meio dela)
+ARCH_DEPTH = 1.4  # comprimento do arco da largada ao longo da pista
 # Zebras (make_kerbs): as listras se repetem nesta ordem (branca, amarela, verde)
 KERB_COLORS = [WHITE, (208, 320), (368, 371)]
 KERB_STRIPE = 1.25  # comprimento de cada listra, medido no meio da zebra (quase: cabe um número inteiro)
