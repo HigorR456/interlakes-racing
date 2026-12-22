@@ -39,8 +39,8 @@ export const VEHICLE_CONFIG = {
   STOP_EPSILON: 0.02,
   /** Fora da pista (na grama), a velocidade máxima cai para esta fração. */
   GRASS_SPEED: 0.45,
-  /** Na pista dos boxes também: 50% a mais que na grama. */
-  PIT_SPEED: 0.675,
+  /** Na pista dos boxes também: 15% a mais que na grama. */
+  PIT_SPEED: 0.5175,
   /** Quão rápido o carro perde a velocidade a mais ao entrar na grama ou nos boxes (1/s; maior = freia mais forte). */
   GRASS_DRAG: 2.5,
 

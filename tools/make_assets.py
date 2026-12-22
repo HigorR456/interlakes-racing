@@ -687,7 +687,8 @@ def make_open_pieces(track_png):
                 low, out = out, Mesh()
                 out.add_mesh(vars(low), lift(ELEV))
                 gray = (GRAY[0] / 512, GRAY[1] / 512)
-                out.box(-4.995, -0.4, -4.995, 4.995, ELEV - 0.03, 4.995, lambda _n: gray, top=False, bottom=False)
+                # do lado aberto o asfalto dos boxes passa por cima: a saia fica recuada, senão a borda dela vaza
+                out.box(-4.995, -0.4, -4.995, 4.0, ELEV - 0.3, 4.995, lambda _n: gray, top=False, bottom=False)
             write_glb(A + 'models/track/' + f'{key}-open-{v}.glb', out, track_png, sampler=sampler)
 
 
@@ -901,9 +902,9 @@ def make_pit(track_png):
         inside = [v for v in lats if (s < 60 or s > pit.gore - 12) and abs(pit.main_lat(np.array(pit.side(s, v)))[0]) < 4.49]
         cut.append(max(inside, default=-HALF))
 
-    def band(a, b, color, cols):
+    def band(a, b, color, cols, part=slice(None)):
         rows = []
-        for s, c in zip(steps, cut):
+        for s, c in zip(steps[part], cut[part]):
             lo, hi = max(a, c), max(b, c)
             rows.append([(*pit.side(s, lo + (hi - lo) * j / cols), s) for j in range(cols + 1)])
         strip(rows, color)
@@ -912,9 +913,17 @@ def make_pit(track_png):
     gap = [abs(pit.main_lat(np.array(pit.side(s, -HALF)))[0]) - 4.49 if s < 45 else 0 for s in steps]
     strip([[(*pit.side(s, -HALF - max(0.0, g)), s), (*pit.side(s, -HALF), s)] for s, g in zip(steps, gap) if s < 45], ASPHALT)
     band(-HALF, -HALF + 0.1, ASPHALT, 1)
-    band(-HALF + 0.1, -HALF + 0.35, WHITE, 1)
+    # perto das bocas quem pinta as linhas é make_marks: ali estas faixas ficam da cor do asfalto
+    lone = [abs(pit.main_lat(np.array(pit.side(s, -HALF + 0.1)))[0]) >= 4.6 for s in steps]
+    first, last = lone.index(True), len(lone) - 1 - lone[::-1].index(True)
+
+    def line(a, b):
+        for i, j, color in ((0, first, ASPHALT), (first, last, WHITE), (last, len(steps) - 1, ASPHALT)):
+            band(a, b, color, 1, slice(i, j + 1))
+
+    line(-HALF + 0.1, -HALF + 0.35)
     band(-HALF + 0.35, HALF - 0.35, ASPHALT, 6)
-    band(HALF - 0.35, HALF - 0.1, WHITE, 1)
+    line(HALF - 0.35, HALF - 0.1)
     band(HALF - 0.1, HALF, ASPHALT, 1)
     # pátio: do asfalto até a barreira, com as bocas arredondadas como ela
     d0, d1, near, back = pit.yard
@@ -966,25 +975,40 @@ def make_marks(track_png):
         q = [np.interp(s, m[:, 3], m[:, j]) for j in range(3)]
         return np.array(q[:2]) + left(q[2]) * (lat + off)
 
-    steps = np.linspace(0, pit.length, math.ceil(pit.length / 0.5) + 1)
-    joined = [s for s in steps if abs(pit.main_lat(np.array(pit.side(s, inner)))[0]) < MAIN_EDGE]
-    enter, leave = [s for s in joined if s < pit.length / 2], [s for s in joined if s > pit.length / 2]
-    # o remendo vai de onde a linha esquerda dos boxes sai da linha da principal até onde a direita a cruza
-    lats = [(s, *(pit.main_lat(np.array(pit.side(s, v))) for v in (-inner, (inner + outer) / 2))) for s in steps]
-    mouth = [(s, lf[1]) for s, lf, rt in lats if lf[0] > 4.75 and rt[0] < (4.45 if s < pit.length / 2 else 4.8)]
-    for side in (lambda s: s < pit.length / 2, lambda s: s > pit.length / 2):
-        a, b = (f(m for s, m in mouth if side(s)) for f in (min, max))
-        cuts = np.linspace(a, b, math.ceil((b - a) / 0.5) + 1)
-        for u, v in zip(cuts, cuts[1:]):
-            paint(beside(v, 4.05, 0), beside(v, 4.45, 0), beside(u, 4.45, 0), beside(u, 4.05, 0), 0.007,
-                  (ASPHALT[0] / 512, ASPHALT[1] / 512))
-    ext = np.arange(0, PIT_LINE + 0.01, 0.5)
-    for rows in ([(beside(pit.in0 - e, inner), beside(pit.in0 - e, outer)) for e in ext[:0:-1]]
-                 + [(np.array(pit.side(s, inner)), np.array(pit.side(s, outer))) for s in enter],
-                 [(np.array(pit.side(s, inner)), np.array(pit.side(s, outer))) for s in leave]
-                 + [(beside(pit.out1 + e, inner), beside(pit.out1 + e, outer)) for e in ext[1:]]):
+    def across(s, v0, v1, lo, hi):
+        """Trecho da largura [v0, v1] da pista dos boxes que cai entre lo e hi do eixo da principal."""
+        a, b = (abs(pit.main_lat(np.array(pit.side(s, v)))[0]) for v in (v0, v1))
+        cut = [min(1.0, max(0.0, (h - a) / (b - a))) for h in (lo, hi)]
+        return [v0 + (v1 - v0) * c for c in cut]
+
+    def strip(rows, **kw):
+        """Faixa entre pares de pontos (direita, esquerda), no sentido da pista."""
         for (a0, a1), (b0, b1) in zip(rows, rows[1:]):
-            paint(b0, b1, a1, a0)
+            if max(np.hypot(*(a1 - a0)), np.hypot(*(b1 - b0))) > 1e-4:
+                paint(b0, b1, a1, a0, **kw)
+
+    def sides(s, v0, v1):
+        return np.array(pit.side(s, v0)), np.array(pit.side(s, v1))
+
+    ds, ext = 0.2, np.arange(0, PIT_LINE + 0.01, 0.5)
+    near = [s for s in np.linspace(0, pit.length, math.ceil(pit.length / ds) + 1)
+            if abs(pit.main_lat(np.array(pit.side(s, inner)))[0]) < 5.0]
+    asphalt = (ASPHALT[0] / 512, ASPHALT[1] / 512)
+    for ss in ([s for s in near if s < pit.length / 2], [s for s in near if s > pit.length / 2]):
+        # a linha da principal some só entre as duas linhas dos boxes, e termina rente a elas
+        # (o remendo passa da beira da principal e cobre também a emenda dos dois asfaltos)
+        # a linha esquerda dos boxes vai até se fundir com a da principal, que é um pouco mais larga
+        far = ss[-1] if ss[0] < pit.length / 2 else ss[0]
+        end = ss[0] if ss[0] < pit.length / 2 else ss[-1]
+        edge = [-outer - 0.05 * (far - s) / (far - end) for s in ss]
+        strip([sides(s, *across(s, outer, e, 4.05, 5.1)) for s, e in zip(ss, edge)], y=0.007, uv=asphalt)
+        strip([sides(s, e, -inner) for s, e in zip(ss, edge)])
+        right = [sides(s, inner, outer) for s in ss]
+        if ss[0] < pit.length / 2:
+            right = [(beside(pit.in0 - e, inner), beside(pit.in0 - e, outer)) for e in ext[:0:-1]] + right
+        else:
+            right += [(beside(pit.out1 + e, inner), beside(pit.out1 + e, outer)) for e in ext[1:]]
+        strip(right)
     sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     write_glb(A + 'models/track/track-marks.glb', out, track_png, sampler=sampler)
 
