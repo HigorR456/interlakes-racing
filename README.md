@@ -101,7 +101,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `slope: "up"` / `"down"` | peças de rampa. Peças seguidas com o mesmo `slope` formam uma rampa só, longa e de perfil arredondado (começa e termina na horizontal), que pode incluir curvas. Cada rampa tem seu modelo (`track-ramp-up`, `track-ramp-down`) |
 | `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
-| `decoration-building-{white,yellow,orange,pink}` | prédios com janelas pretas, fora do mapa. Tamanho, cor, posição e giro ficam em `src/scenery.json` |
+| `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é um bloco de apartamentos com a torre da escada saliente; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
 | `decoration-tents` | box com barracas; fora do mapa por enquanto, guardado para uso futuro |
 
 No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
