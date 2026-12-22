@@ -30,7 +30,7 @@ O céu é um cubo de seis imagens. Para pôr um novo:
 
 Ele aparece sozinho no menu. O primeiro da lista é o céu com que o jogo começa. Trocar de céu no menu vale na hora, sem recomeçar a corrida.
 
-Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, então prefira WebP ou JPG (as atuais são WebP com qualidade 92).
+Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, sem perda de qualidade (cerca de 1 MB por céu).
 
 ## Controles
 
