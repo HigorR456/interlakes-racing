@@ -43,6 +43,8 @@ export class LapTimer {
   private _lastLap: number | null = null;
   private _currentLapTime = 0;
   private _running = false;
+  /** Passou pelos boxes nesta volta: ela conta, mas não vale como melhor volta (o caminho é mais curto). */
+  private _pitted = false;
 
   private _prevForwardProj: number | null = null;
   private readonly _visited = new Set<number>();
@@ -82,6 +84,7 @@ export class LapTimer {
     this._lastLap = null;
     this._currentLapTime = 0;
     this._running = false;
+    this._pitted = false;
     this._prevForwardProj = null;
     this._visited.clear();
     this._flashTime = 0;
@@ -113,14 +116,25 @@ export class LapTimer {
       if (Math.abs(along) < 1.5 && Math.abs(across) < halfWidth) this._visited.add(i);
     });
 
+    // quem passa pelos boxes não passa pelos portões do trecho que eles pulam
+    const { gate, skipped, reach } = this._track.pit;
+    const gx = position.x - gate.x;
+    const gz = position.z - gate.z;
+
+    if (Math.abs(gx * gate.fx + gz * gate.fz) < 1.5 && Math.abs(gx * gate.fz - gz * gate.fx) < gate.halfWidth) {
+      this._pitted = true;
+      for (const i of skipped) this._visited.add(i);
+    }
+
     const dx = position.x - this._track.finishCenter.x;
     const dz = position.z - this._track.finishCenter.z;
 
     const forwardProj = dx * this._track.finishForward.x + dz * this._track.finishForward.z;
-    const lateralProj = Math.abs(dx * this._track.finishRight.x + dz * this._track.finishRight.z);
+    // positivo para o lado dos boxes, que a linha de chegada também atravessa
+    const lateralProj = dx * this._track.finishRight.x + dz * this._track.finishRight.z;
 
     if (this._prevForwardProj !== null) {
-      const onLine = lateralProj <= cellSize * 0.5;
+      const onLine = lateralProj >= -cellSize * 0.5 && lateralProj <= reach;
       const noTeleport = Math.abs(forwardProj - this._prevForwardProj) < 5;
       const crossedForward = this._prevForwardProj < 0 && forwardProj >= 0;
 
@@ -129,6 +143,7 @@ export class LapTimer {
           this._completeLap();
         }
         this._visited.clear();
+        this._pitted = false;
       }
     }
 
@@ -146,7 +161,7 @@ export class LapTimer {
   }
 
   private _completeLap(): void {
-    const isBest = this._bestLap === null || this._currentLapTime < this._bestLap;
+    const isBest = !this._pitted && (this._bestLap === null || this._currentLapTime < this._bestLap);
 
     this._lastLap = this._currentLapTime;
     if (isBest) {

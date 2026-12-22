@@ -3,6 +3,7 @@ import { Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
 import type { WallSpec } from './Physics';
+import pitData from './pit.json';
 import scenery from './scenery.json';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
 import trackData from './track.json';
@@ -84,8 +85,33 @@ function kerbWidth(side: number, s: number): number {
 
   return w;
 }
-const ESCAPE_WALLS = barriers.walls as [number, number, number][][];
+const ESCAPE_WALLS = [...barriers.walls, ...pitData.walls] as [number, number, number][][];
 const ESCAPE_TERRAIN = barriers.terrain as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
+
+/** Grade de alturas do piso acima do chão: linhas [iz, ix0, alturas]. */
+interface HeightGrid {
+  x0: number;
+  z0: number;
+  step: number;
+  rows: [number, number, number[]][];
+}
+
+/**
+ * Boxes, em src/pit.json (gerado por tools/design_pit.py): a pista estreita ao lado da reta da
+ * largada (modelo track-pit), o pátio na altura do elevado e a grama em volta. Unidades do modelo.
+ */
+const PIT = pitData as unknown as {
+  halfWidth: number;
+  reach: number;
+  gate: { x: number; z: number; yaw: number };
+  skip: [number, number];
+  lane: [number, number][];
+  yard: [number, number][];
+  boxes: { yaw: number; scale: number; height: number; at: [number, number][]; obstacles: [number, number, number][] };
+  clearCells: [number, number][];
+  walls: [number, number, number][][];
+  terrain: HeightGrid;
+};
 const PLATEAU = barriers.plateau as { x0: number; z0: number; step: number; rows: [number, number, number[]][] };
 const PLATEAU_H = new Map<number, number>();
 
@@ -115,7 +141,7 @@ function plateauMin(x: number, z: number, half: number): number {
   return h;
 }
 
-const CLEAR_CELLS = new Set((barriers.clearCells as [number, number][]).map(([x, z]) => `${x},${z}`));
+const CLEAR_CELLS = new Set(([...barriers.clearCells, ...pitData.clearCells] as [number, number][]).map(([x, z]) => `${x},${z}`));
 
 /** Uma peça já posicionada: entrada (x, z) em unidades do modelo e direção yaw (rad). */
 interface PlacedPiece {
@@ -248,7 +274,7 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
     run.length += placed[i].length;
   }
 
-  // lados sem muro: no chão e nas rampas (a grama ao lado sobe junto); no elevado o carro cairia
+  // lados sem muro: no chão e nas rampas (a grama ao lado sobe junto); no elevado, só na entrada dos boxes
   let s = 0;
 
   for (const p of placed) {
@@ -257,7 +283,7 @@ function layoutPieces(): { placed: PlacedPiece[]; end: { x: number; z: number; y
     const mid = p.s0 + p.length / 2;
     const isOpen = (side: number): boolean => OPEN_SIDES.some((r) => r.side === side && r.from <= mid && mid < r.to);
 
-    if (p.high || p.kind === 'finish') continue;
+    if (p.kind === 'finish') continue;
     p.openL = isOpen(1);
     p.openR = isOpen(-1);
   }
@@ -426,6 +452,15 @@ export interface BuiltTrack {
   /** Meia largura da pista (mundo), da linha do eixo até o começo do muro: além disso é grama. */
   roadHalfWidth: number;
   cellSize: number;
+  pit: {
+    /** Verdadeiro no asfalto da pista dos boxes ou no pátio (mundo), com folga `margin`. */
+    onPavement: (x: number, z: number, margin: number) => boolean;
+    /** Portão no fim dos boxes (mundo): quem passa por ele pulou os checkpoints em `skipped`. */
+    gate: { x: number; z: number; fx: number; fz: number; halfWidth: number };
+    skipped: number[];
+    /** Até onde a linha de chegada vai para a esquerda, por cima dos boxes (mundo). */
+    reach: number;
+  };
   /**
    * Verdadeiro onde outro piso cobre o chão (mundo): embaixo da pista elevada e das rampas, longe
    * das pontas delas, e embaixo da grama elevada. Ali o piso do chão desce um pouco, para o carro
@@ -454,6 +489,22 @@ function distToPolygon(x: number, z: number, poly: [number, number][]): number {
   }
 
   return inside ? 0 : best;
+}
+
+/** Distância de um ponto a uma linha aberta. */
+function distToLine(x: number, z: number, line: [number, number][]): number {
+  let best = Infinity;
+
+  for (let i = 1; i < line.length; i++) {
+    const [xa, za] = line[i - 1];
+    const dx = line[i][0] - xa;
+    const dz = line[i][1] - za;
+    const t = Math.max(0, Math.min(1, ((x - xa) * dx + (z - za) * dz) / (dx * dx + dz * dz || 1)));
+
+    best = Math.min(best, Math.hypot(x - (xa + dx * t), z - (za + dz * t)));
+  }
+
+  return best;
 }
 
 export function buildTrack(parent: Object3D, sources: Record<string, Object3D>): BuiltTrack {
@@ -508,6 +559,19 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   // o chão elevado passa por baixo da beira da pista; onde ele chega à altura do asfalto, ficava
   // rente a ele e, com o relevo, aparecia por cima. PLATEAU_SINK o deixa sempre embaixo.
   if (sources['decoration-plateau']) placeModel(sources['decoration-plateau'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
+
+  if (sources['track-pit']) placeModel(sources['track-pit'], trackGroup, 0, 0.5, 0, 0);
+  if (sources['decoration-pit-terrain']) placeModel(sources['decoration-pit-terrain'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
+  for (const [x, z] of PIT.boxes.at) {
+    const source = sources['decoration-tents'];
+
+    if (!source) continue;
+    const m = placeModel(source, trackGroup, x, 0.51 + PIT.boxes.height, z, PIT.boxes.yaw);
+
+    // o pátio é plano: os boxes ficam na altura do elevado, sem seguir o relevo
+    m.scale.setScalar(PIT.boxes.scale);
+    m.userData.noTerrain = true;
+  }
 
   for (const name of Object.keys(scenery.lakes)) {
     const source = sources[`decoration-lake-${name}`];
@@ -621,10 +685,16 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   // um portão a cada ~15 unidades, menos perto da largada
   const checkpoints: { x: number; z: number; fx: number; fz: number }[] = [];
+  const skipped: number[] = [];
+  const [skipA, skipB] = PIT.skip;
 
   for (let i = 15; i < samples.length - 10; i += 15) {
     const [fx, fz] = fwd(samples[i].yaw);
 
+    const s = samples[i].s!;
+
+    // o trecho pulado começa antes da largada e termina depois dela
+    if (s < skipB || s > skipA) skipped.push(checkpoints.length);
     checkpoints.push({ x: samples[i].x * GRID_SCALE, z: samples[i].z * GRID_SCALE, fx, fz });
   }
 
@@ -664,6 +734,26 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     // o asfalto termina a 4,5 do eixo (unidades do modelo); ali começa o muro ou a zebra
     roadHalfWidth: 4.5 * GRID_SCALE,
     cellSize: cell,
+    pit: {
+      onPavement: (x, z, margin) => {
+        const px = x / GRID_SCALE;
+        const pz = z / GRID_SCALE;
+
+        return (
+          distToLine(px, pz, PIT.lane) < PIT.halfWidth + margin / GRID_SCALE ||
+          distToPolygon(px, pz, PIT.yard) < margin / GRID_SCALE
+        );
+      },
+      gate: {
+        x: PIT.gate.x * GRID_SCALE,
+        z: PIT.gate.z * GRID_SCALE,
+        fx: Math.sin(PIT.gate.yaw),
+        fz: Math.cos(PIT.gate.yaw),
+        halfWidth: (PIT.halfWidth + 0.5) * GRID_SCALE,
+      },
+      skipped,
+      reach: PIT.reach * GRID_SCALE,
+    },
     coveredFloor: coveredFloor(samples),
   };
 }
@@ -686,16 +776,19 @@ function coveredFloor(samples: CenterSample[]): (x: number, z: number) => boolea
     buckets.get(k)!.push(i);
   });
 
-  const t = ESCAPE_TERRAIN;
-  const grass = new Set<string>();
+  const grids = [ESCAPE_TERRAIN, PIT.terrain].map((t) => {
+    const raised = new Set<string>();
 
-  for (const [iz, ix0, hs] of t.rows) hs.forEach((h, j) => h > COVER_MIN && grass.add(`${ix0 + j},${iz}`));
+    for (const [iz, ix0, hs] of t.rows) hs.forEach((h, j) => h > COVER_MIN && raised.add(`${ix0 + j},${iz}`));
+
+    return { t, raised };
+  });
 
   return (xw: number, zw: number): boolean => {
     const x = xw / S;
     const z = zw / S;
 
-    if (grass.has(`${Math.round((x - t.x0) / t.step)},${Math.round((z - t.z0) / t.step)}`)) return true;
+    if (grids.some(({ t, raised }) => raised.has(`${Math.round((x - t.x0) / t.step)},${Math.round((z - t.z0) / t.step)}`))) return true;
     // o ponto do eixo mais perto tem de estar no meio de um trecho elevado ou de rampa
     const bx = Math.floor(x / B);
     const bz = Math.floor(z / B);
@@ -907,10 +1000,25 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
     }
   }
 
-  // Grama elevada das áreas de escape: mais um piso, em malha de triângulos
-  const t = ESCAPE_TERRAIN;
+  // boxes: pés das barracas, árvores e pneus
+  const { yaw, scale, height, at, obstacles } = PIT.boxes;
 
-  if (t && t.rows.length) {
+  for (const [cx, cz] of at) {
+    for (const [ox, oz, r] of obstacles) {
+      const [fx, fz] = fwd(yaw);
+      const [lx, lz] = lat(yaw);
+      const half = r * scale * S;
+
+      walls.push({
+        halfExtents: [half, 0.6, half],
+        position: [(cx + (lx * ox + fx * oz) * scale) * S, groundY + height * S + 0.6, (cz + (lz * ox + fz * oz) * scale) * S],
+        quaternion: yawQuat(yaw),
+      });
+    }
+  }
+
+  // Grama elevada das áreas de escape e piso dos boxes: mais dois pisos, em malha de triângulos
+  for (const t of [ESCAPE_TERRAIN, PIT.terrain]) {
     const terrain: DeckMesh = { positions: [], indices: [] };
     const index = new Map<string, number>();
     const height = new Map<string, number>();

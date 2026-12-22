@@ -104,7 +104,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é um bloco de apartamentos com a torre da escada saliente; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
-| `decoration-tents` | box com barracas; fora do mapa por enquanto, guardado para uso futuro |
+| `decoration-tents` | box com barracas (ver [Boxes](#boxes)) |
 
 No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
 
@@ -118,7 +118,7 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 
 | Campo | O que é |
 |---|---|
-| `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Só vale para peças no chão |
+| `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Não vale para a largada nem, no elevado, fora da entrada dos boxes |
 | `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (modelo `track-barriers`, mesmo perfil do muro da pista, sobre uma base de concreto onde a grama está elevada) |
 | `kerbs` | zebras: `side`, trecho `from`/`to`, largura `width` para fora da beira do asfalto (`edge`) e comprimento do afinamento no começo e no fim (`taperIn`/`taperOut`, a mesma curva com que a barreira se afasta); vira o modelo `track-kerbs` |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
@@ -130,6 +130,14 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 As zebras (listras branca, amarela e verde, nessa ordem, em `KERB_COLORS`, todas com cerca de 1,25 de comprimento, medido ao longo da própria zebra, também nas curvas) ficam do lado de fora do asfalto, nos trechos riscados de vermelho no print `tools/kerb_sketch.webp`: cada risco só diz o lado, o começo e o fim. Onde havia muro da pista, ele sai e uma barreira toma o lugar dele. Essa barreira, e qualquer barreira antiga perto demais, se afasta para dar lugar à zebra: começa a abrir 8 unidades antes do trecho riscado (`KERB_LEAD`), em curva suave, e volta do mesmo jeito depois. A zebra acompanha a barreira em todo esse caminho: nasce fina onde a barreira começa a abrir, cresce na mesma curva até 1,2 de largura a partir da beira do asfalto e diminui do mesmo jeito no fim (`taperIn`/`taperOut`). Se o muro que fica (elevado, largada) não deixa ao menos 6 unidades para a transição (`KERB_LEAD_MIN`), o trecho riscado encolhe. Duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só. Ao lado das rampas ela fica na altura da grama elevada. A zebra é rente ao piso: o carro passa por cima sem degrau e anda nela como no asfalto (`isOnGrass` em `src/racing.example.ts` conta a largura da zebra de cada lado, que vem em `track.path`). A barreira afastada é alisada (sem facetas), fica a 0,45 da zebra (`KERB_GAP`, espaço para a base de concreto) e, ao lado das rampas, na altura do piso da zebra.
 
 As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve-r{raio}-{l,r}-open-{l,r,lr}`.
+
+### Boxes
+
+Ao lado esquerdo da reta da largada corre a pista dos boxes, com 6 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés em cima dos muros. A área dos boxes está na altura da reta; depois da primeira curva a pista desce aos poucos (`DESCENT`) e segue o relevo.
+
+Tudo sai de `tools/design_pit.py`, que grava `src/pit.json`: larguras, raios, posição dos boxes (`BOX_AT`, `BOXES`, `CELL`) e a barreira que os separa da área de escape do W (`DIVIDER_Z`) são constantes no começo dele. Os outros scripts usam a mesma geometria: o `design_track.py` corta as retas onde os boxes entram e saem, e o `design_barriers.py` tira de lá as barreiras antigas.
+
+A linha de chegada vale também na pista dos boxes. A volta por eles conta, mas não vale como melhor volta (o caminho é mais curto).
 
 ### Relevo
 
@@ -144,10 +152,11 @@ Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta d
 
 ### Ferramentas
 
-- `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_AT`. O print do esboço mostra o traçado antes do `STRETCH`, então a parte de baixo do desenho não coincide.
+- `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_NOW` (`FINISH_AT` é a posição que ela tinha nos prints anotados). O print do esboço mostra o traçado antes do `STRETCH`, então a parte de baixo do desenho não coincide.
 - `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados (e as zebras, de `tools/kerb_sketch.webp`) e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; vermelho: zebras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédios. Os contornos dos lagos e o tamanho, a cor, a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
 - `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo visto de cima, com o eixo da pista e uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.
+- `python3 tools/design_pit.py` (precisa do Pillow e do NumPy) grava `src/pit.json` (os boxes) e `tools/pit_overlay.png` para conferir. Rode depois do `design_terrain.py` e antes do `make_assets.py`.
 
 Se mudar a altura `ELEV`, os raios ou o passo das curvas, mude nos três lugares: `tools/make_assets.py`, `tools/design_track.py` e `src/Track.ts`.

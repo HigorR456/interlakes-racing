@@ -1,9 +1,9 @@
 {
   "comment": "Gerado por tools/design_track.py. Lido por src/Track.ts e tools/make_assets.py.",
-  "start": {"x": 47.628, "z": 134.653, "yaw": 12.58859},
+  "start": {"x": 52.589, "z": 156.868, "yaw": 12.58859},
   "pieces": [
     {"piece": "finish", "high": true},
-    {"piece": "straight", "length": 44.275, "high": true},
+    {"piece": "straight", "length": 21.513, "high": true},
     {"piece": "straight", "length": 6.003, "slope": "down"},
     {"piece": "curve", "radius": 8, "turn": 114.91141, "slope": "down"},
     {"piece": "straight", "length": 18.848, "slope": "down"},
@@ -11,7 +11,8 @@
     {"piece": "straight", "length": 16.526, "slope": "down"},
     {"piece": "curve", "radius": 26, "turn": 50.69471, "slope": "down"},
     {"piece": "curve", "radius": 26, "turn": 43.45261},
-    {"piece": "straight", "length": 94.644},
+    {"piece": "straight", "length": 46.126},
+    {"piece": "straight", "length": 48.517},
     {"piece": "curve", "radius": 8, "turn": 93.35268},
     {"piece": "straight", "length": 22.342},
     {"piece": "curve", "radius": 18, "turn": 67.5},
@@ -37,6 +38,7 @@
     {"piece": "straight", "length": 18.331, "slope": "up"},
     {"piece": "curve", "radius": 36, "turn": 57.58859, "slope": "up"},
     {"piece": "straight", "length": 14.007, "slope": "up"},
-    {"piece": "straight", "length": 45.776, "high": true}
+    {"piece": "straight", "length": 24.561, "high": true},
+    {"piece": "straight", "length": 43.976, "high": true}
   ]
 }

@@ -60,6 +60,8 @@ RAMP_UP = ((340, 105), (165, 410))
 RAMP_DOWN = ((270, 740), (630, 785))
 # Alargamento: a parte de baixo (vértices `move`) desce `dy` pixels; `radius` troca raios de curva.
 STRETCH = {'move': (2, 3, 4), 'dy': 112.6, 'radius': {4: 118}}
+# Largada de hoje (a de cima é a dos prints anotados): mais à frente, na altura dos boxes.
+FINISH_NOW = (263, 731)
 
 
 def modules(turn):
@@ -181,7 +183,7 @@ def build_pieces(v, yaw, turns, radii, tang, straights, stretch=True):
     up0, up1 = proj(RAMP_UP[0]), proj(RAMP_UP[1])
     dy = STRETCH['dy'] if stretch else 0.0
     dn0, dn1 = (proj((x, y + dy)) for x, y in RAMP_DOWN)
-    fin = proj(FINISH_AT)
+    fin = proj(FINISH_NOW if stretch else FINISH_AT)
     for at in (up0, up1, dn0, dn1, fin - FINISH_LEN / 2, fin + FINISH_LEN / 2):
         split(at % total)
 
@@ -302,7 +304,27 @@ def design(stretch=True):
     k = next(i for i, p in enumerate(pieces) if p['piece'] == 'finish')
     pieces = pieces[k:] + pieces[:k]
     sx, sz, start_yaw = starts[k]
+    if stretch:
+        # as peças da pista terminam onde a pista dos boxes sai e volta (ali o muro abre e fecha)
+        from design_pit import Pit
+        pit = Pit(track_data(pieces, sx, sz, start_yaw))
+        for at in (pit.in1, pit.out1):
+            pieces = cut(pieces, at)
     return v, pieces, sx, sz, start_yaw
+
+
+def cut(pieces, at):
+    """Corta em duas a reta que contém a distância `at` (desde a largada)."""
+    out, s0 = [], 0.0
+    for p in pieces:
+        u, length = at - s0, piece_len(p)
+        s0 += length
+        if 1e-3 < u < length - 1e-3:
+            assert p['piece'] == 'straight', 'a pista dos boxes tem de sair e voltar numa reta'
+            out += [dict(p, length=u), dict(p, length=length - u)]
+        else:
+            out.append(p)
+    return out
 
 
 def track_data(pieces, sx, sz, start_yaw):

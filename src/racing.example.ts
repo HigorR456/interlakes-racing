@@ -342,7 +342,7 @@ function isOnGrass(x: number, z: number): boolean {
     }
   }
 
-  return best > limit2;
+  return best > limit2 && !track.pit.onPavement(x, z, 0.15);
 }
 
 // -- HUD (HTML por cima do jogo) --

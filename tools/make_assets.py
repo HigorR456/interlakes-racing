@@ -16,6 +16,8 @@ Saídas em assets/ (models/track, models/decoration, textures):
                                 para as áreas de escape de src/barriers.json (só as que a pista usa)
   track-barriers.glb            barreiras das áreas de escape (src/barriers.json)
   track-kerbs.glb               zebras (src/barriers.json)
+  track-pit.glb                 pista dos boxes e pátio (src/pit.json); as barreiras deles vão em track-barriers.glb
+  decoration-pit-terrain.glb    chão elevado em volta dos boxes
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
@@ -287,6 +289,14 @@ def lift(dy):
     return lambda p, n: ((p[0], p[1] + dy, p[2]), n)
 
 
+def narrow_arch(p, n):
+    """Largada elevada: o arco fica mais estreito, com os pés em cima dos muros (a pista dos boxes passa ao lado)."""
+    if p[1] > 0.8 or abs(p[0]) > 5.01:
+        nx, nl = n[0] / 0.72, math.hypot(n[0] / 0.72, n[1], n[2]) or 1
+        return (p[0] * 0.72, p[1] + ELEV, p[2]), (nx / nl, n[1] / nl, n[2] / nl)
+    return (p[0], p[1] + ELEV, p[2]), n
+
+
 def make_track_pieces(track_png):
     gray = (140 / 512, 450 / 512)  # cinza liso da paleta (concreto)
     half = 4.995
@@ -298,7 +308,7 @@ def make_track_pieces(track_png):
     for name, src in (('straight', 'track-straight'), ('finish', 'track-finish')):
         m = read_glb(A + 'models/track/' + src + '.glb')
         out = Mesh()
-        out.add_mesh(m, lift(ELEV))
+        out.add_mesh(m, narrow_arch if name == 'finish' else lift(ELEV))
         # bloco de apoio sob a peça elevada
         out.box(-half, -0.4, -half, half, ELEV - 0.03, half, concrete, top=False, bottom=False)
         write_glb(A + 'models/track/' + f'track-{name}-high.glb', out, track_png, sampler=sampler)
@@ -593,9 +603,9 @@ def open_variants_needed():
         mid = p['s0'] + p['length'] / 2
         left = any(r['side'] == 1 and r['from'] <= mid < r['to'] for r in runs)
         right = any(r['side'] == -1 and r['from'] <= mid < r['to'] for r in runs)
-        if p['raised'] or p['kind'] == 'finish' or not (left or right):
+        if p['slope'] or p['kind'] == 'finish' or not (left or right):
             continue
-        key = 'track-straight' if p['kind'] == 'straight' else \
+        key = 'track-straight' + '-high' * p['high'] if p['kind'] == 'straight' else \
             f"track-curve-r{p['radius']}-{'l' if p['sign'] > 0 else 'r'}"
         need.setdefault(key, set()).add('l' * left + 'r' * right)
     return need
@@ -604,7 +614,7 @@ def open_variants_needed():
 def make_open_pieces(track_png):
     sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     for key, variants in sorted(open_variants_needed().items()):
-        if key == 'track-straight':
+        if key.startswith('track-straight'):
             src = Mesh()
             src.add_mesh(read_glb(A + 'models/track/' + 'track-straight.glb'), lambda p, n: (p, n))
             lateral = lambda p: p[0]  # noqa: E731
@@ -619,7 +629,13 @@ def make_open_pieces(track_png):
                 lateral = lambda p, R=R: math.hypot(p[0] + R, p[2]) - R  # noqa: E731
         for v in sorted(variants):
             sides = [s for c, s in (('l', 1), ('r', -1)) if c in v]
-            write_glb(A + 'models/track/' + f'{key}-open-{v}.glb', strip_walls(src, lateral, sides), track_png, sampler=sampler)
+            out = strip_walls(src, lateral, sides)
+            if key.endswith('-high'):  # entrada dos boxes: a mesma peça, elevada
+                low, out = out, Mesh()
+                out.add_mesh(vars(low), lift(ELEV))
+                gray = (GRAY[0] / 512, GRAY[1] / 512)
+                out.box(-4.995, -0.4, -4.995, 4.995, ELEV - 0.03, 4.995, lambda _n: gray, top=False, bottom=False)
+            write_glb(A + 'models/track/' + f'{key}-open-{v}.glb', out, track_png, sampler=sampler)
 
 
 def make_barriers(track_png):
@@ -627,7 +643,7 @@ def make_barriers(track_png):
     longo de cada linha. Onde a grama ao lado sobe com a rampa (altura h), o muro fica sobre uma
     base de concreto que desce até o chão."""
     sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
-    walls = json.load(open('src/barriers.json'))['walls']
+    walls = json.load(open('src/barriers.json'))['walls'] + json.load(open('src/pit.json'))['walls']
     # perfil: (deslocamento lateral, altura acima da grama, uv em pixels); a base fica um pouco abaixo
     prof = [(-0.25, -0.1, (304, 499)), (-0.15, 0.75, (304, 397)), (0.15, 0.75, (304, 397)), (0.25, -0.1, (304, 499))]
     gray = (GRAY[0] / 512, GRAY[1] / 512)
@@ -794,10 +810,93 @@ def make_kerbs(track_png):
     print(f'track-kerbs.glb: {len(kerbs)} zebras, {len(out.pos)} vértices')
 
 
-def terrain_grid(key='terrain'):
+def make_pit(track_png):
+    """Asfalto da pista dos boxes, com as linhas laterais, e o piso de concreto do pátio (src/pit.json).
+
+    Vértices na altura do piso acima do chão: o jogo soma o relevo (applyTerrain)."""
+    import sys
+    sys.path.insert(0, 'tools')
+    import numpy as np
+    from design_pit import HALF, Pit, terrain_fn, drop
+    pit = Pit(json.load(open('src/track.json')))
+    terr = terrain_fn()
+    out = Mesh()
+
+    def uv(c):
+        return (c[0] / 512, c[1] / 512)
+
+    def strip(rows, color):
+        """Faixa entre fileiras de pontos (x, z, s), da direita para a esquerda."""
+        base = len(out.pos)
+        flat = np.array([p for r in rows for p in r])
+        h = (ELEV - terr(flat[:, 0], flat[:, 1])) * (1 - drop(flat[:, 2], pit.bend0))
+        for (x, z, _), y in zip(flat, h):
+            out.pos.append((float(x), float(y), float(z)))
+            out.nor.append((0.0, 1.0, 0.0))
+            out.uv.append(uv(color))
+        n = len(rows[0])
+        for i in range(len(rows) - 1):
+            for j in range(n - 1):
+                a, b = base + i * n + j, base + (i + 1) * n + j
+                out.idx += [a, b, a + 1, a + 1, b, b + 1]
+
+    steps = np.linspace(0, pit.length, math.ceil(pit.length / 0.5) + 1)
+    # nas bocas, a pista dos boxes começa na beira do asfalto da principal
+    cut = []
+    for s in steps:
+        lats = np.linspace(-HALF, HALF, 61)
+        inside = [v for v in lats if (s < 60 or s > pit.gore - 12) and abs(pit.main_lat(np.array(pit.side(s, v)))[0]) < 4.49]
+        cut.append(max(inside, default=-HALF))
+
+    def band(a, b, color, cols):
+        rows = []
+        for s, c in zip(steps, cut):
+            lo, hi = max(a, c), max(b, c)
+            rows.append([(*pit.side(s, lo + (hi - lo) * j / cols), s) for j in range(cols + 1)])
+        strip(rows, color)
+
+    # na entrada, o asfalto também fecha a fresta até a pista principal, até o muro separar as duas
+    gap = [abs(pit.main_lat(np.array(pit.side(s, -HALF)))[0]) - 4.49 if s < 45 else 0 for s in steps]
+    strip([[(*pit.side(s, -HALF - max(0.0, g)), s), (*pit.side(s, -HALF), s)] for s, g in zip(steps, gap) if s < 45], ASPHALT)
+    band(-HALF, -HALF + 0.1, ASPHALT, 1)
+    band(-HALF + 0.1, -HALF + 0.35, WHITE, 1)
+    band(-HALF + 0.35, HALF - 0.35, ASPHALT, 6)
+    band(HALF - 0.35, HALF - 0.1, WHITE, 1)
+    band(HALF - 0.1, HALF, ASPHALT, 1)
+    # pátio: do asfalto até a barreira, com as bocas arredondadas como ela
+    d0, d1, near, back = pit.yard
+    lats = [pit.lat + HALF + 0.0] + [near + 3.0 * j / 8 for j in range(9)] + [back]
+    rows = []
+    for v in lats:
+        u = min(3.0, max(0.0, v - near))
+        e = 3.0 - math.sqrt(max(0.0, 9.0 - (3.0 - u) ** 2))
+        ends = d0 - e, d1 + e
+        rows.append([(*pit.at(ends[0] + (ends[1] - ends[0]) * j / 40, v), 0.0) for j in range(40, -1, -1)])
+    strip(rows, GRAY)
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
+    write_glb(A + 'models/track/track-pit.glb', out, track_png, sampler=sampler)
+
+
+def pit_grid():
+    """Grade do chão dos boxes para o modelo: embaixo do asfalto e do pátio, um pouco mais baixa (os
+    triângulos da grama não batem com os deles e apareceriam por cima)."""
+    import numpy as np
+    from design_pit import line_dist, signed
+    pit = json.load(open('src/pit.json'))
+    nodes, x0, z0, step = terrain_grid('terrain', 'src/pit.json')
+    for ix, iz in pit['hidden']:
+        nodes.pop((ix, iz), None)
+    keys = list(nodes)
+    X = x0 + np.array([k[0] for k in keys]) * step
+    Z = z0 + np.array([k[1] for k in keys]) * step
+    under = (line_dist(X, Z, pit['lane'])[0] < pit['halfWidth'] + 0.5) | (signed(X, Z, pit['yard']) < 0.2)
+    return {k: nodes[k] - 0.08 * bool(u) for k, u in zip(keys, under)}, x0, z0, step
+
+
+def terrain_grid(key='terrain', path='src/barriers.json'):
     """Grade de alturas de src/barriers.json ('terrain': grama das áreas de escape; 'plateau': chão
     elevado fora da pista): {(ix, iz): altura}, x0, z0, passo."""
-    t = json.load(open('src/barriers.json')).get(key)
+    t = json.load(open(path)).get(key)
     if not t or not t['rows']:
         return None
     nodes = {}
@@ -821,11 +920,12 @@ def nearest_on_lines(x, z, lines):
     return best
 
 
-def height_mesh(g, skirt=False, snap=None):
+def height_mesh(g, skirt=False, snap=None, inner=True):
     """Malha sobre a grade de alturas, com a mesma cor do chão (0x328260 em src/racing.example.ts).
     skirt: nas beiras, uma parede da altura da grama até o chão (a beira do mapa não fica oca).
     snap: linhas das barreiras; os nós da beira da malha perto delas vão para o eixo da barreira, e a
-    grama termina reta embaixo dela (sem degraus da grade aparecendo dos lados)."""
+    grama termina reta embaixo dela (sem degraus da grade aparecendo dos lados). inner=False: só os da
+    beira."""
     nodes, x0, z0, step = g
     out = Mesh()
     index = {}
@@ -860,7 +960,7 @@ def height_mesh(g, skirt=False, snap=None):
         nx, nz = -(hx1 - hx0) / (2 * step), -(hz1 - hz0) / (2 * step)
         nl = math.sqrt(nx * nx + 1 + nz * nz)
         px, pz = x0 + ix * step, z0 + iz * step
-        if near_lines:
+        if near_lines and (inner or used[(ix, iz)] < 4):
             # nós da beira e os que caem embaixo da barreira (mesmo os do meio da malha) vão para o eixo
             d, q = nearest_on_lines(px, pz, near_lines)
             if d < (max(1.6 * step, 1.15) if used[(ix, iz)] < 4 else 1.15):
@@ -901,12 +1001,14 @@ def write_grass(name, mesh):
 def make_terrain():
     """Grama das áreas de escape que sobe junto com a rampa, e o chão elevado fora da pista."""
     snap = [[(p[0], p[1]) for p in w] for w in json.load(open('src/barriers.json'))['walls']]
+    snap += [[(p[0], p[1]) for p in w] for w in json.load(open('src/pit.json'))['walls']]
     g = terrain_grid('terrain')
     if g:
         write_grass('decoration-escape-terrain', height_mesh(g, snap=snap))
     g = terrain_grid('plateau')
     if g:
         write_grass('decoration-plateau', height_mesh(g, skirt=True, snap=snap))
+    write_grass('decoration-pit-terrain', height_mesh(pit_grid(), snap=snap, inner=False))
 
 
 # --------------------------------------------------------------------------- lago e prédio
@@ -1054,6 +1156,7 @@ if __name__ == '__main__':
     make_open_pieces(track_png)
     make_barriers(track_png)
     make_kerbs(track_png)
+    make_pit(track_png)
     make_terrain()
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():

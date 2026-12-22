@@ -172,7 +172,8 @@ def main():
     for name, c in COLORS.items():
         m = (np.abs(pix[..., :3] - c) < 24).all(-1)
         target[m & inside_img] = DEPTH[name]
-    target[(pix[..., 3] < 128) & inside_img] = DEPTH['lake']
+    border = (px < 3) | (py < 3) | (px >= W - 3) | (py >= H - 3)  # a beira do print também é transparente
+    target[(pix[..., 3] < 128) & inside_img & ~border] = DEPTH['lake']
     F = blur(target, SIGMA / STEP)
 
     # 3) perto da parte alta o relevo some. Conta como alta a pista a partir de KEEP_FROM de altura
