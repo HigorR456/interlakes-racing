@@ -15,7 +15,8 @@ Como funciona
   1. Leva o print para unidades do modelo com SKETCH_FIT (escala e deslocamento). A tinta cobre
      quase todo o asfalto, então o fit_image do design_barriers.py não acha o encaixe sozinho: o
      valor foi medido casando o asfalto que sobrou com o jogo visto de cima. Para outro print,
-     passe FIT=1 para tentar o fit_image.
+     passe FIT=1 para tentar o fit_image. O print é do traçado antes do STRETCH do design_track.py:
+     cada ponto da grade é procurado nele com db.Warp, que acompanha a pista.
   2. Cada mancha vira uma profundidade-alvo (DEPTH) numa grade de STEP unidades do modelo, e a
      grade é borrada (gaussiana de SIGMA): o desenho serve só de referência e o relevo fica suave.
   3. Perto do trecho elevado, da parte de cima das rampas e do chão elevado o relevo vai a zero aos
@@ -32,7 +33,7 @@ Como funciona
 Saídas
   - src/terrain.json, lido por src/Track.ts: x = x0 + ix * step, z = z0 + iz * step, alturas
     (unidades do modelo, negativas na baixada) em linhas de z
-  - tools/terrain_overlay.png: o relevo sobre o print (mais escuro = mais fundo; linhas a cada 0,5)
+  - tools/terrain_overlay.png: o relevo visto de cima, com o eixo da pista (mais escuro = mais fundo; linhas a cada 0,5)
 """
 import json
 import math
@@ -143,23 +144,27 @@ def main():
             u = p['length'] * j / n
             x, z, _ = db.point_on(p, u)
             samples.append((x, z, db.height_at(p, u)))
-    P = np.array([(s[0], s[1]) for s in samples])
+    track0 = db.sketch_track()
+    to_old = db.Warp(track, track0)
+    P = to_old.A[:, :2]
+    P0 = to_old.B[:, :2]  # o mesmo eixo, no traçado do print
 
     if os.environ.get('FIT'):
-        sc, t = db.fit_image(img, P)
+        sc, t = db.fit_image(img, P0)
     else:
         sc, t = SKETCH_FIT[0], np.array(SKETCH_FIT[1])
     print(f'// encaixe: {sc:.4f} px por unidade, deslocamento {t[0]:.1f}, {t[1]:.1f}')
 
     # grade sobre o print inteiro (unidades do modelo)
     x0, z0 = (0 - t[0]) / sc, (0 - t[1]) / sc
-    x1, z1 = (W - t[0]) / sc, (H - t[1]) / sc
+    x1, z1 = (W - t[0]) / sc, (H - t[1]) / sc + P[:, 1].max() - P0[:, 1].max()
     xs = np.arange(math.floor(x0), math.ceil(x1) + STEP, STEP)
     zs = np.arange(math.floor(z0), math.ceil(z1) + STEP, STEP)
     X, Z = np.meshgrid(xs, zs)
-    px = np.clip(np.round(X * sc + t[0]).astype(int), 0, W - 1)
-    py = np.clip(np.round(Z * sc + t[1]).astype(int), 0, H - 1)
-    inside_img = (X * sc + t[0] >= 0) & (X * sc + t[0] < W) & (Z * sc + t[1] >= 0) & (Z * sc + t[1] < H)
+    X0, Z0 = to_old.grid(xs, zs)  # onde cada ponto da grade fica no print
+    px = np.clip(np.round(X0 * sc + t[0]).astype(int), 0, W - 1)
+    py = np.clip(np.round(Z0 * sc + t[1]).astype(int), 0, H - 1)
+    inside_img = (X0 * sc + t[0] >= 0) & (X0 * sc + t[0] < W) & (Z0 * sc + t[1] >= 0) & (Z0 * sc + t[1] < H)
 
     # 2) profundidade-alvo de cada mancha, borrada
     target = np.zeros(X.shape)
@@ -167,7 +172,8 @@ def main():
     for name, c in COLORS.items():
         m = (np.abs(pix[..., :3] - c) < 24).all(-1)
         target[m & inside_img] = DEPTH[name]
-    target[(pix[..., 3] < 128) & inside_img] = DEPTH['lake']
+    border = (px < 3) | (py < 3) | (px >= W - 3) | (py >= H - 3)  # a beira do print também é transparente
+    target[(pix[..., 3] < 128) & inside_img & ~border] = DEPTH['lake']
     F = blur(target, SIGMA / STEP)
 
     # 3) perto da parte alta o relevo some. Conta como alta a pista a partir de KEEP_FROM de altura
@@ -246,21 +252,24 @@ def main():
         f.write(json.dumps(out, separators=(',', ':')).replace('],[', '],\n['))
     print(f'// src/terrain.json: grade {F.shape[1]} x {F.shape[0]}, mínimo {F.min():.2f}')
 
-    # conferência: relevo sobre o print
+    # conferência: relevo visto de cima, com o eixo da pista
     full = np.zeros(X.shape)
     full[r0:r1, c0:c1] = F
-    base = np.asarray(Image.open(path).convert('RGB')).astype(float)
-    YY, XX = np.mgrid[0:H, 0:W]
-    gx = np.clip(np.round(((XX - t[0]) / sc - xs[0]) / STEP).astype(int), 0, len(xs) - 1)
-    gz = np.clip(np.round(((YY - t[1]) / sc - zs[0]) / STEP).astype(int), 0, len(zs) - 1)
+    YY, XX = np.mgrid[0:int(len(zs) * STEP * sc), 0:int(len(xs) * STEP * sc)]
+    gx = np.clip(np.round(XX / sc / STEP).astype(int), 0, len(xs) - 1)
+    gz = np.clip(np.round(YY / sc / STEP).astype(int), 0, len(zs) - 1)
     h = full[gz, gx]
     shade = np.clip(1 + h / 6, 0.2, 1)[..., None]
     band = np.floor(h * 2 + 1e-6)
     lines = np.zeros(h.shape, bool)
     lines[:, 1:] |= band[:, 1:] != band[:, :-1]
     lines[1:, :] |= band[1:, :] != band[:-1, :]
-    out_img = base * 0.35 + 0.65 * np.array([60, 150, 110]) * shade
+    out_img = np.array([60, 150, 110]) * shade
     out_img[lines] = (255, 255, 255)
+    ax, az = ((P - (xs[0], zs[0])) * sc).astype(int).T
+    for oy in (-1, 0, 1):
+        for ox in (-1, 0, 1):
+            out_img[az + oy, ax + ox] = (40, 40, 40)
     Image.fromarray(out_img.astype(np.uint8)).save('tools/terrain_overlay.png')
     print('// tools/terrain_overlay.png gravado')
 

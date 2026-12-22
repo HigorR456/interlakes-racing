@@ -15,8 +15,11 @@ amarelo tira barreiras e vermelho põe barreiras (sem mexer nos muros da pista).
 resolvem bem ficam em EXTRA_LINES (à mão, em unidades do modelo).
 
 Como funciona
-  1. Acha a escala e o deslocamento de cada print casando o eixo da pista (src/track.json) com o
-     asfalto escuro da imagem.
+  0. Os prints são do traçado antes do STRETCH do design_track.py: os passos 1 a 3 e a leitura das
+     zebras usam aquele traçado, e o resultado é levado para o de hoje (classe Warp), acompanhando
+     a pista: lados abertos e zebras pela distância ao longo dela, barreiras e áreas pela posição.
+  1. Acha a escala e o deslocamento de cada print casando o eixo da pista com o asfalto escuro da
+     imagem.
   2. Para cada peça da pista (como o src/Track.ts as monta: retas de ~10, módulos de curva de
      7,5°) e cada lado, vê se o risco amarelo cobre o muro num trecho de pelo menos ~4 de pista.
      Peças do elevado e a largada não abrem; as rampas abrem (a grama ao lado sobe junto).
@@ -42,7 +45,7 @@ Como funciona
 
 Saídas
   - src/barriers.json, lido por src/Track.ts e tools/make_assets.py (rode o make_assets.py depois)
-  - tools/escape_overlay.jpg: o resultado sobre o último print (azul: lado aberto; branco: muros da pista;
+  - tools/escape_overlay.jpg: o resultado visto de cima (azul: lado aberto; branco: muros da pista;
     rosa: barreiras; vermelho: zebras; verde claro: área de escape, mais rosada onde a grama é mais alta; laranja: chão
     elevado fora da pista)
   Para testes: FIT_CACHE=arquivo.json guarda o encaixe dos prints (a busca leva um minuto cada).
@@ -57,6 +60,9 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, 'tools')
 import design_track as dt  # noqa: E402,F401
+
+if __name__ == '__main__':
+    sys.modules['design_barriers'] = sys.modules['__main__']  # design_pit usa este módulo
 
 # Cada print e o que cada cor quer dizer nele (aplicados em ordem):
 #   open     risco sobre o muro da pista: o lado fica sem muro
@@ -126,8 +132,9 @@ def layout(track):
         raised = bool(p.get('high') or p.get('slope'))
         if p['piece'] == 'curve':
             sign = 1 if p['turn'] > 0 else -1
-            a = math.radians(STEP)
-            for _ in range(round(abs(p['turn']) / STEP)):
+            n = dt.modules(p['turn'])
+            a = math.radians(abs(p['turn'])) / n
+            for _ in range(n):
                 out.append(dict(kind='curve', x=x, z=z, yaw=yaw, length=p['radius'] * a, radius=p['radius'],
                                 sign=sign, angle=a, raised=raised, s0=s, slope=p.get('slope'),
                                 high=bool(p.get('high')) and not p.get('slope')))
@@ -162,6 +169,91 @@ def point_on(p, u):
 def lateral(x, z, yaw, d):
     """Ponto a uma distância d para o lado +X local (esquerda de quem dirige)."""
     return x + math.cos(yaw) * d, z - math.sin(yaw) * d
+
+
+def elements(pieces):
+    """Comprimento de cada curva e de cada reta entre elas (rampas, módulos e largada à parte), a partir
+    da primeira curva depois da largada, e a distância da largada até ela."""
+    out = []
+    k = next(i for i, p in enumerate(pieces) if p['piece'] == 'curve')
+    for p in pieces[k:] + pieces[:k]:
+        kind = (p['piece'], p['turn'] > 0) if p['piece'] == 'curve' else ('straight',)
+        length = dt.piece_len(p)
+        if out and out[-1][0] == kind:
+            out[-1][1] += length
+        else:
+            out.append([kind, length])
+    return out, sum(dt.piece_len(p) for p in pieces[:k])
+
+
+class Warp:
+    """Leva pontos e distâncias de um traçado para outro com a mesma sequência de curvas e retas.
+
+    Perto da pista o ponto mantém a distância até ela; longe, segue a média dos trechos em volta."""
+
+    END = 0.4  # fração da reta mais curta que não estica, em cada ponta
+
+    def __init__(self, src, dst):
+        (ea, self.a0), (eb, self.b0) = elements(src['pieces']), elements(dst['pieces'])
+        assert [e[0] for e in ea] == [e[0] for e in eb], 'os dois traçados têm de ter as mesmas curvas'
+        # nas retas só o meio estica: perto das pontas (END de cada lado) as medidas ficam iguais, para
+        # zebras e barreiras não se afastarem das curvas
+        self.sa, self.sb = [0.0], [0.0]
+        for (kind, la), (_, lb) in zip(ea, eb):
+            a0, b0 = self.sa[-1], self.sb[-1]
+            if kind[0] == 'straight':
+                k = self.END * min(la, lb)
+                self.sa += [a0 + k, a0 + la - k]
+                self.sb += [b0 + k, b0 + lb - k]
+            self.sa.append(a0 + la)
+            self.sb.append(b0 + lb)
+        pa, pb = layout(src), layout(dst)
+        A, B = [], []
+        for s in np.arange(0.0, self.sa[-1], 1.0):
+            A.append(self._at(pa, s))
+            B.append(self._at(pb, float(self.s(s))))
+        self.A, self.B = np.array(A), np.array(B)
+        turn = self.B[:, 2] - self.A[:, 2]
+        self.cos, self.sin = np.cos(turn), np.sin(turn)
+
+    @staticmethod
+    def _at(placed, s):
+        p = next((q for q in placed if q['s0'] <= s < q['s0'] + q['length']), placed[-1])
+        return point_on(p, s - p['s0'])
+
+    def s(self, s):
+        return (np.interp((s - self.a0) % self.sa[-1], self.sa, self.sb) + self.b0) % self.sb[-1]
+
+    def points(self, pts):
+        """Pontos (N x 2) levados para o outro traçado."""
+        pts = np.asarray(pts, float).reshape(-1, 2)
+        out = np.empty_like(pts)
+        for i in range(0, len(pts), 2000):
+            q = pts[i:i + 2000]
+            dx = q[:, None, 0] - self.A[None, :, 0]
+            dz = q[:, None, 1] - self.A[None, :, 1]
+            w = 1.0 / (dx * dx + dz * dz + 0.25) ** 2
+            w /= w.sum(1, keepdims=True)
+            out[i:i + 2000, 0] = (w * (self.B[:, 0] + dx * self.cos + dz * self.sin)).sum(1)
+            out[i:i + 2000, 1] = (w * (self.B[:, 1] - dx * self.sin + dz * self.cos)).sum(1)
+        return out
+
+    def grid(self, xs, zs, every=4):
+        """O mesmo para uma grade inteira (calculado de `every` em `every` pontos e interpolado)."""
+        ix = np.unique(np.append(np.arange(0, len(xs), every), len(xs) - 1))
+        iz = np.unique(np.append(np.arange(0, len(zs), every), len(zs) - 1))
+        gx, gz = np.meshgrid(xs[ix], zs[iz])
+        p = self.points(np.stack([gx.ravel(), gz.ravel()], 1)).reshape(len(iz), len(ix), 2)
+        res = []
+        for k in (0, 1):
+            m = np.array([np.interp(np.arange(len(xs)), ix, row) for row in p[..., k]])
+            res.append(np.array([np.interp(np.arange(len(zs)), iz, col) for col in m.T]).T)
+        return res
+
+
+def sketch_track():
+    """O traçado em que os prints anotados foram feitos."""
+    return dt.track_data(*dt.design(False)[1:])
 
 
 # --------------------------------------------------------------------------- imagem
@@ -554,20 +646,23 @@ def fillet_polyline(pts, tans, arc_step=math.radians(5)):
 def main():
     sketches = [(f, {'open': 'yellow', 'remove': 'yellow', 'add': 'red', 'close': 'red'})
                  for f in sys.argv[1:]] or SKETCHES
-    track = json.load(open('src/track.json'))
-    placed = layout(track)
-    deck_heights(placed)
-    total = sum(p['length'] for p in placed)
+    track, track0 = json.load(open('src/track.json')), sketch_track()
 
-    # eixo da pista a cada 0,5
-    samples = []  # (x, z, yaw, s, índice da peça, altura do piso)
-    for i, p in enumerate(placed):
-        n = max(1, math.ceil(p['length'] / 0.5))
-        for j in range(n):
-            u = p['length'] * j / n
-            x, z, yaw = point_on(p, u)
-            samples.append((x, z, yaw, p['s0'] + u, i, height_at(p, u)))
-    S = np.array([(s[0], s[1]) for s in samples])
+    def load(tr):
+        placed = layout(tr)
+        deck_heights(placed)
+        # eixo da pista a cada 0,5
+        samples = []  # (x, z, yaw, s, índice da peça, altura do piso)
+        for i, p in enumerate(placed):
+            n = max(1, math.ceil(p['length'] / 0.5))
+            for j in range(n):
+                u = p['length'] * j / n
+                x, z, yaw = point_on(p, u)
+                samples.append((x, z, yaw, p['s0'] + u, i, height_at(p, u)))
+        return placed, sum(p['length'] for p in placed), samples, np.array([(s[0], s[1]) for s in samples])
+
+    # até o fim da leitura dos prints, o traçado é o deles
+    placed, total, samples, S = load(track0)
 
     def nearest(x, z):
         d2 = (S[:, 0] - x) ** 2 + (S[:, 1] - z) ** 2
@@ -578,7 +673,6 @@ def main():
 
     is_open = {(i, side): False for i in range(len(placed)) for side in (1, -1)}
     walls = []  # linhas cruas (unidades do modelo, ponto a cada ~0,5)
-    fits = []
 
     # ---------------------------------------------------------------- cada print, em ordem
     raise_px = []  # (máscara da área a elevar, escala, deslocamento)
@@ -594,7 +688,6 @@ def main():
             if cache:
                 memo[sketch] = [float(sc), [float(t[0]), float(t[1])]]
                 json.dump(memo, open(cache, 'w'))
-        fits.append((sketch, sc, t))
         print(f'// {sketch}: {sc:.4f} px por unidade, deslocamento ({t[0]:.1f}, {t[1]:.1f}) px')
         none = np.zeros((H, W), bool)
         mask = {role: color_mask(img, c) for role, c in roles.items()}
@@ -672,6 +765,34 @@ def main():
             else:
                 pts.append(tuple(item))
         walls.append(resample(pts, 0.5))
+
+    # daqui em diante, o traçado de hoje
+    raw_kerbs = find_kerbs(samples, S)
+    to_new, to_old = Warp(track0, track), Warp(track, track0)
+    placed0, open0 = placed, is_open
+    placed, total, samples, S = load(track)
+    is_open = {}
+    for i, p in enumerate(placed):
+        s_old = float(to_old.s(p['s0'] + p['length'] / 2))
+        i0 = next((j for j, q in enumerate(placed0) if q['s0'] <= s_old < q['s0'] + q['length']), len(placed0) - 1)
+        for side in (1, -1):
+            is_open[(i, side)] = open0[(i0, side)] and not p['high'] and p['kind'] != 'finish'
+    walls = [resample([tuple(q) for q in to_new.points(w).tolist()], 0.5) for w in walls]
+    for kb in raw_kerbs:
+        kb['from'], kb['to'] = (round(float(to_new.s(kb[k])), 2) for k in ('from', 'to'))
+
+    # boxes: as barreiras antigas saem da área deles, e o muro da reta abre na entrada e na saída
+    from design_pit import MAIN_WALL, Pit
+    pit = Pit(track)
+    walls = [pc for w in walls for pc in pit.drop(w) if length_of(pc) >= 1.0]
+    mouths = [(pit.in0, pit.in1), (pit.out0, pit.out1)]
+    for i, p in enumerate(placed):
+        mid = p['s0'] + p['length'] / 2
+        if pit.in0 <= mid < pit.in1:
+            is_open[(i, 1)] = True
+        elif pit.out0 - 10 <= mid < pit.out1:
+            is_open[(i, 1)] = True
+    pit_lines = pit.lines()
 
     # trechos curtos demais (menos de 6 de pista, aberto ou fechado) viram iguais aos vizinhos:
     # sobram nas pontas dos riscos e só deixariam frestas ou tocos de muro
@@ -856,7 +977,7 @@ def main():
 
     def dist_to_lines(q, skip):
         best = math.inf
-        for b, other in enumerate(lines):
+        for b, other in enumerate(lines + pit_lines):
             if b == skip:
                 continue
             for p0, p1 in zip(other, other[1:]):
@@ -945,7 +1066,9 @@ def main():
         joined_ends.append(joined)
 
     # pontas soltas perto de outra barreira encostam nela
-    for a, line in enumerate(final):
+    ours = len(final)
+    final += pit_lines
+    for a, line in enumerate(final[:ours]):
         for end in (0, -1):
             x, z = line[end]
             if end in joined_ends[a]:
@@ -989,6 +1112,7 @@ def main():
                     line.insert(0, best[1])
                 else:
                     line.append(best[1])
+    final = final[:ours]  # as dos boxes vão em src/pit.json
     # tocos soltos que sobraram dos riscos não fecham nada
     final = [w for w in final if length_of(w) >= 6.0]
     print(f'// {len(final)} barreiras, {sum(len(w) - 1 for w in final)} trechos')
@@ -997,7 +1121,10 @@ def main():
     # Cada risco do print das zebras vira uma zebra do lado dele, de fora da beira do asfalto. Onde
     # ela passa, a barreira (ou o muro da pista, que vira barreira) se afasta para dar lugar a ela:
     # começa a abrir KERB_LEAD antes, em curva suave, e volta do mesmo jeito depois.
-    kerbs = find_kerbs(samples, S)
+    kerbs = raw_kerbs
+    for kb in kerbs:  # a zebra da última curva acaba antes de a pista dos boxes voltar
+        if kb['side'] == 1 and kb['from'] < pit.out0 < kb['to'] + KERB_LEAD + 1:
+            kb['to'] = round(pit.out0 - KERB_LEAD - 1, 2)
     # duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só (a barreira
     # não chega a voltar entre elas, e as pontas das zebras ficariam uma em cima da outra)
     merged = []
@@ -1114,6 +1241,22 @@ def main():
                     pts_ = [push(x, z)[0] if near_[j] else (x, z) for j, (x, z) in enumerate(sm)]
             pushed.append(pts_)
         final = pushed
+        # a barreira que contorna a zebra do bico de baixo termina na da pista dos boxes
+        for line in final:
+            for end in (0, -1):
+                q = line[end]
+                if not 0.3 < poly_dist(q, pit.right) < 4.0:
+                    continue
+                back = line[max(-7, -len(line))] if end == -1 else line[min(6, len(line) - 1)]
+                u = unit(q[0] - back[0], q[1] - back[1])
+                ray = next((t for t in np.arange(0, 12, 0.1)
+                            if poly_dist((q[0] + u[0] * t, q[1] + u[1] * t), pit.right) < 0.1), None)
+                to = (q[0] + u[0] * ray, q[1] + u[1] * ray) if ray is not None else \
+                    min(pit.right, key=lambda p: math.hypot(p[0] - q[0], p[1] - q[1]))
+                line.insert(0 if end == 0 else len(line), to)
+                # entra um pouco nela, para a tampa da ponta não aparecer
+                line.insert(0 if end == 0 else len(line), min(
+                    pit.right, key=lambda p: math.hypot(p[0] - to[0] - u[0] * 1.2, p[1] - to[1] - u[1] * 1.2)))
         runs = open_runs()
         for kb in kerbs:
             print(f'// zebra: lado {"esquerdo" if kb["side"] > 0 else "direito"}, s {kb["from"]:.1f} a {kb["to"]:.1f}')
@@ -1167,7 +1310,8 @@ def main():
             q = [lateral(*point_on(p, p['length'] * j / m_), side * WALL_X) for j in range(m_ + 1)]
             for a, b_ in zip(q, q[1:]):
                 seg_draw(a, b_)
-    for w in final:
+    # a pista dos boxes não é área de escape: as bocas dela também fecham
+    for w in final + pit_lines + [pit.main_side(a, b, MAIN_WALL) for a, b in mouths]:
         for a, b_ in zip(w, w[1:]):
             seg_draw(a, b_)
     blocked |= np.asarray(im_b) > 0
@@ -1216,7 +1360,7 @@ def main():
     for k in range(0, len(samples), 2):
         x, z, yaw, s, i, h = samples[k]
         for side in (1, -1):
-            if not is_open[(i, side)]:
+            if not is_open[(i, side)] or (side == 1 and any(a - 1 <= s <= b + 1 for a, b in mouths)):
                 continue
             # onde o muro saiu só por causa de uma zebra, perto das pontas a barreira ainda está
             # quase na linha do muro: o ponto a 5,5 cairia do outro lado dela
@@ -1296,14 +1440,15 @@ def main():
     # pista: a altura de cada ponto é a do piso da pista mais perto (média suave dos trechos mais
     # próximos), até a beira do mapa. Onde a área acaba no meio do mapa, desce até o chão em ~10.
     region = np.zeros(X.shape, bool)
+    X0, Z0 = to_old.grid(xs, zs)  # onde cada ponto da grade fica nos prints
     for m, sc_, t_ in raise_px:
         Hh, Ww = m.shape
         st = Image.new('L', (Ww + 2, Hh + 2), 0)
         st.paste(Image.fromarray((dilate(m, 1) * 255).astype(np.uint8)), (1, 1))
         ImageDraw.floodfill(st, (0, 0), 128)
         inside = np.asarray(st)[1:-1, 1:-1] != 128
-        ix = np.round(X * sc_ + t_[0]).astype(int)
-        iy = np.round(Z * sc_ + t_[1]).astype(int)
+        ix = np.round(X0 * sc_ + t_[0]).astype(int)
+        iy = np.round(Z0 * sc_ + t_[1]).astype(int)
         ok = (ix >= 0) & (ix < Ww) & (iy >= 0) & (iy < Hh)
         region[ok] |= inside[iy[ok], ix[ok]]
     # beira do mapa: a grade de decoração de src/Track.ts vai 4 células além da pista
@@ -1446,10 +1591,11 @@ def main():
         f.write('\n  ]}\n}\n')
     print('// src/barriers.json gravado')
 
-    # ---------------------------------------------------------------- imagem de conferência (último print)
-    sketch, sc, t = fits[-1]
-    src = Image.open(sketch).convert('RGB')
-    W, H = src.size
+    # ---------------------------------------------------------------- imagem de conferência
+    sc = 4.0
+    t = 30.0 * sc - S.min(0) * sc
+    W, H = (int(v) for v in (S.max(0) - S.min(0) + 60.0) * sc)
+    src = Image.new('RGB', (W, H), (60, 150, 110))
     k = 2
 
     def to_px(x, z):
@@ -1474,7 +1620,7 @@ def main():
             m_ = max(1, math.ceil(p['length'] / 0.5))
             q = [to_px(*lateral(*point_on(p, p['length'] * j / m_), side * WALL_X)) for j in range(m_ + 1)]
             d.line([(a * k, b_ * k) for a, b_ in q], fill=(40, 90, 255, 255) if is_open[(i, side)] else (255, 255, 255, 255), width=3)
-    for w in final:
+    for w in final + pit_lines:
         d.line([(to_px(*q)[0] * k, to_px(*q)[1] * k) for q in w], fill=(255, 0, 220, 255), width=4)
     total_s = sum(p['length'] for p in placed)
     for kb in kerbs:

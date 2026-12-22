@@ -39,7 +39,9 @@ export const VEHICLE_CONFIG = {
   STOP_EPSILON: 0.02,
   /** Fora da pista (na grama), a velocidade máxima cai para esta fração. */
   GRASS_SPEED: 0.45,
-  /** Quão rápido o carro perde a velocidade a mais ao entrar na grama (1/s; maior = freia mais forte). */
+  /** Na pista dos boxes também: 15% a mais que na grama. */
+  PIT_SPEED: 0.5175,
+  /** Quão rápido o carro perde a velocidade a mais ao entrar na grama ou nos boxes (1/s; maior = freia mais forte). */
   GRASS_DRAG: 2.5,
 
   // -- Direção (modelo de bicicleta) --
@@ -182,6 +184,8 @@ export class Vehicle {
   public driftIntensity = 0;
   /** O carro está na grama, fora do asfalto (definido pelo laço do jogo antes de update). */
   public offTrack = false;
+  /** Está na pista dos boxes (ou no pátio deles): anda mais devagar que na pista, mais rápido que na grama. */
+  public inPit = false;
   /** Inclinação do chão sob o carro (rad): frente para cima e lado esquerdo para cima. Suavizadas. */
   private _groundPitch = 0;
   private _groundRoll = 0;
@@ -416,8 +420,9 @@ export class Vehicle {
   private _updateLongitudinal(dt: number, pedal: number, cornerLoad: number): void {
     const C = this.config;
     const v = this.linearSpeed;
-    // Na grama o motor só leva até uma fração da velocidade máxima.
-    const topSpeed = C.MAX_SPEED * (this.offTrack ? C.GRASS_SPEED : 1);
+    // Na grama e nos boxes o motor só leva até uma fração da velocidade máxima.
+    const slow = this.offTrack || this.inPit;
+    const topSpeed = C.MAX_SPEED * (this.offTrack ? C.GRASS_SPEED : this.inPit ? C.PIT_SPEED : 1);
     const throttle = Math.max(0, pedal);
     const brake = Math.max(0, -pedal);
     let accel = 0;
@@ -451,8 +456,8 @@ export class Vehicle {
     if (Math.abs(drag * dt) >= Math.abs(next) && Math.sign(next) === Math.sign(v)) next = 0;
     else next -= drag * dt;
 
-    // Na grama: o que passa da velocidade máxima de lá vai embora depressa.
-    if (this.offTrack && Math.abs(next) > topSpeed) {
+    // Na grama e nos boxes: o que passa da velocidade máxima de lá vai embora depressa.
+    if (slow && Math.abs(next) > topSpeed) {
       next = lerp(next, Math.sign(next) * topSpeed, smoothing(C.GRASS_DRAG, dt));
     }
 

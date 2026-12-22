@@ -14,6 +14,10 @@ Como funciona
      RAMP_UP[1] e de RAMP_DOWN[0] a RAMP_DOWN[1]. Podem atravessar curvas; dentro de uma curva
      o corte cai no módulo de 7,5° mais próximo. Entre as duas fica o trecho elevado, com a
      largada no ponto FINISH_AT. As rampas têm perfil arredondado (peças com "slope").
+  5. STRETCH alarga a pista depois de tudo isso: desce os vértices de baixo e refaz as duas retas
+     que levam a eles, em ângulo livre. As curvas nas pontas delas deixam de ser múltiplas de 7,5°:
+     cada uma é dividida em módulos iguais de quase 7,5° (ver modules). O traçado sem STRETCH
+     continua disponível (design(False)): é nele que os prints anotados foram feitos.
 
 Saídas
   - grava src/track.json (início e lista de peças), lido por src/Track.ts e tools/make_assets.py
@@ -54,13 +58,22 @@ FINISH_AT = (240, 630)
 # Transições (faixas amarelas): começo e fim de cada rampa, em pixels, projetados no eixo da pista.
 RAMP_UP = ((340, 105), (165, 410))
 RAMP_DOWN = ((270, 740), (630, 785))
+# Alargamento: a parte de baixo (vértices `move`) desce `dy` pixels; `radius` troca raios de curva.
+STRETCH = {'move': (2, 3, 4), 'dy': 112.6, 'radius': {4: 118}}
+# Largada de hoje (a de cima é a dos prints anotados): mais à frente, na altura dos boxes.
+FINISH_NOW = (263, 731)
+
+
+def modules(turn):
+    """Em quantos módulos (de ~7,5°) uma curva de `turn` graus é dividida."""
+    return max(1, round(abs(turn) / STEP))
 
 
 def norm_deg(a):
     return (a + 180.0) % 360.0 - 180.0
 
 
-def solve():
+def solve(stretch=True):
     n = len(VERTICES)
     pts = [(x * SCALE, y * SCALE) for x, y, _ in VERTICES]
     # direções das retas (yaw: 0 = +Z, cresce em direção a +X), arredondadas para 15°
@@ -89,11 +102,22 @@ def solve():
     oz = sum(p[1] for p in pts) / n - sum(p[1] for p in v) / n
     v = [(x + ox, z + oz) for x, z in v]
 
+    want_r = {i: r for i, (_, _, r) in enumerate(VERTICES)}
+    if stretch:
+        want_r.update(STRETCH['radius'])
+        v = [(x, z + STRETCH['dy'] * SCALE * (i in STRETCH['move'])) for i, (x, z) in enumerate(v)]
+        for i in range(n):
+            j = (i + 1) % n
+            if (i in STRETCH['move']) != (j in STRETCH['move']):
+                dx, dz = v[j][0] - v[i][0], v[j][1] - v[i][1]
+                yaw[i] = math.degrees(math.atan2(dx, dz))
+                L[i] = math.hypot(dx, dz)
+
     # curvas: vértice i liga a reta i-1 à reta i
     turns, radii, tang = [], [], []
     for i in range(n):
         t = norm_deg(yaw[i] - yaw[i - 1])
-        want = VERTICES[i][2] * SCALE
+        want = want_r[i] * SCALE
         R = min(RADII, key=lambda c: abs(math.log(c / want)))
         turns.append(t)
         radii.append(R)
@@ -114,7 +138,7 @@ def piece_len(p):
     return p.get('length', FINISH_LEN)
 
 
-def build_pieces(v, yaw, turns, radii, tang, straights):
+def build_pieces(v, yaw, turns, radii, tang, straights, stretch=True):
     """Lista de peças começando no vértice 0 (antes da curva 0)."""
     n = len(v)
     pieces = []
@@ -143,13 +167,12 @@ def build_pieces(v, yaw, turns, radii, tang, straights):
             if s0 < at < s0 + length - 1e-6:
                 u = at - s0
                 if p['piece'] == 'curve':
-                    sign = 1 if p['turn'] > 0 else -1
-                    mods = round(abs(p['turn']) / STEP)
+                    mods = modules(p['turn'])
                     m = round(u / length * mods)
                     if m <= 0 or m >= mods:
                         return
-                    a = dict(p, turn=sign * m * STEP)
-                    b = dict(p, turn=sign * (mods - m) * STEP)
+                    a = dict(p, turn=p['turn'] * m / mods)
+                    b = dict(p, turn=p['turn'] * (mods - m) / mods)
                 else:
                     a = dict(p, length=u)
                     b = dict(p, length=length - u)
@@ -158,8 +181,9 @@ def build_pieces(v, yaw, turns, radii, tang, straights):
             s0 += length
 
     up0, up1 = proj(RAMP_UP[0]), proj(RAMP_UP[1])
-    dn0, dn1 = proj(RAMP_DOWN[0]), proj(RAMP_DOWN[1])
-    fin = proj(FINISH_AT)
+    dy = STRETCH['dy'] if stretch else 0.0
+    dn0, dn1 = (proj((x, y + dy)) for x, y in RAMP_DOWN)
+    fin = proj(FINISH_NOW if stretch else FINISH_AT)
     for at in (up0, up1, dn0, dn1, fin - FINISH_LEN / 2, fin + FINISH_LEN / 2):
         split(at % total)
 
@@ -257,7 +281,7 @@ def clean(p):
         out['length'] = round(p['length'], 3)
     if p['piece'] == 'curve':
         out['radius'] = p['radius']
-        out['turn'] = p['turn']
+        out['turn'] = round(p['turn'], 5)
     if p.get('high'):
         out['high'] = True
     if p.get('slope'):
@@ -265,11 +289,12 @@ def clean(p):
     return out
 
 
-def main():
-    v, yaw, L, turns, radii, tang, straights, problems = solve()
+def design(stretch=True):
+    """Traçado completo, começando na largada: (vértices, peças, x, z, yaw)."""
+    v, yaw, L, turns, radii, tang, straights, problems = solve(stretch)
     for msg in problems:
         print('AVISO:', msg)
-    pieces = build_pieces(v, yaw, turns, radii, tang, straights)
+    pieces = build_pieces(v, yaw, turns, radii, tang, straights, stretch)
     n = len(v)
     y0 = math.radians(yaw[n - 1])
     x0 = v[0][0] - math.sin(y0) * tang[0]
@@ -279,6 +304,39 @@ def main():
     k = next(i for i, p in enumerate(pieces) if p['piece'] == 'finish')
     pieces = pieces[k:] + pieces[:k]
     sx, sz, start_yaw = starts[k]
+    if stretch:
+        # as peças da pista terminam onde a pista dos boxes sai e volta (ali o muro abre e fecha)
+        from design_pit import Pit
+        pit = Pit(track_data(pieces, sx, sz, start_yaw))
+        for at in (pit.in1, pit.out1):
+            pieces = cut(pieces, at)
+    return v, pieces, sx, sz, start_yaw
+
+
+def cut(pieces, at):
+    """Corta em duas a reta que contém a distância `at` (desde a largada)."""
+    out, s0 = [], 0.0
+    for p in pieces:
+        u, length = at - s0, piece_len(p)
+        s0 += length
+        if 1e-3 < u < length - 1e-3:
+            assert p['piece'] == 'straight', 'a pista dos boxes tem de sair e voltar numa reta'
+            out += [dict(p, length=u), dict(p, length=length - u)]
+        else:
+            out.append(p)
+    return out
+
+
+def track_data(pieces, sx, sz, start_yaw):
+    return {
+        'comment': 'Gerado por tools/design_track.py. Lido por src/Track.ts e tools/make_assets.py.',
+        'start': {'x': round(sx, 3), 'z': round(sz, 3), 'yaw': round(start_yaw, 5)},
+        'pieces': [clean(p) for p in pieces],
+    }
+
+
+def main():
+    v, pieces, sx, sz, start_yaw = design()
     pts, end, _ = walk(pieces, sx, sz, start_yaw)
     gap = math.hypot(end[0] - sx, end[1] - sz)
     print(f'// fechamento: {gap:.4f} unidades, giro final {norm_deg(end[2] - start_yaw):.3f}°')
@@ -286,11 +344,7 @@ def main():
     d, a, b = clearance(pts)
     print(f'// menor distância entre eixos de trechos vizinhos: {d:.2f} (a pista tem 10 muro a muro)')
     print(f'//   perto de ({a[0] / SCALE:.0f}, {a[1] / SCALE:.0f}) e ({b[0] / SCALE:.0f}, {b[1] / SCALE:.0f}) px')
-    data = {
-        'comment': 'Gerado por tools/design_track.py. Lido por src/Track.ts e tools/make_assets.py.',
-        'start': {'x': round(sx, 3), 'z': round(sz, 3), 'yaw': start_yaw},
-        'pieces': [clean(p) for p in pieces],
-    }
+    data = track_data(pieces, sx, sz, start_yaw)
     with open('src/track.json', 'w') as f:
         f.write('{\n')
         f.write(f'  "comment": {json.dumps(data["comment"], ensure_ascii=False)},\n')
