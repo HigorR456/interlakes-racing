@@ -11,9 +11,15 @@ npm run build
 
 O build gera o `index.html`, um arquivo único com código, modelos e sons embutidos. Abra no Chrome ou Edge com duplo clique. Ele também roda dentro do visualizador de artefatos do Claude.
 
-Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo, câmera, sol...) para testes automatizados. `__g.frame(dt)` avança o jogo um quadro sem depender do relógio.
+Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo, câmera, sol...) para testes automatizados. `__g.frame(dt)` avança o jogo um quadro sem depender do relógio (mesmo com o menu de carros aberto).
 
 `npm run typecheck` confere os tipos do TypeScript.
+
+## Menu de carros
+
+O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: clique em um (ou use as setas) e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
+
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista.
 
 ## Controles
 
@@ -30,6 +36,8 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
+| `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
+| `src/CarMenu.ts` | Menu de escolha do carro (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
@@ -44,10 +52,11 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | --- | --- |
 | `assets/models/track/` | peças da pista (`track-*`) |
 | `assets/models/decoration/` | cenário gerado: lagos, prédio, tendas, floresta, terreno |
-| `assets/models/vehicles/` | carros pilotáveis e caminhões (`vehicle-truck-*`) |
+| `assets/models/vehicles/` | carros pilotáveis, todos no menu (as picapes `vehicle-truck-*` também aparecem no cenário) |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
+| `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/audio/` | motor, derrapagem e impacto |
 
 ## Física do carro
@@ -59,7 +68,7 @@ A esfera do crashcat continua cuidando de colisões, rampas e gravidade; `src/Ve
 - **Peso:** motor que perde força perto da máxima, freio progressivo, arrasto ao soltar o acelerador e inércia de rotação.
 - **Visual:** a carroceria inclina nas curvas, agacha ao acelerar e mergulha ao frear; as rodas da frente esterçam. Nada disso afeta a física.
 
-Todos os valores ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com um comentário em cada um.
+Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com um comentário em cada um. Cada carro tem a própria cópia em `src/Cars.ts`, hoje todas iguais; para mudar um deles, escreva os valores dele ali, por exemplo `{ ...VEHICLE_CONFIG, MAX_SPEED: 1.7 }`.
 
 ## Sombras
 

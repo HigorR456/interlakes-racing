@@ -109,6 +109,12 @@ export class GameAudio {
     if (this._ready) this._start();
   }
 
+  /** Cala o jogo todo enquanto o menu está aberto. */
+  public setPaused(paused: boolean): void {
+    if (!this._unlocked) return;
+    void (paused ? this._ctx.suspend() : this._ctx.resume());
+  }
+
   private _start(): void {
     if (this._started) return;
     this._started = true;

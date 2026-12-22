@@ -6,6 +6,8 @@ declare const __TEST__: boolean;
  * O carro anda sobre uma esfera da física (crashcat) numa pista montada com peças glTF, sob um sol
  * com sombra fixa e tone mapping ACES, com fumaça, marcas de pneu e um cronômetro em HTML por cima.
  *
+ * Antes da corrida, um menu escolhe o carro (CarMenu.ts); Esc ou o botão no canto o abre de novo.
+ *
  * Controles: WASD ou setas, controle (gamepad) ou toque.
  */
 
@@ -31,7 +33,9 @@ import {
 } from 'three';
 
 import { GameAudio } from './Audio';
+import { CarMenu } from './CarMenu';
 import { ChaseCamera } from './Camera';
+import { CARS } from './Cars';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
 import { LapTimer } from './LapTimer';
@@ -41,7 +45,7 @@ import { PhysicsWorld } from './Physics';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
-import { MAX_SPEED, Vehicle } from './Vehicle';
+import { Vehicle } from './Vehicle';
 
 const BACKGROUND = 0xadb2ba;
 // Intensidades ajustadas para o visual ficar igual ao da versão PixiJS 3D
@@ -247,7 +251,7 @@ window.addEventListener('pointerdown', unlockAudio);
 
 // -- Vehicle --
 
-const vehicle = new Vehicle(sources['vehicle-truck-yellow'], physics, track.spawn, track.spawnYaw);
+const vehicle = new Vehicle(sources[CARS[0].model], CARS[0], physics, track.spawn, track.spawnYaw);
 
 scene.add(vehicle.container);
 
@@ -335,6 +339,26 @@ const controls = new Controls(new TouchButtons(renderer.domElement));
 const driftMarks = new DriftMarks(scene);
 const particles = new SmokeTrails(scene, smokeTexture as Texture);
 
+// -- Menu de carros --
+
+const menu = new CarMenu(CARS, sources);
+
+menu.onToggle = (open) => audio.setPaused(open);
+menu.onStart = (car) => {
+  vehicle.setCar(sources[car.model], car);
+  vehicle.reset();
+  onFloor = false;
+  airTime = Infinity;
+  fallSpeed = 0;
+  followCamera.reset();
+  lapTimer.reset();
+};
+
+// Desenha a pista uma vez antes do menu, para o START não engasgar preparando as peças na placa de vídeo.
+followCamera.update(1 / 60, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);
+renderer.render(scene, camera);
+
+menu.toggle();
 document.getElementById('loading')?.remove();
 const hint = document.getElementById('hint');
 if (hint) hint.hidden = false;
@@ -372,7 +396,7 @@ function frame(dt: number): void {
 
   driftMarks.update(dt, vehicle);
   particles.update(dt, vehicle);
-  audio.update(dt, vehicle.linearSpeed / MAX_SPEED, input.z, vehicle.driftIntensity);
+  audio.update(dt, vehicle.linearSpeed / vehicle.config.MAX_SPEED, input.z, vehicle.driftIntensity);
 
   const hasInput = input.touchActive || Math.abs(input.x) > 0.05 || Math.abs(input.z) > 0.05;
 
@@ -390,8 +414,9 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - lastTime) / 1000, 1 / 30);
 
   lastTime = now;
-  if (dt > 0) frame(dt);
+  if (menu.isOpen) menu.render(renderer, Math.max(dt, 0));
+  else if (dt > 0) frame(dt);
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, isOnGrass, frame };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, isOnGrass, frame };

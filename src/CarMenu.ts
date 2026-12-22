@@ -1,0 +1,188 @@
+import type { Object3D, WebGLRenderer } from 'three';
+import { DirectionalLight, HemisphereLight, PerspectiveCamera, Scene } from 'three';
+
+import type { CarSpec } from './Cars';
+
+const BACKGROUND = 0x22303c;
+const SPIN_SPEED = 0.9; // giro dos carros (rad/s)
+const FOV = 24;
+// espaço que o maior carro ocupa girando, em unidades do modelo (metade da largura e da altura)
+const FIT_X = 1.85;
+const FIT_Y = 1.15;
+const LOOK_Y = 0.65;
+const CAMERA_TILT = 0.32; // a câmera olha os carros um pouco de cima (rad)
+
+const TAN = Math.tan((FOV * Math.PI) / 360);
+
+interface Card {
+  button: HTMLButtonElement;
+  view: HTMLElement;
+  model: Object3D;
+}
+
+/**
+ * Menu de escolha do carro: um cartão para cada carro, girando, e o botão START embaixo.
+ * Os cartões são HTML (estilo em shell.html, #menu); os carros são desenhados no próprio canvas do
+ * jogo, por trás, um recorte por cartão. Com o menu aberto a corrida fica parada.
+ */
+export class CarMenu {
+  /** Chamado ao apertar START, já com o menu fechado. */
+  public onStart: (car: CarSpec) => void = () => {};
+  /** Chamado sempre que o menu abre ou fecha. */
+  public onToggle: (open: boolean) => void = () => {};
+
+  private readonly _root = document.createElement('div');
+  private readonly _startButton = document.createElement('button');
+  private readonly _toggleButton = document.createElement('button');
+  private readonly _cards: Card[];
+  private readonly _scene = new Scene();
+  private readonly _camera = new PerspectiveCamera(FOV, 1, 0.1, 100);
+  private _selected = 0;
+  private _open = false;
+  /** Já há uma corrida para onde voltar. */
+  private _racing = false;
+  private _angle = 0.6;
+
+  constructor(
+    private readonly _cars: CarSpec[],
+    sources: Record<string, Object3D>,
+  ) {
+    this._root.id = 'menu';
+    this._root.innerHTML = '<h1>Escolha o carro</h1><div class="cars"></div>';
+
+    const grid = this._root.querySelector('.cars')!;
+
+    this._cards = _cars.map((car, i) => {
+      const button = document.createElement('button');
+      const view = document.createElement('span');
+      const label = document.createElement('span');
+
+      button.type = 'button';
+      button.className = 'car';
+      view.className = 'view';
+      label.className = 'name';
+      label.textContent = car.name;
+      button.append(view, label);
+      button.addEventListener('click', () => this._select(i));
+      grid.append(button);
+
+      const model = sources[car.model].clone();
+
+      if (car.bodyHeight !== undefined) model.getObjectByName('body')!.position.y = car.bodyHeight;
+      model.visible = false;
+      this._scene.add(model);
+
+      return { button, view, model };
+    });
+
+    this._startButton.type = 'button';
+    this._startButton.className = 'start';
+    this._startButton.textContent = 'START';
+    this._startButton.addEventListener('click', () => this._start());
+    this._root.append(this._startButton);
+
+    this._toggleButton.type = 'button';
+    this._toggleButton.id = 'menu-button';
+    this._toggleButton.setAttribute('aria-label', 'Menu');
+    this._toggleButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v2.5H3zm0 5.75h18v2.5H3zm0 5.75h18V19H3z"/></svg>';
+    this._toggleButton.addEventListener('click', () => {
+      this._toggleButton.blur();
+      this.toggle();
+    });
+
+    document.body.append(this._root, this._toggleButton);
+    window.addEventListener('keydown', this._onKeyDown);
+
+    const sun = new DirectionalLight(0xfff4e0, 2.6);
+
+    sun.position.set(3, 5, 4);
+    this._scene.add(new HemisphereLight(0xc8d8e8, 0x8a8a8a, 3.2), sun);
+    this._select(0);
+  }
+
+  public get isOpen(): boolean {
+    return this._open;
+  }
+
+  /** Abre o menu ou, se já houver uma corrida parada, volta para ela. */
+  public toggle(): void {
+    if (!this._open) this._setOpen(true);
+    else if (this._racing) this._setOpen(false);
+  }
+
+  /** Gira os carros e desenha cada um dentro do seu cartão. */
+  public render(renderer: WebGLRenderer, dt: number): void {
+    const height = window.innerHeight;
+
+    this._angle += SPIN_SPEED * dt;
+    renderer.setClearColor(BACKGROUND);
+    renderer.clear();
+    renderer.setScissorTest(true);
+
+    for (const { view, model } of this._cards) {
+      const box = view.getBoundingClientRect();
+
+      if (box.width < 1 || box.height < 1) continue;
+
+      const aspect = box.width / box.height;
+      const distance = Math.max(FIT_Y / TAN, FIT_X / (TAN * aspect)) + 1;
+
+      this._camera.aspect = aspect;
+      this._camera.position.set(0, LOOK_Y + Math.sin(CAMERA_TILT) * distance, Math.cos(CAMERA_TILT) * distance);
+      this._camera.lookAt(0, LOOK_Y, 0);
+      this._camera.updateProjectionMatrix();
+
+      renderer.setViewport(box.left, height - box.bottom, box.width, box.height);
+      renderer.setScissor(box.left, height - box.bottom, box.width, box.height);
+      model.rotation.y = this._angle;
+      model.visible = true;
+      renderer.render(this._scene, this._camera);
+      model.visible = false;
+    }
+
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, window.innerWidth, height);
+  }
+
+  private _start(): void {
+    this._racing = true;
+    this._setOpen(false);
+    this.onStart(this._cars[this._selected]);
+  }
+
+  private _setOpen(open: boolean): void {
+    this._open = open;
+    document.body.classList.toggle('menu-open', open);
+    // sem corrida para onde voltar, o botão de menu não teria o que fazer
+    this._toggleButton.hidden = open && !this._racing;
+    if (open) this._startButton.focus({ preventScroll: true });
+    else (document.activeElement as HTMLElement | null)?.blur();
+    this.onToggle(open);
+  }
+
+  private _select(index: number): void {
+    this._selected = index;
+    this._cards.forEach(({ button }, i) => button.setAttribute('aria-pressed', String(i === index)));
+  }
+
+  private readonly _onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'Escape') {
+      if (!e.repeat) this.toggle();
+      return;
+    }
+    if (!this._open) return;
+
+    // setas escolhem o carro; para cima e para baixo pulam uma linha da grade
+    const first = this._cards[0].button.offsetTop;
+    const columns = this._cards.filter(({ button }) => button.offsetTop === first).length;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.code];
+
+    if (step === undefined) return;
+
+    const next = this._selected + step;
+
+    if (next >= 0 && next < this._cards.length) this._select(next);
+    // Enter passa a valer para o START, e não para um cartão clicado antes
+    this._startButton.focus({ preventScroll: true });
+  };
+}
