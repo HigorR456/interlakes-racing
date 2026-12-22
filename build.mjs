@@ -1,5 +1,5 @@
 import {build} from 'esbuild';import fs from 'fs';
-const D='./assets/';const T={glb:'model/gltf-binary',png:'image/png',ogg:'audio/ogg'};
+const D='./assets/';const T={glb:'model/gltf-binary',png:'image/png',jpg:'image/jpeg',webp:'image/webp',ogg:'audio/ogg'};
 const png0=fs.readFileSync(D+'textures/colormap.png');
 const pngT=fs.readFileSync(D+'textures/colormap-track.png'); // cores da pista e da zebra, só nas peças track-*
 const pngC=fs.readFileSync(D+'textures/colormap-cars.png'); // cores dos carros do Car Kit (as picapes vehicle-truck-* usam colormap.png)
@@ -18,7 +18,13 @@ function embed(b,png){ // coloca a textura dentro do próprio .glb (modelos que 
  return Buffer.concat([u(0x46546C67,2,28+js.length+bin.length,js.length,0x4E4F534A),js,u(bin.length,0x004E4942),bin]);}
 // Varre assets/ por inteiro: a chave de cada arquivo é só o nome (ex.: 'track-straight.glb'), as pastas só organizam.
 const walk=d=>fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(d+e.name+'/'):[d+e.name]);
-const A={};for(const p of walk(D)){const f=p.split('/').pop(),e=f.split('.').pop();if(!T[e])continue;if(A[f])throw new Error('nome repetido em assets/: '+f);
+const A={};
+// Céus: cada pasta de assets/skyboxes/ tem as seis faces do cubo; a chave é 'pasta/face' (ex.: 'sky_37/px').
+const SKY=D+'skyboxes/';
+for(const s of fs.readdirSync(SKY,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name))for(const face of ['px','nx','py','ny','pz','nz']){
+ const e=['webp','jpg','png'].find(e=>fs.existsSync(`${SKY}${s}/${face}.${e}`));if(!e)throw new Error(`falta a face ${face} (png, jpg ou webp) em ${SKY}${s}/`);
+ A[s+'/'+face]={t:T[e],d:fs.readFileSync(`${SKY}${s}/${face}.${e}`).toString('base64')};}
+for(const p of walk(D)){if(p.startsWith(SKY))continue;const f=p.split('/').pop(),e=f.split('.').pop();if(!T[e])continue;if(A[f])throw new Error('nome repetido em assets/: '+f);
  if(p.startsWith(D+'textures/')&&f!=='smoke.png')continue;let b=fs.readFileSync(p);if(e==='glb')b=embed(b,palette(p,f));A[f]={t:T[e],d:b.toString('base64')};}
 for(const test of [true,false]){
 const r=await build({entryPoints:['src/racing.example.ts'],bundle:true,minify:!process.env.NM,format:'esm',target:'es2022',write:false,charset:'utf8',define:test?{__TEST__:'true'}:{},

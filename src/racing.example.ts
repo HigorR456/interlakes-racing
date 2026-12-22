@@ -6,21 +6,19 @@ declare const __TEST__: boolean;
  * O carro anda sobre uma esfera da física (crashcat) numa pista montada com peças glTF, sob um sol
  * com sombra fixa e tone mapping ACES, com fumaça, marcas de pneu e um cronômetro em HTML por cima.
  *
- * Antes da corrida, um menu escolhe o carro (CarMenu.ts); Esc ou o botão no canto o abre de novo.
+ * Antes da corrida, um menu escolhe o carro e o céu (CarMenu.ts); Esc ou o botão no canto o abre de novo.
  *
  * Controles: WASD ou setas, controle (gamepad) ou toque.
  */
 
 import { rigidBody } from 'crashcat';
-import type { Object3D, Texture } from 'three';
+import type { CubeTexture, Object3D, Texture } from 'three';
 import {
   ACESFilmicToneMapping,
   Box3,
   BufferAttribute,
   BufferGeometry,
-  Color,
   DirectionalLight,
-  Fog,
   HemisphereLight,
   Mesh,
   MeshStandardMaterial,
@@ -42,12 +40,13 @@ import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
+import type { SkySpec } from './Skies';
+import { applySky, loadSky, SKIES } from './Skies';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
 import { Vehicle } from './Vehicle';
 
-const BACKGROUND = 0xadb2ba;
 // Intensidades ajustadas para o visual ficar igual ao da versão PixiJS 3D
 // (lá eram céu 1 e sol 2, numa escala sem a divisão por π que o Three.js faz).
 const SKY_INTENSITY = 3.2;
@@ -59,14 +58,13 @@ const renderer = new WebGLRenderer({ antialias: true, stencil: true, powerPrefer
 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setClearColor(BACKGROUND);
 renderer.toneMapping = ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
-const [smokeTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), ...modelNames.map((key) => loadModel(key))]);
+const [smokeTexture, skyTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), loadSky(SKIES[0]), ...modelNames.map((key) => loadModel(key))]);
 
 const sources: Record<string, Object3D> = Object.create(null);
 
@@ -85,12 +83,10 @@ modelNames.forEach((key, i) => {
 
 const scene = new Scene();
 
-scene.background = new Color(BACKGROUND);
-// Pista distante some num fundo da mesma cor.
-scene.fog = new Fog(BACKGROUND, 30, 55);
+// Luz do céu e do chão. As cores das luzes vêm do céu escolhido (applySky, em Skies.ts).
+const ambient = new HemisphereLight(0xffffff, 0xffffff, SKY_INTENSITY);
 
-// Luz do céu e do chão: céu nublado frio sobre chão com tom de grama.
-scene.add(new HemisphereLight(0xc8d8e8, 0x7a8a5a, SKY_INTENSITY));
+scene.add(ambient);
 
 const camera = new PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 200);
 
@@ -107,11 +103,34 @@ const trackCZ = (track.bounds.minZ + track.bounds.maxZ) / 2;
 //
 // Um sol direcional. A luz do céu (HemisphereLight) já foi posta na cena acima.
 
-const sun = new DirectionalLight(0xfff4e0, SUN_INTENSITY);
+const sun = new DirectionalLight(0xffffff, SUN_INTENSITY);
 
 // SOMBRA SIMPLES: um único mapa fixo sobre a pista inteira. Não segue a câmera, então não há
 // grade de sombras se movendo nem divisão entre cascatas, e nada pisca.
 const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
+
+// Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
+applySky(scene, SKIES[0], skyTexture, SUN_DIR, sun, ambient);
+
+let wantedSky = SKIES[0];
+
+/** Troca o céu assim que as imagens dele carregarem (vale o último pedido) e libera o anterior. */
+async function changeSky(sky: SkySpec): Promise<void> {
+  wantedSky = sky;
+
+  const texture = await loadSky(sky);
+
+  if (wantedSky !== sky) {
+    texture.dispose();
+    return;
+  }
+
+  const previous = scene.background as CubeTexture;
+
+  applySky(scene, sky, texture, SUN_DIR, sun, ambient);
+  previous.dispose();
+}
+
 const shadowBounds = new Box3().setFromCenterAndSize(
   new Vector3(trackCX, 4, trackCZ),
   new Vector3(trackW + 10, 30, trackD + 10),
@@ -339,11 +358,12 @@ const controls = new Controls(new TouchButtons(renderer.domElement));
 const driftMarks = new DriftMarks(scene);
 const particles = new SmokeTrails(scene, smokeTexture as Texture);
 
-// -- Menu de carros --
+// -- Menu de carros e céus --
 
-const menu = new CarMenu(CARS, sources);
+const menu = new CarMenu(CARS, sources, SKIES);
 
 menu.onToggle = (open) => audio.setPaused(open);
+menu.onSky = (sky) => void changeSky(sky);
 menu.onStart = (car) => {
   vehicle.setCar(sources[car.model], car);
   vehicle.reset();

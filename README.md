@@ -15,11 +15,22 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 `npm run typecheck` confere os tipos do TypeScript.
 
-## Menu de carros
+## Menu de carros e céus
 
-O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: clique em um (ou use as setas) e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
+O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
 Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista.
+
+## Céu (skybox)
+
+O céu é um cubo de seis imagens. Para pôr um novo:
+
+1. Crie uma pasta em `assets/skyboxes/` com `px`, `nx`, `py`, `ny`, `pz` e `nz` (`.png`, `.jpg` ou `.webp`), quadradas e do mesmo tamanho, no layout de cruz padrão: `nx pz px nz` na fileira do meio, `py` acima de `pz` e `ny` abaixo.
+2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina, a cor da luz do sol (`lightColor`) e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
+
+Ele aparece sozinho no menu. O primeiro da lista é o céu com que o jogo começa. Trocar de céu no menu vale na hora, sem recomeçar a corrida.
+
+Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, sem perda de qualidade (cerca de 1 MB por céu).
 
 ## Controles
 
@@ -37,11 +48,12 @@ Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, colo
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
-| `src/CarMenu.ts` | Menu de escolha do carro (HTML, com o estilo em `shell.html`) e o botão que o abre |
+| `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
+| `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
-| `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `sound`) |
+| `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
 
 ## Organização de `assets/`
@@ -57,6 +69,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
+| `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
 | `assets/audio/` | motor, derrapagem e impacto |
 
 ## Física do carro
@@ -72,7 +85,7 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 
 ## Sombras
 
-Um único mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
+Um único mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. Cada céu tem a própria cor de luz (`lightColor` em `src/Skies.ts`), separada da neblina; a luz ambiente acompanha e o brilho é igual em todos. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
 
 ## Pista
 

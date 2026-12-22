@@ -1,5 +1,5 @@
 import type { Group, Texture } from 'three';
-import { SRGBColorSpace, Texture as ThreeTexture } from 'three';
+import { CubeTexture, SRGBColorSpace, Texture as ThreeTexture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // Arquivos embutidos na página: um fetch para /mirror/racing/* devolve os bytes locais.
@@ -39,6 +39,34 @@ export async function loadModel(name: string): Promise<Group> {
 export async function loadTexture(name: string): Promise<Texture> {
   const blob = await (await fetch(url(name + '.png'))).blob();
   const texture = new ThreeTexture(await createImageBitmap(blob, { imageOrientation: 'flipY' }));
+
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  return texture;
+}
+
+const CUBE_FACES = ['px', 'nx', 'py', 'ny', 'pz', 'nz'] as const; // na ordem que o Three.js espera
+export type CubeFace = (typeof CUBE_FACES)[number];
+
+/** Endereço `data:` de uma face do céu, para usar em HTML/CSS. */
+export function skyboxFaceUrl(folder: string, face: CubeFace): string {
+  const file = A[`${folder}/${face}`];
+
+  return `data:${file.t};base64,${file.d}`;
+}
+
+/** Carrega as seis faces de `assets/skyboxes/<pasta>/` como um cubo de texturas sRGB. */
+export async function loadSkybox(folder: string): Promise<CubeTexture> {
+  const faces = await Promise.all(
+    CUBE_FACES.map(async (face) => {
+      const response = await fetch(url(`${folder}/${face}`));
+
+      if (!response.ok) throw new Error(`skybox não encontrado: ${folder}/${face}`);
+      return createImageBitmap(await response.blob());
+    }),
+  );
+  const texture = new CubeTexture(faces);
 
   texture.colorSpace = SRGBColorSpace;
   texture.needsUpdate = true;
