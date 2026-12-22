@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Gera os modelos e texturas novos da pista (rode da raiz do projeto: python3 tools/make_assets.py).
 
-Saídas em assets/:
-  Textures/colormap-track.png   paleta das peças de pista (zebra, linha lateral, arco da largada)
-  Textures/lake.png             água do lago
-  Textures/building.png         fachada branca com janelas pretas
+Saídas em assets/ (models/track, models/decoration, textures):
+  textures/colormap-track.png   paleta das peças de pista (zebra, linha lateral, arco da largada)
+  textures/lake.png             água do lago
+  textures/building.png         fachada branca com janelas pretas
   track-ramp-up.glb, track-ramp-down.glb   rampas arredondadas, montadas sobre as peças com
                                 "slope" em src/track.json (podem incluir curvas)
   track-straight-high.glb       reta elevada
@@ -45,13 +45,13 @@ LAKES = SCENERY['lakes']
 
 def recolor_track_palette():
     """Copia a paleta original e troca o vermelho por verde e o branco em degradê por amarelo."""
-    im = Image.open(A + 'Textures/colormap.png').convert('RGBA')
+    im = Image.open(A + 'textures/colormap.png').convert('RGBA')
     # Os blocos da paleta são colunas de 32 px (cor lisa + degradê): o verde em degradê da coluna
     # 160..191 e o amarelo da 224..255 vão para a 352..383, usada pelo arco da largada (verde e
     # amarelo) e pelo verde da zebra. O branco liso (320..351) e o amarelo liso (192..223) ficam.
     im.paste(im.crop((160, 256, 192, 384)), (352, 256))
     im.paste(im.crop((224, 256, 256, 384)), (352, 384))
-    im.save(A + 'Textures/colormap-track.png')
+    im.save(A + 'textures/colormap-track.png')
     return png_bytes(im)
 
 
@@ -75,7 +75,7 @@ def make_lake_texture():
             g = int(100 + 55 * t)
             b = int(205 + 35 * t)
             px[x, y] = (r, g, min(b, 255), 255)
-    im.save(A + 'Textures/lake.png')
+    im.save(A + 'textures/lake.png')
     return png_bytes(im)
 
 
@@ -104,7 +104,7 @@ def make_building_texture():
     rect(192, 0, 256, 128, (96, 170, 78, 255))    # grama
     rect(128, 128, 192, 256, (150, 154, 168, 255))  # cinza claro
     rect(192, 128, 256, 256, (70, 72, 82, 255))   # cinza escuro
-    im.save(A + 'Textures/building.png')
+    im.save(A + 'textures/building.png')
     return png_bytes(im)
 
 
@@ -280,18 +280,18 @@ def lift(dy):
 def make_track_pieces(track_png):
     gray = (140 / 512, 450 / 512)  # cinza liso da paleta (concreto)
     half = 4.995
-    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
 
     def concrete(_name):
         return gray
 
     for name, src in (('straight', 'track-straight'), ('finish', 'track-finish')):
-        m = read_glb(A + src + '.glb')
+        m = read_glb(A + 'models/track/' + src + '.glb')
         out = Mesh()
         out.add_mesh(m, lift(ELEV))
         # bloco de apoio sob a peça elevada
         out.box(-half, -0.4, -half, half, ELEV - 0.03, half, concrete, top=False, bottom=False)
-        write_glb(A + f'track-{name}-high.glb', out, track_png, sampler=sampler)
+        write_glb(A + 'models/track/' + f'track-{name}-high.glb', out, track_png, sampler=sampler)
 
 
 # --------------------------------------------------------------------------- curvas
@@ -387,13 +387,13 @@ def mirror(m):
 
 
 def make_curves(track_png):
-    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     for R in CURVE_RADII:
         for high in (False, True):
             left = curve_module(R, high)
             suffix = '-high' if high else ''
-            write_glb(A + f'track-curve-r{R}-l{suffix}.glb', left, track_png, sampler=sampler)
-            write_glb(A + f'track-curve-r{R}-r{suffix}.glb', mirror(left), track_png, sampler=sampler)
+            write_glb(A + 'models/track/' + f'track-curve-r{R}-l{suffix}.glb', left, track_png, sampler=sampler)
+            write_glb(A + 'models/track/' + f'track-curve-r{R}-r{suffix}.glb', mirror(left), track_png, sampler=sampler)
 
 
 # --------------------------------------------------------------------------- rampas
@@ -539,7 +539,7 @@ def ramp_runs(pieces):
 
 
 def make_ramps(track_png):
-    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     track = json.load(open('src/track.json'))
     runs = json.load(open('src/barriers.json'))['open']
 
@@ -550,7 +550,7 @@ def make_ramps(track_png):
     for slope, parts, s_start in ramp_runs(track['pieces']):
         count[slope] = count.get(slope, 0) + 1
         name = f'track-ramp-{slope}' + (f'-{count[slope]}' if count[slope] > 1 else '')
-        write_glb(A + name + '.glb', ramp_run(parts, slope == 'up', open_at, s_start), track_png, sampler=sampler)
+        write_glb(A + 'models/track/' + name + '.glb', ramp_run(parts, slope == 'up', open_at, s_start), track_png, sampler=sampler)
 
 
 # --------------------------------------------------------------------------- áreas de escape
@@ -592,11 +592,11 @@ def open_variants_needed():
 
 
 def make_open_pieces(track_png):
-    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     for key, variants in sorted(open_variants_needed().items()):
         if key == 'track-straight':
             src = Mesh()
-            src.add_mesh(read_glb(A + 'track-straight.glb'), lambda p, n: (p, n))
+            src.add_mesh(read_glb(A + 'models/track/' + 'track-straight.glb'), lambda p, n: (p, n))
             lateral = lambda p: p[0]  # noqa: E731
         else:
             R = int(key.split('-r')[1].split('-')[0])
@@ -609,14 +609,14 @@ def make_open_pieces(track_png):
                 lateral = lambda p, R=R: math.hypot(p[0] + R, p[2]) - R  # noqa: E731
         for v in sorted(variants):
             sides = [s for c, s in (('l', 1), ('r', -1)) if c in v]
-            write_glb(A + f'{key}-open-{v}.glb', strip_walls(src, lateral, sides), track_png, sampler=sampler)
+            write_glb(A + 'models/track/' + f'{key}-open-{v}.glb', strip_walls(src, lateral, sides), track_png, sampler=sampler)
 
 
 def make_barriers(track_png):
     """Barreiras das áreas de escape: o perfil do muro da pista (meia largura 0,25, altura 0,75) ao
     longo de cada linha. Onde a grama ao lado sobe com a rampa (altura h), o muro fica sobre uma
     base de concreto que desce até o chão."""
-    sampler = read_glb(A + 'track-straight.glb')['sampler']
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     walls = json.load(open('src/barriers.json'))['walls']
     # perfil: (deslocamento lateral, altura acima da grama, uv em pixels); a base fica um pouco abaixo
     prof = [(-0.25, -0.1, (304, 499)), (-0.15, 0.75, (304, 397)), (0.15, 0.75, (304, 397)), (0.25, -0.1, (304, 499))]
@@ -683,7 +683,7 @@ def make_barriers(track_png):
                 if sgn < 0:
                     q = q[::-1]
                 out.quad(q[0], q[1], q[2], q[3], nrm, gray)
-    write_glb(A + 'track-barriers.glb', out, track_png, sampler=sampler)
+    write_glb(A + 'models/track/' + 'track-barriers.glb', out, track_png, sampler=sampler)
 
 
 def make_kerbs(track_png):
@@ -779,8 +779,8 @@ def make_kerbs(track_png):
                     d1 = (o1[0], o1[1] - KERB_SKIRT, o1[2])
                     nl = ((l0[0] + l1[0]) / 2, 0.0, (l0[2] + l1[2]) / 2)
                     out.quad(*oriented([o0, o1, d1, d0], nl), nl, uv)
-    sampler = read_glb(A + 'track-straight.glb')['sampler']
-    write_glb(A + 'track-kerbs.glb', out, track_png, sampler=sampler)
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
+    write_glb(A + 'models/track/' + 'track-kerbs.glb', out, track_png, sampler=sampler)
     print(f'track-kerbs.glb: {len(kerbs)} zebras, {len(out.pos)} vértices')
 
 
@@ -884,7 +884,7 @@ def height_mesh(g, skirt=False, snap=None):
 
 def write_grass(name, mesh):
     im = Image.new('RGBA', (4, 4), (0x32, 0x82, 0x60, 255))
-    write_glb(A + name + '.glb', mesh, png_bytes(im), rough=0.9,
+    write_glb(A + 'models/decoration/' + name + '.glb', mesh, png_bytes(im), rough=0.9,
               sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
 
 
@@ -941,7 +941,7 @@ def make_lake(name, outline, tex):
         b0, b1 = pts[i], pts[(i + 1) % n]
         out.quad((b0[0], water_y, b0[1]), (b1[0], water_y, b1[1]), (b1[0], -0.4, b1[1]), (b0[0], -0.4, b0[1]),
                  (0, 1, 0), [wuv(*b0), wuv(*b1), wuv(*b1), wuv(*b0)])
-    write_glb(A + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
+    write_glb(A + 'models/decoration/' + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
 
 
 def make_building(tex):
@@ -969,14 +969,14 @@ def make_building(tex):
     # platibanda e caixa de máquinas no telhado
     out.box(-W - 0.2, H, -W - 0.2, W + 0.2, H + 0.5, W + 0.2, solid(*white), bottom=False)
     out.box(-1.5, H + 0.5, -1.5, 1.5, H + 1.8, 1.5, solid(*dark), bottom=False)
-    write_glb(A + 'decoration-building.glb', out, tex, rough=0.8,
+    write_glb(A + 'models/decoration/' + 'decoration-building.glb', out, tex, rough=0.8,
               sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
 
 
 if __name__ == '__main__':
     track_png = recolor_track_palette()
     for name in ('track-straight', 'track-finish'):
-        repave(A + name + '.glb', track_png)
+        repave(A + 'models/track/' + name + '.glb', track_png)
     make_track_pieces(track_png)
     make_curves(track_png)
     make_ramps(track_png)

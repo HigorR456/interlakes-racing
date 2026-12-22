@@ -36,6 +36,20 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
 
+## Organização de `assets/`
+
+Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo como chave (`loadModel('track-straight')`), então os nomes não podem se repetir entre pastas.
+
+| Pasta | Conteúdo |
+| --- | --- |
+| `assets/models/track/` | peças da pista (`track-*`) |
+| `assets/models/decoration/` | cenário gerado: lagos, prédio, tendas, floresta, terreno |
+| `assets/models/vehicles/` | carros pilotáveis e caminhões (`vehicle-truck-*`) |
+| `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
+| `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
+| `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
+| `assets/audio/` | motor, derrapagem e impacto |
+
 ## Física do carro
 
 A esfera do crashcat continua cuidando de colisões, rampas e gravidade; `src/Vehicle.ts` define a dirigibilidade em cima dela, a cada passo:
@@ -67,7 +81,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building` | prédio branco com janelas pretas |
 
-No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/Textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
+No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
 
 As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
 
