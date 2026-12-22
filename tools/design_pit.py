@@ -36,9 +36,23 @@ BEND_AT, R_BEND = 87.7, 10.0
 BUMP_CLEAR = 8.0  # distância do eixo da pista principal ao dos boxes no bico do meio
 R_OUT = 40.0
 DESCENT = 80.0
-# Pátio: 7 boxes (células do modelo decoration-tents, de 10 x 10, em escala CELL / 10)
+# Pátio: 7 boxes (módulos do racing-kit, de 10 x 10, em escala CELL / 10)
 BOXES, CELL, BOX_AT, APRON = 7, 7.0, 34.0, 3.0
 YARD_GAP, YARD_R = 0.7, 3.0  # folga até a barreira em volta e raio das bocas do pátio
+# Prédio dos boxes, na ordem em que o carro passa por eles: (modelo, altura da base) de baixo para cima,
+# em unidades do kit. A garagem tem 7 de altura e a laje do escritório fica a 4,6 da base dele.
+OFFICE_Y, ROOF_Y = 7.0, 11.6
+FIRST = [('pitsGarageClosed', 0.0), ('pitsOfficeRoof', OFFICE_Y)]
+MIDDLE = [('pitsGarage', 0.0), ('pitsOffice', OFFICE_Y)]
+LAST = [('pitsGarageCorner', 0.0), ('pitsOfficeCorner', OFFICE_Y), ('radarEquipment', ROOF_Y)]
+SINK = 0.15  # quanto o prédio desce: o piso da garagem (a 0,2 da base) fica só um fio acima do pátio, sem brigar com ele
+# O que o carro não atravessa em cada garagem: retângulos (x0, x1, z0, z1), no modelo. Na aberta dá para entrar.
+SOLID = {
+    'pitsGarageClosed': [(-10, 0, 0, 10)],
+    'pitsGarage': [(-10, -9.15, 0, 10), (-0.85, 0, 0, 10), (-5.43, -4.57, 0, 0.85), (-10, 0, 9.1, 10)],
+    # a esquina é chanfrada, com uma coluna solta na ponta
+    'pitsGarageCorner': [(-10, 0, 3.5, 10), (-8.1, 0, 1.8, 3.5), (-6.4, 0, 0, 1.8), (-10, -9.58, 0, 0.42)],
+}
 HILL = 14.0  # em quanto a grama desce até o chão, onde há espaço
 # Grid da largada: vagas alternadas dos dois lados da reta, a primeira do lado oposto aos boxes
 GRID, GRID_FRONT, GRID_STEP, GRID_LAT = 8, 2.8, 5.6, 2.0  # quantas, frente da 1ª (do meio da peça da largada), passo e lado
@@ -279,40 +293,6 @@ def terrain_fn():
     return at
 
 
-def obstacles():
-    """Pés das barracas, árvore e pneus do modelo decoration-tents: (x, z, raio), na célula de 10 x 10."""
-    from make_assets import read_glb
-    m = read_glb('assets/models/decoration/decoration-tents.glb')
-    P = np.array(m['pos'])
-    key = {}
-    ids = [key.setdefault(tuple(np.round(p, 3)), len(key)) for p in P]
-    parent = list(range(len(key)))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-    for i in range(0, len(m['idx']), 3):
-        a, b, c = (find(ids[k]) for k in m['idx'][i:i + 3])
-        parent[b] = a
-        parent[find(c)] = a
-    groups = {}
-    for i, k in enumerate(ids):
-        groups.setdefault(find(k), []).append(P[i])
-    boxes = []
-    for g in groups.values():
-        g = np.array(g)
-        lo, hi = g.min(0), g.max(0)
-        if lo[1] < 0.5 and hi[1] > 0.3 and max(hi[0] - lo[0], hi[2] - lo[2]) < 3:
-            boxes.append([(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2, max(hi[0] - lo[0], hi[2] - lo[2]) / 2])
-    out = []
-    for b in sorted(boxes, key=lambda b: -b[2]):
-        if not any(math.hypot(b[0] - o[0], b[1] - o[1]) < o[2] + 0.1 for o in out):
-            out.append([round(float(v), 3) for v in b])
-    return out
-
-
 def main():
     track = json.load(open('src/track.json'))
     pit = Pit(track)
@@ -413,8 +393,11 @@ def main():
     out_walls.append([[*(round(float(v), 3) for v in pit.at(tip - e, MAIN_WALL)), db.ELEV] for e in (0.8, -0.05)])
 
     # ---------------------------------------------------------------- boxes, portão e células sem árvores
-    lat_c = pit.lat + HALF + APRON + CELL / 2
-    cells = [[round(float(v), 3) for v in pit.at(BOX_AT + CELL * (i + 0.5), lat_c)] for i in range(BOXES)]
+    # a frente do modelo é -z e ele vai de x = 0 a -10: virado para a pista, x negativo é para a frente do carro
+    front = pit.lat + HALF + APRON
+    stacks = [FIRST] + [MIDDLE] * (BOXES - 2) + [LAST]
+    row = [{'at': [round(float(v), 3) for v in pit.at(BOX_AT + CELL * i, front)], 'models': stack,
+            'solid': SOLID[stack[0][0]]} for i, stack in enumerate(stacks)]
     clear = set()
     for iz, ix0, hs in rows:
         for j, h in enumerate(hs):
@@ -425,8 +408,8 @@ def main():
     data = {
         'comment': 'Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos '
                    'boxes (x, z). grid: centro de cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
-                   'chão). boxes: centro de cada box, com o giro e a escala do modelo; obstacles: o que o carro não '
-                   'atravessa em cada um (x, z, raio, no modelo). gate: portão no fim dos boxes; skip: trecho da '
+                   'chão). boxes: o prédio, com o giro e a escala dos modelos; em row, a origem de cada box, os modelos '
+                   'empilhados nele (nome, altura da base) e o que o carro não atravessa (x0, x1, z0, z1, no modelo). gate: portão no fim dos boxes; skip: trecho da '
                    'pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. '
                    'terrain: piso e grama em volta, como em src/barriers.json; hidden: nós dele do lado de fora das '
                    'barreiras, que o modelo não usa.',
@@ -437,8 +420,8 @@ def main():
         'skip': [round(pit.in0, 3), round(pit.out1, 3)],
         'lane': [[round(p[0], 3), round(p[1], 3)] for p in pit.samples[::4] + pit.samples[-1:]],
         'yard': [[round(float(v), 3) for v in p] for p in yard],
-        'boxes': {'yaw': round(pit.yaw - math.pi / 2, 5), 'scale': CELL / 10, 'height': db.ELEV, 'at': cells,
-                  'obstacles': obstacles()},
+        'boxes': {'yaw': round(pit.yaw + math.pi / 2, 5), 'scale': CELL / 10,
+                  'height': round(db.ELEV - SINK * CELL / 10, 3), 'row': row},
         'clearCells': sorted(clear),
         'walls': out_walls,
         'hidden': [[int(ix), int(iz)] for iz, ix in np.argwhere(mask & ~grass)],
@@ -451,7 +434,7 @@ def main():
     g = deck(A[:, 0], A[:, 1], A[:, 3]) + terr(A[:, 0], A[:, 1])
     print(f'// inclinação máxima dela: {np.abs(np.diff(g) / np.diff(A[:, 3])).max() * 100:.0f}%; '
           f'folga do divisor até a pista: {min(math.dist(p, q[:2]) for p in pit.divider[:-2] for q in M[::4]):.1f}')
-    print(f'// {len(data["boxes"]["obstacles"])} obstáculos por box; src/pit.json gravado')
+    print(f'// {len(row)} boxes; src/pit.json gravado')
 
     # conferência
     from PIL import Image, ImageDraw
