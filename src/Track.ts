@@ -111,7 +111,15 @@ const PIT = pitData as unknown as {
   skip: [number, number];
   lane: [number, number][];
   yard: [number, number][];
-  boxes: { yaw: number; scale: number; height: number; at: [number, number][]; obstacles: [number, number, number][] };
+  boxes: {
+    yaw: number;
+    scale: number;
+    height: number;
+    /** De cada box: a origem, os modelos empilhados (nome, altura da base) e os retângulos sólidos (x0, x1, z0, z1). */
+    row: { at: [number, number]; models: [string, number][]; solid: [number, number, number, number][] }[];
+  };
+  /** Placas atrás do prédio: x, z e altura do chão. */
+  billboards: { yaw: number; scale: number; at: [number, number, number][] };
   clearCells: [number, number][];
   walls: [number, number, number][][];
   terrain: HeightGrid;
@@ -567,14 +575,27 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   if (sources['track-pit']) placeModel(sources['track-pit'], trackGroup, 0, 0.5, 0, 0);
   if (sources['track-marks']) placeModel(sources['track-marks'], trackGroup, 0, 0.5, 0, 0);
   if (sources['decoration-pit-terrain']) placeModel(sources['decoration-pit-terrain'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
-  for (const [x, z] of PIT.boxes.at) {
-    const source = sources['decoration-tents'];
+  for (const { at, models } of PIT.boxes.row) {
+    for (const [name, base] of models) {
+      const source = sources[name];
 
-    if (!source) continue;
-    const m = placeModel(source, trackGroup, x, 0.51 + PIT.boxes.height, z, PIT.boxes.yaw);
+      if (!source) {
+        console.warn(`Modelo dos boxes ausente: ${name}`);
+        continue;
+      }
+      const m = placeModel(source, trackGroup, at[0], 0.51 + PIT.boxes.height + base * PIT.boxes.scale, at[1], PIT.boxes.yaw);
 
-    // o pátio é plano: os boxes ficam na altura do elevado, sem seguir o relevo
-    m.scale.setScalar(PIT.boxes.scale);
+      // o pátio é plano: os boxes ficam na altura do elevado, sem seguir o relevo
+      m.scale.setScalar(PIT.boxes.scale);
+      m.userData.noTerrain = true;
+    }
+  }
+
+  for (const [x, z, y] of PIT.billboards.at) {
+    if (!sources.billboard) break;
+    const m = placeModel(sources.billboard, trackGroup, x, 0.5 - PLATEAU_SINK + y, z, PIT.billboards.yaw);
+
+    m.scale.setScalar(PIT.billboards.scale);
     m.userData.noTerrain = true;
   }
 
@@ -1007,18 +1028,20 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
     }
   }
 
-  // boxes: pés das barracas, árvores e pneus
-  const { yaw, scale, height, at, obstacles } = PIT.boxes;
+  // boxes: paredes e colunas das garagens
+  const { yaw, scale, height, row } = PIT.boxes;
+  const [fx, fz] = fwd(yaw);
+  const [lx, lz] = lat(yaw);
+  const hBox = 1.5;
 
-  for (const [cx, cz] of at) {
-    for (const [ox, oz, r] of obstacles) {
-      const [fx, fz] = fwd(yaw);
-      const [lx, lz] = lat(yaw);
-      const half = r * scale * S;
+  for (const { at, solid } of row) {
+    for (const [x0, x1, z0, z1] of solid) {
+      const ox = ((x0 + x1) / 2) * scale;
+      const oz = ((z0 + z1) / 2) * scale;
 
       walls.push({
-        halfExtents: [half, 0.6, half],
-        position: [(cx + (lx * ox + fx * oz) * scale) * S, groundY + height * S + 0.6, (cz + (lz * ox + fz * oz) * scale) * S],
+        halfExtents: [((x1 - x0) / 2) * scale * S, hBox, ((z1 - z0) / 2) * scale * S],
+        position: [(at[0] + lx * ox + fx * oz) * S, groundY + height * S + hBox, (at[1] + lz * ox + fz * oz) * S],
         quaternion: yawQuat(yaw),
       });
     }

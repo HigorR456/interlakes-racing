@@ -67,7 +67,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/vehicles/` | carros pilotáveis, todos no menu |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
-| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Ainda não são usados na pista |
+| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, só o prédio dos [boxes](#boxes) e as placas `billboard` atrás dele |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
@@ -105,7 +105,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é um bloco de apartamentos com a torre da escada saliente; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
-| `decoration-tents` | box com barracas (ver [Boxes](#boxes)) |
+| `decoration-tents` | barracas; eram os boxes antigos, hoje fora da pista |
 
 No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
 
@@ -135,6 +135,8 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 ### Boxes
 
 Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés em cima dos muros. Nela e no pátio o carro anda a no máximo 51,75% da velocidade máxima (`PIT_SPEED` em `src/Vehicle.ts`), 15% a mais que na grama. A área dos boxes está na altura da reta; depois da primeira curva a pista desce aos poucos (`DESCENT`) e segue o relevo.
+
+O prédio dos boxes é uma fileira de módulos do racing-kit, na ordem em que o carro passa: `pitsGarageClosed` com `pitsOfficeRoof` em cima, cinco `pitsGarage` com `pitsOffice`, e `pitsGarageCorner` com `pitsOffice` e o radar (`radarEquipment`) na laje. Atrás do 2º, do 4º e do 6º box há uma placa `billboard` virada para fora (`BILLBOARDS`). A ordem fica em `FIRST`, `MIDDLE` e `LAST` no `design_pit.py`, e as paredes que o carro não atravessa, em `SOLID`; nas garagens abertas dá para entrar.
 
 Uma linha branca marca a entrada e outra a saída: continuam a linha da pista dos boxes por dentro da principal (`PIT_LINE` no `make_assets.py`). O grid tem 8 vagas alternadas atrás da linha de largada (`GRID`, `GRID_STEP` e `GRID_LAT` no `design_pit.py`), e o carro nasce na primeira. Essa pintura toda vai em `track-marks.glb`.
 
