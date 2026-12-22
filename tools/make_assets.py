@@ -960,7 +960,7 @@ def make_building(name, spec, tex):
     A frente é uma fila de seções, cada uma saliente ou recuada; todas as medidas em unidades do
     modelo, com um andar (~3 m) de `floorHeight`.
     apartments: dois lados com janela larga e a torre da escada saliente no meio.
-    hotel:      cinco seções, uma delas recuada, com sacadas.
+    hotel:      cinco seções simétricas, a do meio recuada, com sacadas.
     """
     out = Mesh()
     w, d, fh = spec['width'], spec['depth'], spec['floorHeight']
@@ -1002,7 +1002,7 @@ def make_building(name, spec, tex):
 
     if spec['style'] == 'hotel':
         # (largura relativa, saliência em metros, janela)
-        sections = [(0.2, 0, 'two'), (0.19, 0.6, 'two'), (0.24, 0, 'three'), (0.21, -1.3, 'door'), (0.16, 0, 'small')]
+        sections = [(0.21, 0, 'three'), (0.18, 0.6, 'two'), (0.22, -1.3, 'door'), (0.18, 0.6, 'two'), (0.21, 0, 'three')]
         side = [('three', 0.28), ('small', 0.74)]
     else:
         sections = [(0.37, 0, 'three'), (0.26, 0.9, 'two'), (0.37, 0, 'three')]
@@ -1037,8 +1037,8 @@ def make_building(name, spec, tex):
     facade(w / 2, d / 2, w / 2, -d / 2, side if spec['style'] != 'hotel' else [(t, 1 - a) for t, a in side])
     facade(-w / 2, -d / 2, -w / 2, d / 2, side)
 
-    # casa de máquinas no telhado, perto de um canto dos fundos
-    cx, cz, y = -w * 0.25, -d * 0.18, h + 0.6 * m
+    # casa de máquinas no telhado, nos fundos (no hotel, no meio, como as sacadas)
+    cx, cz, y = 0 if spec['style'] == 'hotel' else -w * 0.25, -d * 0.18, h + 0.6 * m
     out.box(cx - 2 * m, y, cz - 1.5 * m, cx + 2 * m, y + 2.2 * m, cz + 1.5 * m, solid('wall'), bottom=False)
     out.box(cx - 2.2 * m, y + 2.2 * m, cz - 1.7 * m, cx + 2.2 * m, y + 2.5 * m, cz + 1.7 * m, solid('band'))
     write_glb(A + f'models/decoration/decoration-building-{name}.glb', out, tex, rough=0.8, glow=spec.get('glow', 0))
