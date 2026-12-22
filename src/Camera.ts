@@ -43,6 +43,13 @@ export class ChaseCamera {
     camera.updateProjectionMatrix();
   }
 
+  /** Volta para trás do carro de uma vez, sem deslizar desde onde estava. */
+  public reset(): void {
+    this._ready = false;
+    this._speed = 0;
+    this._dist = DISTANCE;
+  }
+
   public update(dt: number, target: PointData3D, yaw: number, velocity: PointData3D): void {
     if (!this._ready) {
       this._yaw = yaw;

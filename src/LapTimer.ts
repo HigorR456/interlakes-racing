@@ -75,6 +75,22 @@ export class LapTimer {
     this._bestText = q('.best');
   }
 
+  /** Corrida nova: zera a volta e o tempo. A melhor volta fica. */
+  public reset(): void {
+    this._lap = 1;
+    this._lastLap = null;
+    this._currentLapTime = 0;
+    this._running = false;
+    this._prevForwardProj = null;
+    this._visited.clear();
+    this._flashTime = 0;
+
+    this._lapText.textContent = '1';
+    this._currentText.textContent = formatTime(0);
+    this._currentText.style.color = '';
+    this._lastText.textContent = formatTime(null);
+  }
+
   public update(dt: number, position: { x: number; z: number }, hasInput: boolean): void {
     if (!this._running && !hasInput) return;
     this._running = true;

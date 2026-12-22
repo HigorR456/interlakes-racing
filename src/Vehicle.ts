@@ -2,24 +2,25 @@ import type { Object3D } from 'three';
 import { Group, Quaternion, Vector3 } from 'three';
 import { rigidBody } from 'crashcat';
 
+import type { CarSpec } from './Cars';
 import type { ControlsState } from './Controls';
 import { clamp, lerp } from './MathUtils';
 import type { PhysicsWorld } from './Physics';
 import { terrainHeightWorld } from './Terrain';
 
-/** Velocidade máxima na unidade de `linearSpeed` (o áudio e as marcas de pneu usam essa escala). */
-export const MAX_SPEED = 1.5;
-
 const DEG = Math.PI / 180;
 
 /**
- * Tudo o que define a dirigibilidade fica aqui.
+ * Tudo o que define a dirigibilidade fica aqui. São os valores de base: cada carro do menu tem a
+ * própria cópia, em Cars.ts.
  *
  * Velocidades e acelerações do motor/freio estão na unidade de `linearSpeed` (0 a MAX_SPEED);
  * `SPEED_SCALE` converte para unidades do mundo por segundo. O resto já está em unidades do mundo.
  */
 export const VEHICLE_CONFIG = {
   // -- Motor, freio e resistência --
+  /** Velocidade máxima, na unidade de `linearSpeed`. */
+  MAX_SPEED: 1.5,
   /** Unidades do mundo por segundo para cada 1 de linearSpeed (MAX_SPEED ≈ 14,5 u/s). */
   SPEED_SCALE: 9.7,
   /** Força do motor parado. Cai conforme a velocidade sobe (curva 1 - (v/max)²). */
@@ -110,7 +111,8 @@ export const VEHICLE_CONFIG = {
   SKID_GAIN: 1.2,
 };
 
-const C = VEHICLE_CONFIG;
+export type VehicleConfig = typeof VEHICLE_CONFIG;
+
 const SPHERE_RADIUS = 0.5;
 
 const _up = new Vector3(0, 1, 0);
@@ -131,6 +133,12 @@ function smoothing(rate: number, dt: number): number {
 
 export class Vehicle {
   public readonly container: Group;
+
+  /** Velocidade e dirigibilidade do carro atual. */
+  public config: VehicleConfig = VEHICLE_CONFIG;
+  private _root: Object3D | null = null;
+  /** Altura em que a carroceria repousa (no modelo). */
+  private _bodyHeight = 0;
 
   public bodyNode: Object3D | null = null;
   public wheels: Object3D[] = [];
@@ -184,7 +192,7 @@ export class Vehicle {
   /** Direção (rad) em que o carro nasce. */
   private readonly _spawnYaw: number;
 
-  constructor(source: Object3D, physics: PhysicsWorld, spawn: [number, number, number], spawnYaw = 0) {
+  constructor(source: Object3D, car: CarSpec, physics: PhysicsWorld, spawn: [number, number, number], spawnYaw = 0) {
     this.physics = physics;
     this._spawn = spawn;
     this._spawnYaw = spawnYaw;
@@ -192,37 +200,41 @@ export class Vehicle {
     this.spherePos.set(spawn[0], spawn[1], spawn[2]);
 
     this.container = new Group();
-
-    const root = source.clone();
-
-    root.scale.set(0.5, 0.5, 0.5);
-    this.container.add(root);
-
-    this.bodyNode = root.getObjectByName('body') ?? null;
-
-    if (this.bodyNode) this._bodyInitQuat.copy(this.bodyNode.quaternion);
-
-    const wheelFL = root.getObjectByName('wheel-front-left') ?? null;
-    const wheelFR = root.getObjectByName('wheel-front-right') ?? null;
-    const wheelBL = root.getObjectByName('wheel-back-left') ?? null;
-    const wheelBR = root.getObjectByName('wheel-back-right') ?? null;
-
-    this.wheelFL = wheelFL;
-    this.wheelFR = wheelFR;
-    this.wheelBL = wheelBL;
-    this.wheelBR = wheelBR;
-
-    if (wheelFL) this.wheels.push(wheelFL);
-    if (wheelFR) this.wheels.push(wheelFR);
-    if (wheelBL) this.wheels.push(wheelBL);
-    if (wheelBR) this.wheels.push(wheelBR);
+    this.setCar(source, car);
 
     this.container.position.set(spawn[0], spawn[1] - 0.5, spawn[2]);
     this._prevModelPos.set(spawn[0], 0, spawn[2]);
   }
 
+  /** Troca o modelo e a dirigibilidade. */
+  public setCar(source: Object3D, car: CarSpec): void {
+    this.config = car.config;
+    if (this._root) this.container.remove(this._root);
+
+    const root = source.clone();
+
+    root.scale.set(0.5, 0.5, 0.5);
+    this.container.add(root);
+    this._root = root;
+
+    this.bodyNode = root.getObjectByName('body') ?? null;
+
+    if (this.bodyNode) {
+      this._bodyInitQuat.copy(this.bodyNode.quaternion);
+      this._bodyHeight = car.bodyHeight ?? this.bodyNode.position.y;
+    }
+
+    this.wheelFL = root.getObjectByName('wheel-front-left') ?? null;
+    this.wheelFR = root.getObjectByName('wheel-front-right') ?? null;
+    this.wheelBL = root.getObjectByName('wheel-back-left') ?? null;
+    this.wheelBR = root.getObjectByName('wheel-back-right') ?? null;
+    this.wheels = [this.wheelFL, this.wheelFR, this.wheelBL, this.wheelBR].filter((w) => w !== null);
+  }
+
   /** Chamado depois de `physics.step`: lê a velocidade da esfera e define a do próximo passo. */
   public update(dt: number, input: ControlsState): void {
+    const C = this.config;
+
     this.inputX = input.x;
     this.inputZ = input.z;
 
@@ -340,7 +352,7 @@ export class Vehicle {
       this.lateralAccel = lerp(this.lateralAccel, latAccel, s);
     }
 
-    if (this.spherePos.y < -10) this._respawn();
+    if (this.spherePos.y < -10) this.reset();
 
     this.container.position.set(this.spherePos.x, this.spherePos.y - 0.5, this.spherePos.z);
 
@@ -367,10 +379,11 @@ export class Vehicle {
       : 0;
   }
 
-  private _respawn(): void {
+  /** Põe o carro parado na largada. */
+  public reset(): void {
     const body = this.physics.sphereBody;
 
-    rigidBody.setPosition(this.physics.world, body, this._spawn, false);
+    rigidBody.setPosition(this.physics.world, body, this._spawn, true);
     rigidBody.setLinearVelocity(this.physics.world, body, [0, 0, 0]);
     rigidBody.setAngularVelocity(this.physics.world, body, [0, 0, 0]);
     this.spherePos.set(this._spawn[0], this._spawn[1], this._spawn[2]);
@@ -387,6 +400,13 @@ export class Vehicle {
     this._steer = 0;
     this.steerAngle = 0;
     this.yaw = this._spawnYaw;
+    this._groundPitch = 0;
+    this._groundRoll = 0;
+    this.driftIntensity = 0;
+    // sem isto o salto até a largada contaria como velocidade
+    this.modelVelocity.set(0, 0, 0);
+    this.container.position.set(this._spawn[0], this._spawn[1] - 0.5, this._spawn[2]);
+    this._prevModelPos.copy(this.container.position);
   }
 
   /**
@@ -394,9 +414,10 @@ export class Vehicle {
    * o freio tira velocidade a uma taxa fixa e, solto, o carro desliza até parar pelo arrasto.
    */
   private _updateLongitudinal(dt: number, pedal: number, cornerLoad: number): void {
+    const C = this.config;
     const v = this.linearSpeed;
     // Na grama o motor só leva até uma fração da velocidade máxima.
-    const topSpeed = MAX_SPEED * (this.offTrack ? C.GRASS_SPEED : 1);
+    const topSpeed = C.MAX_SPEED * (this.offTrack ? C.GRASS_SPEED : 1);
     const throttle = Math.max(0, pedal);
     const brake = Math.max(0, -pedal);
     let accel = 0;
@@ -438,7 +459,7 @@ export class Vehicle {
     // Freio não vira ré no mesmo instante: ao chegar a zero, para.
     if ((v > 0 && next < 0 && throttle === 0) || (v < 0 && next > 0 && brake === 0)) next = 0;
 
-    this.linearSpeed = clamp(next, -C.MAX_REVERSE, MAX_SPEED);
+    this.linearSpeed = clamp(next, -C.MAX_REVERSE, C.MAX_SPEED);
   }
 
   /**
@@ -470,7 +491,9 @@ export class Vehicle {
   private _updateBody(dt: number): void {
     if (!this.bodyNode) return;
 
-    const speedFrac = clamp(Math.abs(this.linearSpeed) / MAX_SPEED, 0, 1);
+    const C = this.config;
+
+    const speedFrac = clamp(Math.abs(this.linearSpeed) / C.MAX_SPEED, 0, 1);
     const steerRoll = this.grounded ? -this._steer * C.BODY_ROLL_STEER * speedFrac * Math.sign(this.linearSpeed) : 0;
     const targetPitch = clamp(-this.longitudinalAccel * C.BODY_PITCH, -C.MAX_BODY_PITCH, C.MAX_BODY_PITCH);
     const targetRoll = clamp(this.lateralAccel * C.BODY_ROLL + steerRoll, -C.MAX_BODY_ROLL, C.MAX_BODY_ROLL);
@@ -494,11 +517,12 @@ export class Vehicle {
     _qBodyTmp.copy(this._bodyInitQuat).multiply(_qPitch).multiply(_qRoll);
     this.bodyNode.quaternion.copy(_qBodyTmp);
 
-    this.bodyNode.position.y = lerp(this.bodyNode.position.y, 0.3, smoothing(5, dt));
+    this.bodyNode.position.y = lerp(this.bodyNode.position.y, this._bodyHeight, smoothing(5, dt));
   }
 
   /** Rodas: giram conforme a velocidade e as da frente mostram o ângulo da direção. */
   private _updateWheels(dt: number): void {
+    const C = this.config;
     const spin = ((this.linearSpeed * C.SPEED_SCALE) / C.WHEEL_RADIUS) * dt;
 
     for (let i = 0; i < this._wheelSpinAngle.length; i++) {
