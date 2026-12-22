@@ -4,8 +4,11 @@ import { Color, Fog } from 'three';
 import type { CubeFace } from './manifest';
 import { loadSkybox } from './manifest';
 
-// Cores neutras da luz, antes de puxar para a neblina.
-const SUN_COLOR = new Color(0xfff4e0);
+/** Quanto a luz ambiente puxa para a cor do sol de cada céu (0 = neutra, 1 = toda na cor do sol). */
+const AMBIENT_TINT = 0.8;
+
+const SUN_COLOR = new Color(0xfff4e0); // só dá o brilho do sol; a cor é a `lightColor` de cada céu
+// Cores neutras da luz ambiente, antes de puxar para a do sol.
 const SKY_COLOR = new Color(0xc8d8e8);
 const GROUND_COLOR = new Color(0x7a8a5a); // tom de grama
 
@@ -21,8 +24,8 @@ export interface SkySpec {
   /** Distância em que a neblina começa e em que ela cobre tudo. */
   fogNear: number;
   fogFar: number;
-  /** Quanto a luz do jogo puxa para a cor da neblina (0 = luz neutra, 1 = toda na cor da neblina). */
-  lightTint: number;
+  /** Cor da luz do sol. A luz ambiente acompanha; o brilho é o mesmo em todos os céus. */
+  lightColor: number;
   /**
    * Onde está o sol na imagem: a face lateral e a posição horizontal nela (0 = borda esquerda,
    * 1 = direita). O céu gira para esse ponto ficar do lado de onde vem a luz (e as sombras) do jogo.
@@ -36,10 +39,10 @@ export interface SkySpec {
  * pasta com as seis imagens e acrescente uma entrada aqui.
  */
 export const SKIES: SkySpec[] = [
-  { folder: 'sky_37', name: 'Sol entre nuvens', thumb: 'pz', fogColor: 0x24789a, fogNear: 30, fogFar: 130, lightTint: 0.25, sun: { face: 'pz', x: 0.775 } },
-  { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xb4b17e, fogNear: 30, fogFar: 130, lightTint: 0.6, sun: { face: 'nz', x: 0.67 } },
-  { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xc5a962, fogNear: 30, fogFar: 130, lightTint: 0.65, sun: { face: 'nx', x: 0.68 } },
-  { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xc97c39, fogNear: 30, fogFar: 130, lightTint: 0.5 },
+  { folder: 'sky_37', name: 'Sol entre nuvens', thumb: 'pz', fogColor: 0x24789a, fogNear: 30, fogFar: 130, lightColor: 0xffeab2, sun: { face: 'pz', x: 0.775 } },
+  { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xb4b17e, fogNear: 30, fogFar: 130, lightColor: 0xffbe6a, sun: { face: 'nz', x: 0.67 } },
+  { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xc5a962, fogNear: 30, fogFar: 130, lightColor: 0xffe3a5, sun: { face: 'nx', x: 0.68 } },
+  { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xc97c39, fogNear: 30, fogFar: 130, lightColor: 0xffae86 },
 ];
 
 /** Ângulo (em torno de Y, a partir de +Z) do centro de cada face. O Three.js mostra a face px em -X. */
@@ -51,9 +54,9 @@ export const loadSky = (sky: SkySpec): Promise<CubeTexture> => loadSkybox(sky.fo
 /** Quanto a cor clareia a cena, para o olho (0 a 1). */
 const luminance = (c: Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
-/** Puxa a cor de uma luz para a da neblina sem mudar o brilho dela. */
-function tint(light: Color, base: Color, fog: Color, amount: number): void {
-  light.copy(fog).multiplyScalar(luminance(base) / luminance(fog));
+/** Puxa a cor de uma luz para outra sem mudar o brilho dela. */
+function tint(light: Color, base: Color, target: Color, amount: number): void {
+  light.copy(target).multiplyScalar(luminance(base) / luminance(target));
   light.lerpColors(base, light, amount);
 }
 
@@ -66,14 +69,14 @@ export function applySky(
   sun: DirectionalLight,
   ambient: HemisphereLight,
 ): void {
-  const fogColor = new Color(sky.fogColor);
+  const lightColor = new Color(sky.lightColor);
 
-  tint(sun.color, SUN_COLOR, fogColor, sky.lightTint);
-  tint(ambient.color, SKY_COLOR, fogColor, sky.lightTint);
-  tint(ambient.groundColor, GROUND_COLOR, fogColor, sky.lightTint);
+  tint(sun.color, SUN_COLOR, lightColor, 1);
+  tint(ambient.color, SKY_COLOR, lightColor, AMBIENT_TINT);
+  tint(ambient.groundColor, GROUND_COLOR, lightColor, AMBIENT_TINT);
 
   scene.background = texture;
-  scene.fog = new Fog(fogColor, sky.fogNear, sky.fogFar);
+  scene.fog = new Fog(new Color(sky.fogColor), sky.fogNear, sky.fogFar);
 
   const imageAngle = sky.sun ? FACE_ANGLE[sky.sun.face]! - Math.atan(sky.sun.x * 2 - 1) : 0;
 
