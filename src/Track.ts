@@ -65,7 +65,7 @@ const TRACK_PIECES = trackData.pieces as TrackPiece[];
  *   terrain     grama elevada das áreas de escape ao lado das rampas: grade de alturas
  *               (modelo decoration-escape-terrain; aqui vira piso físico)
  *   plateau     chão elevado fora da pista (além dos muros), que acompanha a rampa: mesma grade, só
- *               visual (modelo decoration-plateau); árvores, barracas e prédios sobem com ele
+ *               visual (modelo decoration-plateau); as árvores sobem com ele
  */
 const OPEN_SIDES = barriers.open as { side: number; from: number; to: number }[];
 const KERBS = (barriers.kerbs ?? []) as { side: number; from: number; to: number; width: number }[];
@@ -110,23 +110,6 @@ function plateauMin(x: number, z: number, half: number): number {
 }
 
 const CLEAR_CELLS = new Set((barriers.clearCells as [number, number][]).map(([x, z]) => `${x},${z}`));
-
-interface NpcTruck {
-  key: string;
-  /** Célula da grade (de 10 unidades) onde o caminhão deveria ficar; ele vai para a célula livre mais próxima. */
-  near: [number, number];
-  /** Giro da barraca, em quartos de volta. */
-  tentQuarters: number;
-  y: number;
-  rotDeg: number;
-}
-
-// Caminhões estacionados nas barracas do meio da pista.
-const NPC_TRUCKS: NpcTruck[] = [
-  { key: 'vehicle-truck-green', near: [8, 13], tentQuarters: 2, y: -0.01, rotDeg: 98.0 },
-  { key: 'vehicle-truck-purple', near: [10, 13], tentQuarters: 3, y: -0.14, rotDeg: 0.0 },
-  { key: 'vehicle-truck-red', near: [9, 14], tentQuarters: 3, y: -0.15, rotDeg: 155.9 },
-];
 
 /** Uma peça já posicionada: entrada (x, z) em unidades do modelo e direção yaw (rad). */
 interface PlacedPiece {
@@ -478,17 +461,20 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     if (source) placeModel(source, trackGroup, 0, 0.5 + (LAKE_LEVELS[name] ?? 0), 0, 0).userData.noTerrain = true;
   }
 
-  // `angle` é o giro do prédio no esboço (eixo y para baixo = +Z); o giro em Y do modelo é o oposto
-  const buildings = scenery.buildings.map((b) => ({ x: b.x * S, z: b.y * S, half: b.half * S, yaw: -(b.angle ?? 0) * DEG }));
-
-  for (const b of buildings) {
-    const source = sources['decoration-building'];
+  // Prédios fora do mapa, com a base abaixo do ponto mais fundo dele: parecem mais baixos e distantes.
+  // `angle` é o giro visto de cima (eixo y para baixo = +Z); o giro em Y do modelo é o oposto.
+  for (const b of scenery.buildings) {
+    const source = sources[`decoration-building-${b.model}`];
 
     if (!source) continue;
-    const m = placeModel(source, trackGroup, b.x, 0.5 + plateauMin(b.x, b.z, b.half), b.z, b.yaw);
-    const k = b.half / 5;
+    const m = placeModel(source, trackGroup, b.x, 0.5 + scenery.buildingBase, b.z, -b.angle * DEG);
 
-    m.scale.set(k, k, k);
+    m.userData.noTerrain = true;
+    // ficam fora do mapa de sombra, que só cobre a pista: a sombra sairia cortada
+    m.traverse((o) => {
+      o.castShadow = false;
+      o.receiveShadow = false;
+    });
   }
 
   let minX = Infinity;
@@ -510,7 +496,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   const pad = 4;
   const half = CELL_RAW / 2;
 
-  // 1) células livres: o quadrado inteiro fica fora da pista (com folga), dos lagos e dos prédios
+  // 1) células livres: o quadrado inteiro fica fora da pista (com folga), e dos lagos
   const freeCells: { gx: number; gz: number; dist: number }[] = [];
 
   for (let gz = gMinZ - pad; gz <= gMaxZ + pad; gz++) {
@@ -529,11 +515,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
         }
       }
 
-      // áreas de escape ficam só com o chão de grama, sem árvores nem barracas
+      // áreas de escape ficam só com o chão de grama, sem árvores
       if (free && CLEAR_CELLS.has(`${gx},${gz}`)) free = false;
       if (free && lakes.some((poly) => distToPolygon(px, pz, poly) < half * Math.SQRT2)) free = false;
-      // prédio girado: a célula fica ocupada se o centro dela está a menos de meia diagonal do quadrado do prédio
-      if (free && buildings.some((b) => Math.hypot(b.x - px, b.z - pz) < (b.half + half) * Math.SQRT2)) free = false;
       if (!free) continue;
 
       const distX = gx < gMinX ? gMinX - gx : gx > gMaxX ? gx - gMaxX : 0;
@@ -543,88 +527,26 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     }
   }
 
-  // 2) cada caminhão fica na célula livre de dentro da pista mais próxima da desejada, numa barraca
-  const truckCells = new Map<string, NpcTruck>();
-  const truckAt = new Map<NpcTruck, [number, number]>();
-
-  for (const npc of NPC_TRUCKS) {
-    let best: { gx: number; gz: number } | null = null;
-    let bestD = Infinity;
-
-    for (const c of freeCells) {
-      if (c.dist > 0 || truckCells.has(`${c.gx},${c.gz}`)) continue;
-      const d = Math.hypot(c.gx - npc.near[0], c.gz - npc.near[1]);
-
-      if (d < bestD) {
-        bestD = d;
-        best = c;
-      }
-    }
-
-    if (!best) continue;
-    truckCells.set(`${best.gx},${best.gz}`, npc);
-    truckAt.set(npc, [best.gx, best.gz]);
-  }
-
-  // 3) decoração: floresta longe da pista; perto dela, grama e algumas barracas
+  // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   for (const { gx, gz, dist } of freeCells) {
     const px = (gx + 0.5) * CELL_RAW;
     const pz = (gz + 0.5) * CELL_RAW;
-    let key = 'decoration-forest';
-    let yawQuarters = 0;
-
-    if (dist <= 1) {
-      const h = pseudoHash(gx, gz);
-      const truck = truckCells.get(`${gx},${gz}`);
-
-      if (truck) {
-        key = 'decoration-tents';
-        yawQuarters = truck.tentQuarters;
-      } else if (h % 11 === 0) {
-        key = 'decoration-tents';
-        yawQuarters = h % 4;
-      } else {
-        key = 'decoration-empty';
-      }
-    }
-
+    const key = dist <= 1 ? 'decoration-empty' : 'decoration-forest';
     const source = sources[key];
 
-    if (!source || (!SHOW_TREES && (key === 'decoration-forest' || key === 'decoration-empty'))) continue;
+    if (!source || !SHOW_TREES) continue;
 
     // no chão elevado a célula fica logo abaixo da grama (as árvores atravessam a malha dele)
     const lift = plateauMin(px, pz, CELL_RAW / 2);
 
-    const cellRoot = placeModel(source, trackGroup, px, 0.5 + (lift > 0.01 ? lift - 0.03 : 0), pz, (yawQuarters * Math.PI) / 2);
+    const cellRoot = placeModel(source, trackGroup, px, 0.5 + (lift > 0.01 ? lift - 0.03 : 0), pz, 0);
 
     // longe do asfalto o relevo pode ser mais grosso (as árvores não precisam ser picadas)
     cellRoot.userData.terrainEdge = 5;
   }
 
-  // tudo o que está no chão (pista, grama, árvores, barracas, barreiras) segue o relevo da baixada
+  // tudo o que está no chão (pista, grama, árvores, barreiras) segue o relevo da baixada
   applyTerrain(trackGroup);
-
-  // Caminhões estacionados ficam em `parent`, fora do grupo escalado da pista
-  for (const npc of NPC_TRUCKS) {
-    const source = sources[npc.key];
-    const cell = truckAt.get(npc);
-
-    if (!source || !cell) continue;
-
-    const cx = (cell[0] + 0.5) * CELL_RAW;
-    const cz = (cell[1] + 0.5) * CELL_RAW;
-    const lift = plateauMin(cx, cz, CELL_RAW / 2);
-    const npcRoot = placeModel(
-      source,
-      parent,
-      cx * GRID_SCALE,
-      npc.y + ((lift > 0.01 ? lift - 0.03 : 0) + terrainHeight(cx, cz)) * GRID_SCALE,
-      (cell[1] + 0.5) * CELL_RAW * GRID_SCALE,
-      ((npc.rotDeg + 180) * Math.PI) / 180,
-    );
-
-    npcRoot.scale.set(0.5, 0.5, 0.5);
-  }
 
   // -- Colisões --
 
@@ -740,14 +662,6 @@ function coveredFloor(samples: CenterSample[]): (x: number, z: number) => boolea
 
     return at >= 0 && inner[at] && best < 4.4 * 4.4;
   };
-}
-
-function pseudoHash(gx: number, gz: number): number {
-  let h = gx * 374761393 + gz * 668265263;
-
-  h = (h ^ (h >> 13)) * 1274126177;
-
-  return (h ^ (h >> 16)) >>> 0;
 }
 
 function yawQuat(yaw: number): [number, number, number, number] {

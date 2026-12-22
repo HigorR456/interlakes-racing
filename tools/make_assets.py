@@ -4,7 +4,7 @@
 Saídas em assets/ (models/track, models/decoration, textures):
   textures/colormap-track.png   paleta das peças de pista (zebra, linha lateral, arco da largada)
   textures/lake.png             água do lago
-  textures/building.png         fachada branca com janelas pretas
+  textures/building-{cor}.png   parede, telhado, janelas e porta de sacada de cada prédio
   track-ramp-up.glb, track-ramp-down.glb   rampas arredondadas, montadas sobre as peças com
                                 "slope" em src/track.json (podem incluir curvas)
   track-straight-high.glb       reta elevada
@@ -19,7 +19,7 @@ Saídas em assets/ (models/track, models/decoration, textures):
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
-  decoration-building.glb       prédio branco
+  decoration-building-{cor}.glb   prédios em volta do mapa (tamanho e cor em src/scenery.json)
 
 ELEV, CURVE_RADII e CURVE_STEP precisam bater com src/Track.ts e tools/design_track.py.
 Requer Pillow.
@@ -79,32 +79,39 @@ def make_lake_texture():
     return png_bytes(im)
 
 
-def make_building_texture():
-    """256x256. Esquerda (128x256): fachada. Direita: amostras lisas (branco, grama, cinza, cinza escuro)."""
-    im = Image.new('RGBA', (256, 256), (245, 245, 245, 255))
-    px = im.load()
-    white = (245, 245, 245, 255)
-    black = (18, 18, 22, 255)
+# Peças da textura dos prédios (512x512): x, y, largura e altura, em pixels.
+BUILDING_TILES = {
+    'three': (8, 8, 240, 112),      # janela larga de três folhas
+    'two': (264, 8, 180, 112),      # janela de duas folhas
+    'small': (8, 136, 96, 104),     # janela pequena
+    'door': (120, 136, 200, 176),   # porta de vidro da sacada
+}
+BUILDING_SOLIDS = {'wall': (64, 448), 'band': (192, 448), 'roof': (320, 448), 'dark': (448, 448)}
 
-    def rect(x0, y0, x1, y1, c):
+
+def make_building_texture(name, color):
+    """512x512. Em cima, as janelas (BUILDING_TILES); embaixo, amostras lisas (BUILDING_SOLIDS)."""
+    wall = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+    frame = (236, 236, 232)
+    im = Image.new('RGB', (512, 512), frame)
+    solids = {'wall': wall, 'band': tuple(int(c * 0.8) for c in wall), 'roof': (150, 150, 148), 'dark': (92, 94, 100)}
+    for key, (cx, cy) in BUILDING_SOLIDS.items():
+        im.paste(solids[key], (cx - 64, cy - 64, cx + 64, cy + 64))
+
+    def glass(x0, y0, x1, y1):
+        # vidro escuro, mais claro em cima (reflexo do céu)
         for y in range(y0, y1):
-            for x in range(x0, x1):
-                px[x, y] = c
+            t = (y - y0) / (y1 - y0)
+            im.paste(tuple(int(a + (b - a) * t) for a, b in zip((92, 118, 138), (38, 50, 64))), (x0, y, x1, y + 1))
 
-    cols, rows = 3, 7
-    cw, rh = 128 // cols, 256 // rows
-    for r in range(rows):
-        for c in range(cols):
-            x0 = c * cw + 8
-            y0 = r * rh + 8
-            rect(x0, y0, x0 + cw - 16, y0 + rh - 18, black)
-    # janela de baixo do meio vira porta (mais alta)
-    # amostras lisas
-    rect(128, 0, 192, 128, white)
-    rect(192, 0, 256, 128, (96, 170, 78, 255))    # grama
-    rect(128, 128, 192, 256, (150, 154, 168, 255))  # cinza claro
-    rect(192, 128, 256, 256, (70, 72, 82, 255))   # cinza escuro
-    im.save(A + 'textures/building.png')
+    for key, panes in (('three', 3), ('two', 2), ('small', 1), ('door', 3)):
+        x, y, w, h = BUILDING_TILES[key]
+        edge, bar = 8, 6
+        pane = (w - 2 * edge - (panes - 1) * bar) / panes
+        for i in range(panes):
+            x0 = x + edge + i * (pane + bar)
+            glass(round(x0), y + edge, round(x0 + pane), y + h - edge)
+    im.save(A + f'textures/building-{name}.png')
     return png_bytes(im)
 
 
@@ -177,7 +184,7 @@ class Mesh:
             self.quad(a, b, c, d, n, uv_for_face(name))
 
 
-def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
+def write_glb(path, mesh, texture_png, rough=0.9, sampler=None, glow=0.0):
     pos, nor, uv, idx = mesh.pos, mesh.nor, mesh.uv, mesh.idx
     pb = b''.join(struct.pack('<3f', *p) for p in pos)
     nb = b''.join(struct.pack('<3f', *n) for n in nor)
@@ -225,6 +232,9 @@ def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
         'bufferViews': views,
         'buffers': [{'byteLength': off}],
     }
+    if glow:  # luz própria, com a cor da textura: clareia as faces na sombra
+        j['materials'][0]['emissiveTexture'] = {'index': 0}
+        j['materials'][0]['emissiveFactor'] = [glow] * 3
     jb = json.dumps(j, separators=(',', ':')).encode()
     jb += b' ' * ((4 - len(jb) % 4) % 4)
     binb = b''.join(chunks)
@@ -944,33 +954,94 @@ def make_lake(name, outline, tex):
     write_glb(A + 'models/decoration/' + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
 
 
-def make_building(tex):
+def make_building(name, spec, tex):
+    """Prédio de src/scenery.json, com a frente em +z e a base em y = 0.
+
+    A frente é uma fila de seções, cada uma saliente ou recuada; todas as medidas em unidades do
+    modelo, com um andar (~3 m) de `floorHeight`.
+    apartments: dois lados com janela larga e a torre da escada saliente no meio.
+    hotel:      cinco seções simétricas, a do meio recuada, com sacadas.
+    """
     out = Mesh()
-    W, H = 4.2, 16.0  # meia largura e altura do corpo
-    pad = 0.004
+    w, d, fh = spec['width'], spec['depth'], spec['floorHeight']
+    floors = spec['floors']
+    h = floors * fh
+    m = fh / 3  # um metro
 
-    def facade(name):
-        u0, u1 = pad, 0.5 - pad
-        return [(u0, 1 - pad), (u1, 1 - pad), (u1, pad), (u0, pad)]
+    def solid(key):
+        cx, cy = BUILDING_SOLIDS[key]
+        return lambda _n: (cx / 512, cy / 512)
 
-    def solid(cx, cy):
-        return lambda _n: (cx, cy)
+    def tile(key):
+        x, y, tw, th = BUILDING_TILES[key]
+        u0, u1, v0, v1 = x / 512, (x + tw) / 512, y / 512, (y + th) / 512
+        return [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
 
-    white = (160 / 256, 64 / 256)
-    grass = (224 / 256, 64 / 256)
-    dark = (224 / 256, 192 / 256)
+    # largura, altura e peitoril de cada janela, em metros
+    sizes = {'three': (3.2, 1.5, 0.85), 'two': (2.2, 1.5, 0.85), 'small': (1.0, 1.2, 1.1), 'door': (2.6, 2.25, 0.1)}
 
-    # base de grama (preenche a célula)
-    out.box(-4.995, -0.4, -4.995, 4.995, 0.0, 4.995, solid(*grass), bottom=False)
-    # corpo
-    def body(name):
-        return white if name in ('+y', '-y') else facade(name)
-    out.box(-W, 0.0, -W, W, H, W, body, bottom=False)
-    # platibanda e caixa de máquinas no telhado
-    out.box(-W - 0.2, H, -W - 0.2, W + 0.2, H + 0.5, W + 0.2, solid(*white), bottom=False)
-    out.box(-1.5, H + 0.5, -1.5, 1.5, H + 1.8, 1.5, solid(*dark), bottom=False)
-    write_glb(A + 'models/decoration/' + 'decoration-building.glb', out, tex, rough=0.8,
-              sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
+    def facade(ax, az, bx, bz, windows):
+        """Detalhes da face que vai de a até b (da esquerda para a direita, vista de fora):
+        a linha da laje e, em cada andar, as janelas (tipo, posição de 0 a 1)."""
+        length = math.hypot(bx - ax, bz - az)
+        ux, uz = (bx - ax) / length, (bz - az) / length
+        n = (-uz, 0, ux)
+
+        def panel(s0, s1, y0, y1, off, uv):
+            p = [(ax + ux * s + n[0] * off, y, az + uz * s + n[2] * off)
+                 for s, y in ((s0, y0), (s1, y0), (s1, y1), (s0, y1))]
+            out.quad(*p, n, uv)
+
+        for k in range(floors):
+            if k:
+                panel(0, length, k * fh - 0.1 * m, k * fh + 0.1 * m, 0.05, solid('band')(''))
+            for kind, at in windows:
+                ww, wh, sill = (v * m for v in sizes[kind])
+                y = k * fh + sill
+                panel(at * length - ww / 2, at * length + ww / 2, y, y + wh, 0.08, tile(kind))
+
+    if spec['style'] == 'hotel':
+        # (largura relativa, saliência em metros, janela)
+        sections = [(0.21, 0, 'three'), (0.18, 0.6, 'two'), (0.22, -1.3, 'door'), (0.18, 0.6, 'two'), (0.21, 0, 'three')]
+        side = [('three', 0.28), ('small', 0.74)]
+    else:
+        sections = [(0.37, 0, 'three'), (0.26, 0.9, 'two'), (0.37, 0, 'three')]
+        side = [('small', 0.28), ('small', 0.72)]
+
+    x = -w / 2
+    for k, (part, jut, window) in enumerate(sections):
+        x0, x1, z1 = x, x + w * part, d / 2 + jut * m
+        x = x1
+        out.box(x0, 0, -d / 2, x1, h, z1, solid('wall'), bottom=False)
+        facade(x0, z1, x1, z1, [(window, 0.5)])
+        facade(x1, -d / 2, x0, -d / 2, [('two', 0.5)])
+        # platibanda, com o piso do telhado dentro dela
+        o, e = 0.2 * m, 0.25 * m
+        left, right = (o if k == 0 else 0), (o if k == len(sections) - 1 else 0)
+        out.box(x0 - left, h, -d / 2 - o, x1 + right, h + 0.6 * m, z1 + o, solid('wall'))
+        rl, rr = x0 + (e if k == 0 else 0), x1 - (e if k == len(sections) - 1 else 0)
+        y = h + 0.6 * m + 0.05
+        out.quad((rl, y, z1 - e), (rr, y, z1 - e), (rr, y, -d / 2 + e), (rl, y, -d / 2 + e), (0, 1, 0), solid('roof')(''))
+
+        if window == 'door':  # sacadas no recuo: laje, guarda-corpo e montantes
+            zf = d / 2 + 0.15 * m
+            for f in range(floors):
+                y = f * fh
+                out.box(x0, y - 0.1 * m, z1, x1, y + 0.1 * m, zf, solid('band'))
+                out.box(x0, y + 1.0 * m, zf - 0.1 * m, x1, y + 1.1 * m, zf, solid('dark'))
+                for i in range(9):
+                    px_ = x0 + 0.05 * m + (x1 - x0 - 0.1 * m) * i / 8
+                    out.box(px_ - 0.03 * m, y + 0.1 * m, zf - 0.08 * m, px_ + 0.03 * m, y + 1.0 * m, zf - 0.02 * m,
+                            solid('dark'), top=False, bottom=False)
+
+    facade(w / 2, d / 2, w / 2, -d / 2, side if spec['style'] != 'hotel' else [(t, 1 - a) for t, a in side])
+    facade(-w / 2, -d / 2, -w / 2, d / 2, side)
+
+    # casa de máquinas no telhado, nos fundos (no hotel, no meio, como as sacadas)
+    cx, cz, y = 0 if spec['style'] == 'hotel' else -w * 0.25, -d * 0.18, h + 0.6 * m
+    out.box(cx - 2 * m, y, cz - 1.5 * m, cx + 2 * m, y + 2.2 * m, cz + 1.5 * m, solid('wall'), bottom=False)
+    out.box(cx - 2.2 * m, y + 2.2 * m, cz - 1.7 * m, cx + 2.2 * m, y + 2.5 * m, cz + 1.7 * m, solid('band'))
+    write_glb(A + f'models/decoration/decoration-building-{name}.glb', out, tex, rough=0.8, glow=spec.get('glow', 0))
 
 
 if __name__ == '__main__':
@@ -987,4 +1058,5 @@ if __name__ == '__main__':
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():
         make_lake(name, outline, lake_png)
-    make_building(make_building_texture())
+    for name, spec in SCENERY['buildingModels'].items():
+        make_building(name, spec, make_building_texture(name, spec['color']))

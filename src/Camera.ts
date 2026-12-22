@@ -38,7 +38,7 @@ export class ChaseCamera {
     private readonly _walls: WallSpec[],
   ) {
     camera.near = 0.1;
-    camera.far = 200;
+    camera.far = 320; // alcança os prédios de fora do mapa de qualquer ponto da pista
     camera.fov = FOV;
     camera.updateProjectionMatrix();
   }
