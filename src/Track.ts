@@ -115,8 +115,8 @@ const PIT = pitData as unknown as {
     yaw: number;
     scale: number;
     height: number;
-    /** De cada box: a origem, os modelos empilhados (nome, altura da base, quartos de volta) e os retângulos sólidos (x0, x1, z0, z1). */
-    row: { at: [number, number]; models: [string, number, number][]; solid: [number, number, number, number][] }[];
+    /** De cada box: a origem, os modelos empilhados (nome, altura da base) e os retângulos sólidos (x0, x1, z0, z1). */
+    row: { at: [number, number]; models: [string, number][]; solid: [number, number, number, number][] }[];
   };
   /** Placas atrás do prédio: x, z e altura do chão. */
   billboards: { yaw: number; scale: number; at: [number, number, number][] };
@@ -366,7 +366,6 @@ function sampleCenterline(placed: PlacedPiece[], ds: number): CenterSample[] {
 }
 
 const _q = new Quaternion();
-const _v = new Vector3();
 const _wq = new Quaternion();
 const _wp = new Quaternion();
 const _yAxis = new Vector3(0, 1, 0);
@@ -577,7 +576,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   if (sources['track-marks']) placeModel(sources['track-marks'], trackGroup, 0, 0.5, 0, 0);
   if (sources['decoration-pit-terrain']) placeModel(sources['decoration-pit-terrain'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
   for (const { at, models } of PIT.boxes.row) {
-    for (const [name, base, turns] of models) {
+    for (const [name, base] of models) {
       const source = sources[name];
 
       if (!source) {
@@ -586,12 +585,6 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
       }
       const m = placeModel(source, trackGroup, at[0], 0.51 + PIT.boxes.height + base * PIT.boxes.scale, at[1], PIT.boxes.yaw);
 
-      if (turns) {
-        // gira em volta do centro do módulo, que fica em (-5, 5) no modelo
-        m.position.add(_v.set(-5, 0, 5).applyQuaternion(m.quaternion).multiplyScalar(PIT.boxes.scale));
-        m.rotateY((turns * Math.PI) / 2);
-        m.position.sub(_v.set(-5, 0, 5).applyQuaternion(m.quaternion).multiplyScalar(PIT.boxes.scale));
-      }
       // o pátio é plano: os boxes ficam na altura do elevado, sem seguir o relevo
       m.scale.setScalar(PIT.boxes.scale);
       m.userData.noTerrain = true;

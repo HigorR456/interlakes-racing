@@ -39,12 +39,12 @@ DESCENT = 80.0
 # Pátio: 7 boxes (módulos do racing-kit, de 10 x 10, em escala CELL / 10)
 BOXES, CELL, BOX_AT, APRON = 7, 7.0, 34.0, 3.0
 YARD_GAP, YARD_R = 0.7, 3.0  # folga até a barreira em volta e raio das bocas do pátio
-# Prédio dos boxes, na ordem em que o carro passa por eles: (modelo, altura da base, quartos de
-# volta no sentido anti-horário, visto de cima) de baixo para cima, em unidades do kit. A garagem tem 7 de altura e a laje do escritório fica a 4,6 da base dele.
+# Prédio dos boxes, na ordem em que o carro passa por eles: (modelo, altura da base) de baixo para cima,
+# em unidades do kit. A garagem tem 7 de altura e a laje do escritório fica a 4,6 da base dele.
 OFFICE_Y, ROOF_Y = 7.0, 11.6
-FIRST = [('pitsGarageClosed', 0.0, 0), ('pitsOfficeRoof', OFFICE_Y, 0)]
-MIDDLE = [('pitsGarage', 0.0, 0), ('pitsOffice', OFFICE_Y, 0)]
-LAST = [('pitsGarageCorner', 0.0, 0), ('pitsOfficeCorner', OFFICE_Y, 1), ('radarEquipment', ROOF_Y, 0)]
+FIRST = [('pitsGarageClosed', 0.0), ('pitsOfficeRoof', OFFICE_Y)]
+MIDDLE = [('pitsGarage', 0.0), ('pitsOffice', OFFICE_Y)]
+LAST = [('pitsGarageCorner', 0.0), ('pitsOffice', OFFICE_Y), ('radarEquipment', ROOF_Y)]
 # Placas (modelo billboard) na grama atrás do prédio, viradas para fora: atrás de quais boxes (1 é o
 # primeiro) e a distância da parede de trás até a armação
 BILLBOARDS, BILLBOARD_GAP = (2, 4, 6), 1.4
@@ -419,7 +419,7 @@ def main():
         'comment': 'Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos '
                    'boxes (x, z). grid: centro de cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
                    'chão). boxes: o prédio, com o giro e a escala dos modelos; em row, a origem de cada box, os modelos '
-                   'empilhados nele (nome, altura da base, quartos de volta) e o que o carro não atravessa (x0, x1, z0, z1, no modelo). billboards: placas atrás dele (x, z, altura do chão mais baixo sob os pés). gate: portão no fim dos boxes; skip: trecho da '
+                   'empilhados nele (nome, altura da base) e o que o carro não atravessa (x0, x1, z0, z1, no modelo). billboards: placas atrás dele (x, z, altura do chão mais baixo sob os pés). gate: portão no fim dos boxes; skip: trecho da '
                    'pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. '
                    'terrain: piso e grama em volta, como em src/barriers.json; hidden: nós dele do lado de fora das '
                    'barreiras, que o modelo não usa.',
