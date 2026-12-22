@@ -18,9 +18,7 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
-  Color,
   DirectionalLight,
-  Fog,
   HemisphereLight,
   Mesh,
   MeshStandardMaterial,
@@ -42,12 +40,12 @@ import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
+import { applySky, loadSky, SKY } from './Skies';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
 import { Vehicle } from './Vehicle';
 
-const BACKGROUND = 0xadb2ba;
 // Intensidades ajustadas para o visual ficar igual ao da versão PixiJS 3D
 // (lá eram céu 1 e sol 2, numa escala sem a divisão por π que o Three.js faz).
 const SKY_INTENSITY = 3.2;
@@ -59,14 +57,13 @@ const renderer = new WebGLRenderer({ antialias: true, stencil: true, powerPrefer
 
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setClearColor(BACKGROUND);
 renderer.toneMapping = ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
-const [smokeTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), ...modelNames.map((key) => loadModel(key))]);
+const [smokeTexture, skyTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), loadSky(SKY), ...modelNames.map((key) => loadModel(key))]);
 
 const sources: Record<string, Object3D> = Object.create(null);
 
@@ -84,10 +81,6 @@ modelNames.forEach((key, i) => {
 });
 
 const scene = new Scene();
-
-scene.background = new Color(BACKGROUND);
-// Pista distante some num fundo da mesma cor.
-scene.fog = new Fog(BACKGROUND, 30, 55);
 
 // Luz do céu e do chão: céu nublado frio sobre chão com tom de grama.
 scene.add(new HemisphereLight(0xc8d8e8, 0x7a8a5a, SKY_INTENSITY));
@@ -112,6 +105,10 @@ const sun = new DirectionalLight(0xfff4e0, SUN_INTENSITY);
 // SOMBRA SIMPLES: um único mapa fixo sobre a pista inteira. Não segue a câmera, então não há
 // grade de sombras se movendo nem divisão entre cascatas, e nada pisca.
 const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
+
+// Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
+applySky(scene, SKY, skyTexture, SUN_DIR);
+
 const shadowBounds = new Box3().setFromCenterAndSize(
   new Vector3(trackCX, 4, trackCZ),
   new Vector3(trackW + 10, 30, trackD + 10),

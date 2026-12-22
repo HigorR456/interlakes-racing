@@ -21,6 +21,16 @@ O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: c
 
 Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista.
 
+## Céu (skybox)
+
+O céu é um cubo de seis imagens. Para pôr um novo:
+
+1. Crie uma pasta em `assets/skyboxes/` com `px`, `nx`, `py`, `ny`, `pz` e `nz` (`.png`, `.jpg` ou `.webp`), quadradas e do mesmo tamanho, no layout de cruz padrão: `nx pz px nz` na fileira do meio, `py` acima de `pz` e `ny` abaixo.
+2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, a cor e a distância da neblina e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
+3. Para usá-lo no jogo, troque a constante `SKY`, no mesmo arquivo.
+
+Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, mesmo as que não estão em uso.
+
 ## Controles
 
 - **Teclado:** WASD ou setas.
@@ -37,11 +47,12 @@ Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, colo
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
+| `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
 | `src/CarMenu.ts` | Menu de escolha do carro (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
-| `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `sound`) |
+| `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
 
 ## Organização de `assets/`
@@ -57,6 +68,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
+| `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
 | `assets/audio/` | motor, derrapagem e impacto |
 
 ## Física do carro
