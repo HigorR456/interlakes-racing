@@ -1,5 +1,5 @@
 import type { Mesh, Object3D } from 'three';
-import { BufferAttribute, DoubleSide, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, Color, DoubleSide, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Modelos sorteados para cada árvore (assets/models/nature/). */
@@ -14,6 +14,9 @@ const SINK = 0.05;
 const CHUNK = 60;
 /** Semente do sorteio: o mapa é o mesmo em toda partida. Troque para sortear outra floresta. */
 const SEED = 20;
+
+/** Cor de cada material dos modelos: as mesmas dos pinheiros antigos do mapa (paleta colormap.png). */
+const COLORS: Record<string, string> = { Wood: '#cb7753', Green: '#37966d', DarkGreen: '#338562' };
 
 /** Onde fica uma árvore, em unidades do modelo (y = chão). */
 export interface TreeSpot {
@@ -37,7 +40,7 @@ function random(seed: number): () => number {
   };
 }
 
-/** Junta as partes do modelo (tronco e folhas) numa malha só, com a cor de cada material nos vértices. */
+/** Junta as partes do modelo (tronco e folhas) numa malha só, com a cor de cada material (COLORS) nos vértices. */
 function treeGeometry(source: Object3D) {
   const parts: Mesh['geometry'][] = [];
 
@@ -47,7 +50,8 @@ function treeGeometry(source: Object3D) {
 
     if (!mesh.isMesh) return;
     const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-    const { r, g, b } = (mesh.material as MeshStandardMaterial).color;
+    const original = mesh.material as MeshStandardMaterial;
+    const { r, g, b } = COLORS[original.name] ? new Color(COLORS[original.name]) : original.color;
     const colors = new Float32Array(geo.attributes.position.count * 3);
 
     for (let i = 0; i < colors.length; i += 3) colors.set([r, g, b], i);
@@ -83,8 +87,8 @@ export function plantTrees(parent: Object3D, sources: Record<string, Object3D>, 
     groups.get(key)!.matrices.push(new Matrix4().compose(new Vector3(s.x, s.y - SINK, s.z), turn, new Vector3(scale, scale, scale)));
   }
 
-  // os materiais dos arquivos vêm com transparência total (alpha 0), que esconderia a árvore: só a cor é usada
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.69, metalness: 0, side: DoubleSide });
+  // os materiais dos arquivos vêm com transparência total (alpha 0), que esconderia a árvore: este os substitui
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: DoubleSide });
   const geometries = new Map(models.map((name) => [name, treeGeometry(sources[name])]));
 
   for (const { model, matrices } of groups.values()) {
