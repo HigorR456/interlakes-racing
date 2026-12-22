@@ -19,7 +19,7 @@ Saídas em assets/ (models/track, models/decoration, textures):
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
   decoration-lake-right.glb     lago da direita
-  decoration-building.glb       prédio branco
+  decoration-building-{cor}.glb   prédios em volta do mapa (tamanho e cor em src/scenery.json)
 
 ELEV, CURVE_RADII e CURVE_STEP precisam bater com src/Track.ts e tools/design_track.py.
 Requer Pillow.
@@ -177,7 +177,7 @@ class Mesh:
             self.quad(a, b, c, d, n, uv_for_face(name))
 
 
-def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
+def write_glb(path, mesh, texture_png, rough=0.9, sampler=None, color=None, glow=0.0):
     pos, nor, uv, idx = mesh.pos, mesh.nor, mesh.uv, mesh.idx
     pb = b''.join(struct.pack('<3f', *p) for p in pos)
     nb = b''.join(struct.pack('<3f', *n) for n in nor)
@@ -225,6 +225,13 @@ def write_glb(path, mesh, texture_png, rough=0.9, sampler=None):
         'bufferViews': views,
         'buffers': [{'byteLength': off}],
     }
+    if color:  # '#rrggbb' que tinge a textura; o glTF pede a cor em escala linear
+        srgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [round(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4, 4) for c in srgb]
+        j['materials'][0]['pbrMetallicRoughness']['baseColorFactor'] = linear + [1]
+        if glow:  # luz própria, na mesma cor: clareia as faces na sombra
+            j['materials'][0]['emissiveTexture'] = {'index': 0}
+            j['materials'][0]['emissiveFactor'] = [round(c * glow, 4) for c in linear]
     jb = json.dumps(j, separators=(',', ':')).encode()
     jb += b' ' * ((4 - len(jb) % 4) % 4)
     binb = b''.join(chunks)
@@ -944,33 +951,31 @@ def make_lake(name, outline, tex):
     write_glb(A + 'models/decoration/' + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
 
 
-def make_building(tex):
+def make_building(name, spec, tex):
+    """Prédio de src/scenery.json: base em y = 0, uma janela por vão de ~5 unidades em cada andar."""
     out = Mesh()
-    W, H = 4.2, 16.0  # meia largura e altura do corpo
-    pad = 0.004
-
-    def facade(name):
-        u0, u1 = pad, 0.5 - pad
-        return [(u0, 1 - pad), (u1, 1 - pad), (u1, pad), (u0, pad)]
-
-    def solid(cx, cy):
-        return lambda _n: (cx, cy)
-
+    w, d, h = spec['width'] / 2, spec['depth'] / 2, spec['height']
+    # um módulo da fachada na textura: a janela com a parede em volta
+    u0, u1, v0, v1 = 42 / 256, 84 / 256, 0.002, 36 / 256
+    window = [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
     white = (160 / 256, 64 / 256)
-    grass = (224 / 256, 64 / 256)
     dark = (224 / 256, 192 / 256)
+    floors = round(h / 4.6)
 
-    # base de grama (preenche a célula)
-    out.box(-4.995, -0.4, -4.995, 4.995, 0.0, 4.995, solid(*grass), bottom=False)
-    # corpo
-    def body(name):
-        return white if name in ('+y', '-y') else facade(name)
-    out.box(-W, 0.0, -W, W, H, W, body, bottom=False)
+    for ax, az, bx, bz, n in ((-w, d, w, d, (0, 0, 1)), (w, -d, -w, -d, (0, 0, -1)),
+                              (w, d, w, -d, (1, 0, 0)), (-w, -d, -w, d, (-1, 0, 0))):
+        bays = max(1, round(math.hypot(bx - ax, bz - az) / 5.2))
+        for i in range(bays):
+            s, t = i / bays, (i + 1) / bays
+            x0, z0, x1, z1 = ax + (bx - ax) * s, az + (bz - az) * s, ax + (bx - ax) * t, az + (bz - az) * t
+            for k in range(floors):
+                y0, y1 = h * k / floors, h * (k + 1) / floors
+                out.quad((x0, y0, z0), (x1, y0, z1), (x1, y1, z1), (x0, y1, z0), n, window)
     # platibanda e caixa de máquinas no telhado
-    out.box(-W - 0.2, H, -W - 0.2, W + 0.2, H + 0.5, W + 0.2, solid(*white), bottom=False)
-    out.box(-1.5, H + 0.5, -1.5, 1.5, H + 1.8, 1.5, solid(*dark), bottom=False)
-    write_glb(A + 'models/decoration/' + 'decoration-building.glb', out, tex, rough=0.8,
-              sampler={'magFilter': 9729, 'minFilter': 9729, 'wrapS': 33071, 'wrapT': 33071})
+    out.box(-w - 0.4, h, -d - 0.4, w + 0.4, h + 1, d + 0.4, lambda _n: white)
+    out.box(-3, h + 1, -3, 3, h + 3.6, 3, lambda _n: dark, bottom=False)
+    write_glb(A + f'models/decoration/decoration-building-{name}.glb', out, tex, rough=0.8, color=spec['color'],
+              glow=spec.get('glow', 0))
 
 
 if __name__ == '__main__':
@@ -987,4 +992,6 @@ if __name__ == '__main__':
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():
         make_lake(name, outline, lake_png)
-    make_building(make_building_texture())
+    building_png = make_building_texture()
+    for name, spec in SCENERY['buildingModels'].items():
+        make_building(name, spec, building_png)

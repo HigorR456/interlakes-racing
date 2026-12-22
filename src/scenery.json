@@ -1,12 +1,22 @@
 {
-  "comment": "Lagos e prédios em pixels do esboço; scale converte para unidades do modelo. angle: giro do prédio no esboço, em graus. Lido por src/Track.ts e tools/make_assets.py.",
+  "comment": "Lagos em pixels do esboço; scale converte para unidades do modelo. Prédios já em unidades do modelo, fora do mapa: buildingModels tem o tamanho, a cor e o brilho próprio (glow, para a fachada na sombra não escurecer a cor) de cada modelo, buildingBase a altura da base deles (abaixo do ponto mais fundo do mapa) e buildings o centro e o giro (graus, horário visto de cima) de cada um. Lido por src/Track.ts e tools/make_assets.py.",
   "scale": 0.22,
   "lakes": {
     "top": [[448, 302], [426, 296], [382, 258], [344, 210], [338, 171], [356, 146], [395, 134], [485, 138], [521, 150], [542, 170], [546, 206], [526, 241], [478, 286]],
     "right": [[631, 638], [547, 636], [513, 622], [490, 595], [498, 549], [530, 489], [572, 433], [621, 384], [647, 372], [714, 378], [730, 390], [736, 405], [722, 465], [710, 486], [692, 553], [662, 612]]
   },
+  "buildingModels": {
+    "white": {"width": 20.8, "depth": 26.5, "height": 32, "color": "#ffffff"},
+    "yellow": {"width": 29.0, "depth": 14.0, "height": 32, "color": "#f5de8c", "glow": 0.28},
+    "orange": {"width": 29.0, "depth": 14.0, "height": 32, "color": "#f5bc9c", "glow": 0.28},
+    "pink": {"width": 29.0, "depth": 14.0, "height": 32, "color": "#f2b0dc", "glow": 0.28}
+  },
+  "buildingBase": -6,
   "buildings": [
-    {"x": 152, "y": 81, "half": 46, "angle": 36.4},
-    {"x": 84, "y": 176, "half": 46, "angle": 36.4}
+    {"model": "white", "x": -31.7, "z": -54.8, "angle": 32.3},
+    {"model": "white", "x": -48.2, "z": -27.9, "angle": 32.3},
+    {"model": "yellow", "x": 87.2, "z": -69.3, "angle": 0},
+    {"model": "orange", "x": 117.7, "z": -59.1, "angle": 0},
+    {"model": "pink", "x": 147.8, "z": -69.0, "angle": 0}
   ]
 }
