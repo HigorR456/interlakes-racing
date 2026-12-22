@@ -22,12 +22,16 @@ body.menu-open #hud,body.menu-open #hint,body.menu-open .touch-pair{display:none
 #menu .car{min-height:0;display:flex;flex-direction:column;padding:4px;background:#ffffff0f;border:2px solid #ffffff26;border-radius:14px}
 #menu .car:hover{border-color:#ffffff80}#menu .car[aria-pressed=true]{border-color:#ffc83d;background:#ffc83d1f}
 #menu .view{flex:1;min-height:0;align-self:stretch}#menu .name{align-self:stretch;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#menu .bottom{width:100%;max-width:1200px;display:flex;flex-direction:column;align-items:center;gap:14px}
+#menu .skies{align-self:stretch;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+#menu .sky{height:68px;display:flex;align-items:flex-end;padding:0;overflow:hidden;background:center 28%/cover;border:2px solid #ffffff26;border-radius:14px}
+#menu .sky .name{flex:1;align-self:flex-end;min-width:0;padding:2px 4px;background:#0009}#menu .sky:hover{border-color:#ffffff80}#menu .sky[aria-pressed=true]{border-color:#ffc83d}
 #menu .start{padding:12px 56px;font-size:20px;letter-spacing:2px;color:#22303c;background:#ffc83d;border:0;border-radius:14px}#menu .start:hover{background:#ffd667}
 #menu button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #menu-button{position:fixed;right:12px;top:12px;width:48px;height:48px;display:grid;place-items:center;padding:0;background:#0006;border:2px solid #ffffff59;border-radius:14px}#menu-button[hidden]{display:none}#menu-button:hover{background:#0009}
 #menu-button svg{width:24px;fill:#fff}
-@media (max-aspect-ratio:1/1){#menu .cars{grid-template-columns:repeat(3,minmax(0,1fr))}#menu .name{font-size:11px}}
-@media (max-height:480px) and (min-aspect-ratio:1/1){#menu{gap:8px;padding:8px 16px}#menu h1{font-size:18px;line-height:28px}#menu .cars{grid-template-columns:repeat(8,minmax(0,1fr))}#menu .car{padding:2px}#menu .name{font-size:11px;line-height:14px}#menu .start{padding:8px 48px;font-size:16px}}</style></head><body>
+@media (max-aspect-ratio:1/1){#menu .cars{grid-template-columns:repeat(3,minmax(0,1fr))}#menu .name{font-size:11px}#menu .skies{gap:6px}#menu .sky{background-position:top;background-size:auto 190%}#menu .sky .name{padding:2px 0;font-size:10px;line-height:12px;white-space:normal}}
+@media (max-height:480px) and (min-aspect-ratio:1/1){#menu{gap:8px;padding:8px 16px}#menu h1{font-size:18px;line-height:28px}#menu .cars{grid-template-columns:repeat(8,minmax(0,1fr))}#menu .car{padding:2px}#menu .name{font-size:11px;line-height:14px}#menu .start{padding:8px 32px;font-size:16px}#menu .bottom{flex-direction:row;gap:10px}#menu .skies{flex:1}#menu .sky{height:44px}}</style></head><body>
 <div id="loading">Carregando a pista…</div><div id="hint" hidden><span class="on-keys">Clique na tela e dirija com WASD ou as setas.</span><span class="on-touch">Vire com os botões da esquerda; freie e acelere com os da direita.</span></div>
 <script>addEventListener('unhandledrejection',e=>{var l=document.getElementById('loading');if(l)l.textContent='O jogo não carregou: '+(e.reason&&e.reason.message||e.reason)})</script>
 <script type="module">/*JS*/</script></body></html>

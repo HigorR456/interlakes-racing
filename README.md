@@ -15,9 +15,9 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 `npm run typecheck` confere os tipos do TypeScript.
 
-## Menu de carros
+## Menu de carros e céus
 
-O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: clique em um (ou use as setas) e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
+O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
 Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista.
 
@@ -26,10 +26,11 @@ Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, colo
 O céu é um cubo de seis imagens. Para pôr um novo:
 
 1. Crie uma pasta em `assets/skyboxes/` com `px`, `nx`, `py`, `ny`, `pz` e `nz` (`.png`, `.jpg` ou `.webp`), quadradas e do mesmo tamanho, no layout de cruz padrão: `nx pz px nz` na fileira do meio, `py` acima de `pz` e `ny` abaixo.
-2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, a cor e a distância da neblina e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
-3. Para usá-lo no jogo, troque a constante `SKY`, no mesmo arquivo.
+2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
 
-Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, mesmo as que não estão em uso.
+Ele aparece sozinho no menu. O primeiro da lista é o céu com que o jogo começa. Trocar de céu no menu vale na hora, sem recomeçar a corrida.
+
+Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, então prefira WebP ou JPG (as atuais são WebP com qualidade 92).
 
 ## Controles
 
@@ -48,7 +49,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, mesmo as q
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
-| `src/CarMenu.ts` | Menu de escolha do carro (HTML, com o estilo em `shell.html`) e o botão que o abre |
+| `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |

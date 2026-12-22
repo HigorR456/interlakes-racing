@@ -2,6 +2,8 @@ import type { Object3D, WebGLRenderer } from 'three';
 import { DirectionalLight, HemisphereLight, PerspectiveCamera, Scene } from 'three';
 
 import type { CarSpec } from './Cars';
+import { skyboxFaceUrl } from './manifest';
+import type { SkySpec } from './Skies';
 
 const BACKGROUND = 0x22303c;
 const SPIN_SPEED = 0.9; // giro dos carros (rad/s)
@@ -21,7 +23,8 @@ interface Card {
 }
 
 /**
- * Menu de escolha do carro: um cartão para cada carro, girando, e o botão START embaixo.
+ * Menu de escolha do carro e do céu: um cartão para cada carro, girando, e embaixo as miniaturas dos
+ * céus e o botão START. O céu troca na hora, sem recomeçar a corrida; o carro, só no START.
  * Os cartões são HTML (estilo em shell.html, #menu); os carros são desenhados no próprio canvas do
  * jogo, por trás, um recorte por cartão. Com o menu aberto a corrida fica parada.
  */
@@ -30,6 +33,9 @@ export class CarMenu {
   public onStart: (car: CarSpec) => void = () => {};
   /** Chamado sempre que o menu abre ou fecha. */
   public onToggle: (open: boolean) => void = () => {};
+
+  /** Chamado ao escolher outro céu. */
+  public onSky: (sky: SkySpec) => void = () => {};
 
   private readonly _root = document.createElement('div');
   private readonly _startButton = document.createElement('button');
@@ -46,9 +52,10 @@ export class CarMenu {
   constructor(
     private readonly _cars: CarSpec[],
     sources: Record<string, Object3D>,
+    skies: SkySpec[],
   ) {
     this._root.id = 'menu';
-    this._root.innerHTML = '<h1>Escolha o carro</h1><div class="cars"></div>';
+    this._root.innerHTML = '<h1>Escolha o carro e o céu</h1><div class="cars"></div><div class="bottom"><div class="skies" role="group" aria-label="Escolha o céu"></div></div>';
 
     const grid = this._root.querySelector('.cars')!;
 
@@ -75,11 +82,33 @@ export class CarMenu {
       return { button, view, model };
     });
 
+    const skyButtons = skies.map((sky, i) => {
+      const button = document.createElement('button');
+      const label = document.createElement('span');
+
+      button.type = 'button';
+      button.className = 'sky';
+      button.style.backgroundImage = `url(${skyboxFaceUrl(sky.folder, sky.thumb)})`;
+      button.setAttribute('aria-pressed', String(i === 0));
+      label.className = 'name';
+      label.textContent = sky.name;
+      button.append(label);
+      button.addEventListener('click', () => {
+        if (button.getAttribute('aria-pressed') === 'true') return;
+        skyButtons.forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+        this.onSky(sky);
+      });
+
+      return button;
+    });
+
+    this._root.querySelector('.skies')!.append(...skyButtons);
+
     this._startButton.type = 'button';
     this._startButton.className = 'start';
     this._startButton.textContent = 'START';
     this._startButton.addEventListener('click', () => this._start());
-    this._root.append(this._startButton);
+    this._root.querySelector('.bottom')!.append(this._startButton);
 
     this._toggleButton.type = 'button';
     this._toggleButton.id = 'menu-button';

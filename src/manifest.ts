@@ -49,6 +49,13 @@ export async function loadTexture(name: string): Promise<Texture> {
 const CUBE_FACES = ['px', 'nx', 'py', 'ny', 'pz', 'nz'] as const; // na ordem que o Three.js espera
 export type CubeFace = (typeof CUBE_FACES)[number];
 
+/** Endereço `data:` de uma face do céu, para usar em HTML/CSS. */
+export function skyboxFaceUrl(folder: string, face: CubeFace): string {
+  const file = A[`${folder}/${face}`];
+
+  return `data:${file.t};base64,${file.d}`;
+}
+
 /** Carrega as seis faces de `assets/skyboxes/<pasta>/` como um cubo de texturas sRGB. */
 export async function loadSkybox(folder: string): Promise<CubeTexture> {
   const faces = await Promise.all(

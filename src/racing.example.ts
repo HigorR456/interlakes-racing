@@ -6,13 +6,13 @@ declare const __TEST__: boolean;
  * O carro anda sobre uma esfera da física (crashcat) numa pista montada com peças glTF, sob um sol
  * com sombra fixa e tone mapping ACES, com fumaça, marcas de pneu e um cronômetro em HTML por cima.
  *
- * Antes da corrida, um menu escolhe o carro (CarMenu.ts); Esc ou o botão no canto o abre de novo.
+ * Antes da corrida, um menu escolhe o carro e o céu (CarMenu.ts); Esc ou o botão no canto o abre de novo.
  *
  * Controles: WASD ou setas, controle (gamepad) ou toque.
  */
 
 import { rigidBody } from 'crashcat';
-import type { Object3D, Texture } from 'three';
+import type { CubeTexture, Object3D, Texture } from 'three';
 import {
   ACESFilmicToneMapping,
   Box3,
@@ -40,7 +40,8 @@ import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
-import { applySky, loadSky, SKY } from './Skies';
+import type { SkySpec } from './Skies';
+import { applySky, loadSky, SKIES } from './Skies';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
@@ -63,7 +64,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
-const [smokeTexture, skyTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), loadSky(SKY), ...modelNames.map((key) => loadModel(key))]);
+const [smokeTexture, skyTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), loadSky(SKIES[0]), ...modelNames.map((key) => loadModel(key))]);
 
 const sources: Record<string, Object3D> = Object.create(null);
 
@@ -107,7 +108,26 @@ const sun = new DirectionalLight(0xfff4e0, SUN_INTENSITY);
 const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
 
 // Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
-applySky(scene, SKY, skyTexture, SUN_DIR);
+applySky(scene, SKIES[0], skyTexture, SUN_DIR);
+
+let wantedSky = SKIES[0];
+
+/** Troca o céu assim que as imagens dele carregarem (vale o último pedido) e libera o anterior. */
+async function changeSky(sky: SkySpec): Promise<void> {
+  wantedSky = sky;
+
+  const texture = await loadSky(sky);
+
+  if (wantedSky !== sky) {
+    texture.dispose();
+    return;
+  }
+
+  const previous = scene.background as CubeTexture;
+
+  applySky(scene, sky, texture, SUN_DIR);
+  previous.dispose();
+}
 
 const shadowBounds = new Box3().setFromCenterAndSize(
   new Vector3(trackCX, 4, trackCZ),
@@ -336,11 +356,12 @@ const controls = new Controls(new TouchButtons(renderer.domElement));
 const driftMarks = new DriftMarks(scene);
 const particles = new SmokeTrails(scene, smokeTexture as Texture);
 
-// -- Menu de carros --
+// -- Menu de carros e céus --
 
-const menu = new CarMenu(CARS, sources);
+const menu = new CarMenu(CARS, sources, SKIES);
 
 menu.onToggle = (open) => audio.setPaused(open);
+menu.onSky = (sky) => void changeSky(sky);
 menu.onStart = (car) => {
   vehicle.setCar(sources[car.model], car);
   vehicle.reset();
