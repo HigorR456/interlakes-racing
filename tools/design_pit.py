@@ -39,12 +39,15 @@ DESCENT = 80.0
 # Pátio: 7 boxes (módulos do racing-kit, de 10 x 10, em escala CELL / 10)
 BOXES, CELL, BOX_AT, APRON = 7, 7.0, 34.0, 3.0
 YARD_GAP, YARD_R = 0.7, 3.0  # folga até a barreira em volta e raio das bocas do pátio
-# Prédio dos boxes, na ordem em que o carro passa por eles: (modelo, altura da base) de baixo para cima,
-# em unidades do kit. A garagem tem 7 de altura e a laje do escritório fica a 4,6 da base dele.
+# Prédio dos boxes, na ordem em que o carro passa por eles: (modelo, altura da base, quartos de
+# volta no sentido anti-horário, visto de cima) de baixo para cima, em unidades do kit. A garagem tem 7 de altura e a laje do escritório fica a 4,6 da base dele.
 OFFICE_Y, ROOF_Y = 7.0, 11.6
-FIRST = [('pitsGarageClosed', 0.0), ('pitsOfficeRoof', OFFICE_Y)]
-MIDDLE = [('pitsGarage', 0.0), ('pitsOffice', OFFICE_Y)]
-LAST = [('pitsGarageCorner', 0.0), ('pitsOfficeCorner', OFFICE_Y), ('radarEquipment', ROOF_Y)]
+FIRST = [('pitsGarageClosed', 0.0, 0), ('pitsOfficeRoof', OFFICE_Y, 0)]
+MIDDLE = [('pitsGarage', 0.0, 0), ('pitsOffice', OFFICE_Y, 0)]
+LAST = [('pitsGarageCorner', 0.0, 0), ('pitsOfficeCorner', OFFICE_Y, 1), ('radarEquipment', ROOF_Y, 0)]
+# Placas (modelo billboard) na grama atrás do prédio, viradas para fora: atrás de quais boxes (1 é o
+# primeiro) e a distância da parede de trás até a armação
+BILLBOARDS, BILLBOARD_GAP = (2, 4, 6), 1.4
 SINK = 0.15  # quanto o prédio desce: o piso da garagem (a 0,2 da base) fica só um fio acima do pátio, sem brigar com ele
 # O que o carro não atravessa em cada garagem: retângulos (x0, x1, z0, z1), no modelo. Na aberta dá para entrar.
 SOLID = {
@@ -398,6 +401,13 @@ def main():
     stacks = [FIRST] + [MIDDLE] * (BOXES - 2) + [LAST]
     row = [{'at': [round(float(v), 3) for v in pit.at(BOX_AT + CELL * i, front)], 'models': stack,
             'solid': SOLID[stack[0][0]]} for i, stack in enumerate(stacks)]
+    # a armação da placa vai de x = -8,724 a 0 e de z = 0 (a placa, do lado de fora) a 4,362, em unidades do kit
+    k_b, boards = CELL / 10, []
+    for n in BILLBOARDS:
+        mid, lat_b = BOX_AT + CELL * (n - 0.5), front + CELL + BILLBOARD_GAP + 4.362 * k_b
+        feet = np.array([pit.at(mid + d * 4.362 * k_b, lat_b - z * k_b) for d in (-1, 1) for z in (0, 4.362)])
+        ground = min(float(H[round((z - zs[0]) / G), round((x - xs[0]) / G)] + terr(x, z)) for x, z in feet)
+        boards.append([round(float(v), 3) for v in (*pit.at(mid + 4.362 * k_b, lat_b), ground)])
     clear = set()
     for iz, ix0, hs in rows:
         for j, h in enumerate(hs):
@@ -409,7 +419,7 @@ def main():
         'comment': 'Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos '
                    'boxes (x, z). grid: centro de cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
                    'chão). boxes: o prédio, com o giro e a escala dos modelos; em row, a origem de cada box, os modelos '
-                   'empilhados nele (nome, altura da base) e o que o carro não atravessa (x0, x1, z0, z1, no modelo). gate: portão no fim dos boxes; skip: trecho da '
+                   'empilhados nele (nome, altura da base, quartos de volta) e o que o carro não atravessa (x0, x1, z0, z1, no modelo). billboards: placas atrás dele (x, z, altura do chão mais baixo sob os pés). gate: portão no fim dos boxes; skip: trecho da '
                    'pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. '
                    'terrain: piso e grama em volta, como em src/barriers.json; hidden: nós dele do lado de fora das '
                    'barreiras, que o modelo não usa.',
@@ -422,6 +432,7 @@ def main():
         'yard': [[round(float(v), 3) for v in p] for p in yard],
         'boxes': {'yaw': round(pit.yaw + math.pi / 2, 5), 'scale': CELL / 10,
                   'height': round(db.ELEV - SINK * CELL / 10, 3), 'row': row},
+        'billboards': {'yaw': round(pit.yaw - math.pi / 2, 5), 'scale': CELL / 10, 'at': boards},
         'clearCells': sorted(clear),
         'walls': out_walls,
         'hidden': [[int(ix), int(iz)] for iz, ix in np.argwhere(mask & ~grass)],
