@@ -16,6 +16,7 @@ Saídas em assets/ (models/track, models/decoration, textures):
                                 para as áreas de escape de src/barriers.json (só as que a pista usa)
   track-barriers.glb            barreiras das áreas de escape (src/barriers.json)
   track-kerbs.glb               zebras (src/barriers.json)
+  track-marks.glb               grid da largada e linhas de entrada e saída dos boxes
   track-pit.glb                 pista dos boxes e pátio (src/pit.json); as barreiras deles vão em track-barriers.glb
   decoration-pit-terrain.glb    chão elevado em volta dos boxes
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
@@ -290,19 +291,19 @@ def lift(dy):
 
 
 def make_finish(m):
-    """Peça da largada: marcas do grid em branco, a linha de largada e o arco (redondo, fino, apoiado
-    no topo dos muros) em cima dela. Do modelo original ficam o piso, o muro e as marcas."""
+    """Peça da largada: a linha de largada e o arco (redondo, fino, apoiado
+    no topo dos muros) em cima dela. Do modelo original ficam o piso e o muro; o grid vai em track-marks.glb."""
     out = Mesh()
     white = (WHITE[0] / 512, WHITE[1] / 512)
     keep = Mesh()
-    keep.pos, keep.nor, keep.uv = m['pos'], m['nor'], \
-        [white if 0.005 < p[1] < 0.05 and abs(p[0]) < 3 else uv for p, uv in zip(m['pos'], m['uv'])]
+    keep.pos, keep.nor, keep.uv = m['pos'], m['nor'], m['uv']
     for t in range(0, len(m['idx']), 3):
         tri = m['idx'][t:t + 3]
         v = [m['pos'][i] for i in tri]
         arch = any(p[1] > 0.8 or abs(p[0]) > 5.01 for p in v) or \
             (max(p[1] for p in v) > 0.8 and min(abs(p[0]) for p in v) > 4)
-        if not arch:
+        marks = all(0.005 < p[1] < 0.05 and abs(p[0]) < 3 for p in v)
+        if not arch and not marks:
             keep.idx += tri
     out.add_mesh(vars(keep), lift(0))
     y, (a, b) = 0.012, FINISH_LINE
@@ -381,6 +382,7 @@ PROFILE = [
 ]
 GRAY = (140, 450)
 FINISH_LINE = (3.5, 3.9)  # linha de largada na peça, logo à frente do grid (FINISH_LINE em src/Track.ts é o meio dela)
+PIT_LINE = 8.0  # quanto as linhas de entrada e saída dos boxes seguem pela pista principal
 ARCH_DEPTH = 1.4  # comprimento do arco da largada ao longo da pista
 # Zebras (make_kerbs): as listras se repetem nesta ordem (branca, amarela, verde)
 KERB_COLORS = [WHITE, (208, 320), (368, 371)]
@@ -928,6 +930,65 @@ def make_pit(track_png):
     write_glb(A + 'models/track/track-pit.glb', out, track_png, sampler=sampler)
 
 
+def make_marks(track_png):
+    """Pintura por cima do asfalto: as vagas do grid e as linhas de entrada e saída dos boxes.
+
+    Nas bocas, um remendo de asfalto cobre a linha lateral da principal: quem separa as duas pistas ali
+    é a linha nova. Essas linhas continuam a linha direita da pista dos boxes, de onde ela encontra a principal até
+    PIT_LINE unidades além de onde as duas ficam paralelas."""
+    import sys
+    sys.path.insert(0, 'tools')
+    import numpy as np
+    from design_pit import GRID_SLOT, HALF, MAIN_EDGE, Pit, left
+    pit = Pit(json.load(open('src/track.json')))
+    out = Mesh()
+    white = (WHITE[0] / 512, WHITE[1] / 512)
+
+    def on_main(p):
+        """Altura do asfalto da pista principal (acima do chão) no ponto."""
+        k = ((pit.main[:, :2] - p) ** 2).sum(1).argmin()
+        return float(pit.main[k, 4])
+
+    def paint(a, b, c, d, y=0.014, uv=white):
+        out.quad(*((float(p[0]), on_main(p) + y, float(p[1])) for p in (a, b, c, d)), (0.0, 1.0, 0.0), uv)
+
+    w, n, t = GRID_SLOT[0] / 2, GRID_SLOT[1] / 2, 0.3
+    for c in pit.grid():
+        for l0, l1, d0, d1 in ((-w, w, n - t, n), (-w, t - w, -n, n - t), (w - t, w, -n, n - t)):
+            paint(*(c + pit.l * lat + pit.f * d for lat, d in ((l0, d0), (l0, d1), (l1, d1), (l1, d0))))
+
+    inner, outer = -HALF + 0.1, -HALF + 0.35  # como em make_pit
+    lat = MAIN_EDGE - HALF
+
+    def beside(s, off, lat=lat):
+        """Ponto ao lado da pista principal, na distância s."""
+        m = pit.main
+        q = [np.interp(s, m[:, 3], m[:, j]) for j in range(3)]
+        return np.array(q[:2]) + left(q[2]) * (lat + off)
+
+    steps = np.linspace(0, pit.length, math.ceil(pit.length / 0.5) + 1)
+    joined = [s for s in steps if abs(pit.main_lat(np.array(pit.side(s, inner)))[0]) < MAIN_EDGE]
+    enter, leave = [s for s in joined if s < pit.length / 2], [s for s in joined if s > pit.length / 2]
+    # o remendo vai de onde a linha esquerda dos boxes sai da linha da principal até onde a direita a cruza
+    lats = [(s, *(pit.main_lat(np.array(pit.side(s, v))) for v in (-inner, (inner + outer) / 2))) for s in steps]
+    mouth = [(s, lf[1]) for s, lf, rt in lats if lf[0] > 4.75 and rt[0] < (4.45 if s < pit.length / 2 else 4.8)]
+    for side in (lambda s: s < pit.length / 2, lambda s: s > pit.length / 2):
+        a, b = (f(m for s, m in mouth if side(s)) for f in (min, max))
+        cuts = np.linspace(a, b, math.ceil((b - a) / 0.5) + 1)
+        for u, v in zip(cuts, cuts[1:]):
+            paint(beside(v, 4.05, 0), beside(v, 4.45, 0), beside(u, 4.45, 0), beside(u, 4.05, 0), 0.007,
+                  (ASPHALT[0] / 512, ASPHALT[1] / 512))
+    ext = np.arange(0, PIT_LINE + 0.01, 0.5)
+    for rows in ([(beside(pit.in0 - e, inner), beside(pit.in0 - e, outer)) for e in ext[:0:-1]]
+                 + [(np.array(pit.side(s, inner)), np.array(pit.side(s, outer))) for s in enter],
+                 [(np.array(pit.side(s, inner)), np.array(pit.side(s, outer))) for s in leave]
+                 + [(beside(pit.out1 + e, inner), beside(pit.out1 + e, outer)) for e in ext[1:]]):
+        for (a0, a1), (b0, b1) in zip(rows, rows[1:]):
+            paint(b0, b1, a1, a0)
+    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
+    write_glb(A + 'models/track/track-marks.glb', out, track_png, sampler=sampler)
+
+
 def pit_grid():
     """Grade do chão dos boxes para o modelo: embaixo do asfalto e do pátio, um pouco mais baixa (os
     triângulos da grama não batem com os deles e apareceriam por cima)."""
@@ -1208,6 +1269,7 @@ if __name__ == '__main__':
     make_barriers(track_png)
     make_kerbs(track_png)
     make_pit(track_png)
+    make_marks(track_png)
     make_terrain()
     lake_png = make_lake_texture()
     for name, outline in LAKES.items():

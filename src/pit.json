@@ -1,5 +1,6 @@
 {
-  "comment": "Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos boxes (x, z). yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do chão). boxes: centro de cada box, com o giro e a escala do modelo; obstacles: o que o carro não atravessa em cada um (x, z, raio, no modelo). gate: portão no fim dos boxes; skip: trecho da pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. terrain: piso e grama em volta, como em src/barriers.json; hidden: nós dele do lado de fora das barreiras, que o modelo não usa.",
+  "comment": "Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos boxes (x, z). grid: centro de cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do chão). boxes: centro de cada box, com o giro e a escala do modelo; obstacles: o que o carro não atravessa em cada um (x, z, raio, no modelo). gate: portão no fim dos boxes; skip: trecho da pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. terrain: piso e grama em volta, como em src/barriers.json; hidden: nós dele do lado de fora das barreiras, que o modelo não usa.",
+  "grid": [[52.043, 163.599], [54.727, 157.262], [49.602, 152.669], [52.286, 146.331], [47.161, 141.738], [49.844, 135.401], [44.72, 130.807], [47.403, 124.47]],
   "halfWidth": 2.0,
   "reach": 19.7,
   "gate": {"x": 87.76, "z": 177.911, "yaw": 1.86813},

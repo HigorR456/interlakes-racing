@@ -103,6 +103,8 @@ interface HeightGrid {
  * largada (modelo track-pit), o pátio na altura do elevado e a grama em volta. Unidades do modelo.
  */
 const PIT = pitData as unknown as {
+  /** Vagas do grid da largada; o carro nasce na primeira. */
+  grid: [number, number][];
   halfWidth: number;
   reach: number;
   gate: { x: number; z: number; yaw: number };
@@ -563,6 +565,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   if (sources['decoration-plateau']) placeModel(sources['decoration-plateau'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
 
   if (sources['track-pit']) placeModel(sources['track-pit'], trackGroup, 0, 0.5, 0, 0);
+  if (sources['track-marks']) placeModel(sources['track-marks'], trackGroup, 0, 0.5, 0, 0);
   if (sources['decoration-pit-terrain']) placeModel(sources['decoration-pit-terrain'], trackGroup, 0, 0.5 - PLATEAU_SINK, 0, 0);
   for (const [x, z] of PIT.boxes.at) {
     const source = sources['decoration-tents'];
@@ -703,9 +706,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   }
 
   const spawn: [number, number, number] = [
-    finishWorld.x + finishForward.x * 1.25,
+    PIT.grid[0][0] * GRID_SCALE,
     0.5 + (finish.high ? ELEV * GRID_SCALE : 0),
-    finishWorld.z + finishForward.z * 1.25,
+    PIT.grid[0][1] * GRID_SCALE,
   ];
   const cell = CELL_RAW * GRID_SCALE;
 

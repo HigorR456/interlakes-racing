@@ -99,7 +99,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 |---|---|
 | `straight` | reta de qualquer comprimento e ângulo (modelo `track-straight`, repetido a cada ~10 e esticado para fechar a medida) |
 | `curve` | curva com raio 8, 12, 18, 26 ou 36; `turn` em graus (positivo vira à esquerda). Montada com os módulos `track-curve-r{raio}-{l\|r}`, de 7,5° cada; quando `turn` não é múltiplo de 7,5, o jogo abre ou fecha todos um pouquinho (`bendModule`) |
-| `finish` | largada: grid, linha branca (`FINISH_LINE`) e arco, montados por `make_finish` no `make_assets.py` |
+| `finish` | largada: linha branca (`FINISH_LINE`) e arco, montados por `make_finish` no `make_assets.py` |
 | `slope: "up"` / `"down"` | peças de rampa. Peças seguidas com o mesmo `slope` formam uma rampa só, longa e de perfil arredondado (começa e termina na horizontal), que pode incluir curvas. Cada rampa tem seu modelo (`track-ramp-up`, `track-ramp-down`) |
 | `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
 | `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
@@ -134,6 +134,8 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 ### Boxes
 
 Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés em cima dos muros. Nela e no pátio o carro anda a no máximo 67,5% da velocidade máxima (`PIT_SPEED` em `src/Vehicle.ts`), 50% a mais que na grama. A área dos boxes está na altura da reta; depois da primeira curva a pista desce aos poucos (`DESCENT`) e segue o relevo.
+
+Uma linha branca marca a entrada e outra a saída: continuam a linha da pista dos boxes por dentro da principal (`PIT_LINE` no `make_assets.py`). O grid tem 8 vagas alternadas atrás da linha de largada (`GRID`, `GRID_STEP` e `GRID_LAT` no `design_pit.py`), e o carro nasce na primeira. Essa pintura toda vai em `track-marks.glb`.
 
 Tudo sai de `tools/design_pit.py`, que grava `src/pit.json`: larguras, raios, posição dos boxes (`BOX_AT`, `BOXES`, `CELL`) e a barreira que os separa da área de escape do W (`DIVIDER_Z`) são constantes no começo dele. Os outros scripts usam a mesma geometria: o `design_track.py` corta as retas onde os boxes entram e saem, e o `design_barriers.py` tira de lá as barreiras antigas.
 

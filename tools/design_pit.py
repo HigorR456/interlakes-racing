@@ -40,6 +40,9 @@ DESCENT = 80.0
 BOXES, CELL, BOX_AT, APRON = 7, 7.0, 34.0, 3.0
 YARD_GAP, YARD_R = 0.7, 3.0  # folga até a barreira em volta e raio das bocas do pátio
 HILL = 14.0  # em quanto a grama desce até o chão, onde há espaço
+# Grid da largada: vagas alternadas dos dois lados da reta, a primeira do lado oposto aos boxes
+GRID, GRID_FRONT, GRID_STEP, GRID_LAT = 8, 2.8, 5.6, 2.0  # quantas, frente da 1ª (do meio da peça da largada), passo e lado
+GRID_SLOT = (2.0, 2.7)  # largura e comprimento de cada vaga
 DIVIDER_Z = (114.3, 112.3)  # altura (z) da reta do divisor nas pontas esquerda e direita
 G = 0.5
 
@@ -64,6 +67,7 @@ class Pit:
             k -= 1
         first = self.placed[k]
         self.in0 = first['s0']  # começo da reta elevada (distância na pista principal)
+        self.finish = (finish['s0'] + finish['length'] / 2 - self.in0) % self.total  # meio da peça da largada
         self.O, self.f, self.l = np.array([first['x'], first['z']]), direction(self.yaw), left(self.yaw)
 
         # S da entrada: a beira esquerda sai alinhada com a da pista; no fim, a direita encosta no muro
@@ -130,6 +134,11 @@ class Pit:
 
     def at(self, d, lat):
         return self.O + self.f * d + self.l * lat
+
+    def grid(self):
+        """Centro de cada vaga do grid, da primeira para a última."""
+        d = self.finish + GRID_FRONT - GRID_SLOT[1] / 2
+        return [self.at(d - GRID_STEP * i, GRID_LAT * (1 if i % 2 else -1)) for i in range(GRID)]
 
     def _walk(self, p):
         out, yaw, s = [], self.yaw, 0.0
@@ -415,12 +424,13 @@ def main():
     grass = np.minimum(signed(X, Z, inner), signed(X, Z, pocket)) < 0.05
     data = {
         'comment': 'Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos '
-                   'boxes (x, z). yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
+                   'boxes (x, z). grid: centro de cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
                    'chão). boxes: centro de cada box, com o giro e a escala do modelo; obstacles: o que o carro não '
                    'atravessa em cada um (x, z, raio, no modelo). gate: portão no fim dos boxes; skip: trecho da '
                    'pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. '
                    'terrain: piso e grama em volta, como em src/barriers.json; hidden: nós dele do lado de fora das '
                    'barreiras, que o modelo não usa.',
+        'grid': [[round(float(v), 3) for v in p] for p in pit.grid()],
         'halfWidth': HALF,
         'reach': round(float(back), 3),
         'gate': {'x': round(gx, 3), 'z': round(gz, 3), 'yaw': round(gyaw, 5)},
