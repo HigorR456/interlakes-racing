@@ -30,7 +30,6 @@ export interface SkySpec {
  */
 export const SKIES: SkySpec[] = [
   { folder: 'sky_37', name: 'Sol entre nuvens', thumb: 'pz', fogColor: 0x24789a, fogNear: 30, fogFar: 130, sun: { face: 'pz', x: 0.775 } },
-  { folder: 'sky_110', name: 'Amanhecer', thumb: 'px', fogColor: 0x819da1, fogNear: 30, fogFar: 130, sun: { face: 'px', x: 0.443 } },
   { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xb4b17e, fogNear: 30, fogFar: 130, sun: { face: 'nz', x: 0.67 } },
   { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xc5a962, fogNear: 30, fogFar: 130, sun: { face: 'nx', x: 0.68 } },
   { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xc97c39, fogNear: 30, fogFar: 130 },
