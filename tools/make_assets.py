@@ -92,10 +92,9 @@ BUILDING_TILES = {
 BUILDING_SOLIDS = {'wall': (64, 448), 'band': (192, 448), 'roof': (320, 448), 'dark': (448, 448)}
 
 
-def make_building_texture(name, color):
+def make_building_texture(name, color, frame='#ecece8'):
     """512x512. Em cima, as janelas (BUILDING_TILES); embaixo, amostras lisas (BUILDING_SOLIDS)."""
-    wall = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
-    frame = (236, 236, 232)
+    wall, frame = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (color, frame))
     im = Image.new('RGB', (512, 512), frame)
     solids = {'wall': wall, 'band': tuple(int(c * 0.8) for c in wall), 'roof': (150, 150, 148), 'dark': (92, 94, 100)}
     for key, (cx, cy) in BUILDING_SOLIDS.items():
@@ -1197,7 +1196,8 @@ def make_building(name, spec, tex):
 
     A frente é uma fila de seções, cada uma saliente ou recuada; todas as medidas em unidades do
     modelo, com um andar (~3 m) de `floorHeight`.
-    apartments: dois lados com janela larga e a torre da escada saliente no meio.
+    tower:      torre de concreto: corpo central mais alto, com o topo cego e um vão vertical escuro
+                na frente, e uma ala recuada e mais baixa de cada lado.
     hotel:      cinco seções simétricas, a do meio recuada, com sacadas.
     """
     out = Mesh()
@@ -1218,9 +1218,10 @@ def make_building(name, spec, tex):
     # largura, altura e peitoril de cada janela, em metros
     sizes = {'three': (3.2, 1.5, 0.85), 'two': (2.2, 1.5, 0.85), 'small': (1.0, 1.2, 1.1), 'door': (2.6, 2.25, 0.1)}
 
-    def facade(ax, az, bx, bz, windows):
+    def facade(ax, az, bx, bz, windows, floors=floors, slabs=True):
         """Detalhes da face que vai de a até b (da esquerda para a direita, vista de fora):
-        a linha da laje e, em cada andar, as janelas (tipo, posição de 0 a 1)."""
+        a linha da laje (com `slabs`; sem, um peitoril sob cada janela) e, em cada andar, as
+        janelas (tipo, posição de 0 a 1)."""
         length = math.hypot(bx - ax, bz - az)
         ux, uz = (bx - ax) / length, (bz - az) / length
         n = (-uz, 0, ux)
@@ -1231,20 +1232,77 @@ def make_building(name, spec, tex):
             out.quad(*p, n, uv)
 
         for k in range(floors):
-            if k:
+            if k and slabs:
                 panel(0, length, k * fh - 0.1 * m, k * fh + 0.1 * m, 0.05, solid('band')(''))
             for kind, at in windows:
                 ww, wh, sill = (v * m for v in sizes[kind])
                 y = k * fh + sill
                 panel(at * length - ww / 2, at * length + ww / 2, y, y + wh, 0.08, tile(kind))
+                if not slabs:
+                    panel(at * length - ww / 2, at * length + ww / 2, y - 0.45 * m, y, 0.08, solid('band')(''))
 
-    if spec['style'] == 'hotel':
-        # (largura relativa, saliência em metros, janela)
-        sections = [(0.21, 0, 'three'), (0.18, 0.6, 'two'), (0.22, -1.3, 'door'), (0.18, 0.6, 'two'), (0.21, 0, 'three')]
-        side = [('three', 0.28), ('small', 0.74)]
-    else:
-        sections = [(0.37, 0, 'three'), (0.26, 0.9, 'two'), (0.37, 0, 'three')]
-        side = [('small', 0.28), ('small', 0.72)]
+    def save():
+        write_glb(A + f'models/decoration/decoration-building-{name}.glb', out, tex, rough=0.8, glow=spec.get('glow', 0))
+
+    if spec['style'] == 'tower':
+        front, back = d / 2, -d / 2
+        core, slot0, slot1 = 0.3 * w, -0.265 * w, -0.16 * w  # meia largura do corpo e os lados do vão
+        deep = front - 2.4 * m  # fundo do vão
+        wing0, wing1, wing_floors = back + 0.08 * d, back + 0.62 * d, floors - 1
+        top, slot_top, wing_top = h + 3.2 * m, h + 0.6 * m, wing_floors * fh + 0.9 * m
+
+        def block(x0, z0, x1, z1, y1, y0=0, key='wall', bottom=False):
+            out.box(x0, y0, z0, x1, y1, z1, solid(key), top=False, bottom=bottom)
+
+        def roof(x0, z0, x1, z1, y):
+            """Platibanda (o alto das paredes) e o piso do telhado, um pouco abaixo dela."""
+            e, low = 0.3 * m, y - 0.7 * m
+            out.quad((x0, low, z1), (x1, low, z1), (x1, low, z0), (x0, low, z0), (0, 1, 0), solid('roof')(''))
+            for a in ((x0, z0, x1, z0 + e), (x0, z1 - e, x1, z1), (x0, z0 + e, x0 + e, z1 - e), (x1 - e, z0 + e, x1, z1 - e)):
+                out.box(a[0], low, a[1], a[2], y, a[3], solid('wall'), bottom=False)
+
+        # corpo: atrás do vão, à direita dele, o pilar da quina e o topo cego por cima de tudo
+        block(-core, back, slot1, deep, slot_top)
+        block(slot1, back, core, front, slot_top)
+        block(-core, deep, slot0, front, slot_top)
+        block(-core, back, core, front, top, slot_top, bottom=True)
+        roof(-core, back, core, front, top)
+        # vão: forrado de escuro (os prédios não recebem sombra), com a laje de cada andar
+        t = 0.04
+        out.quad((slot0, 0, deep + t), (slot1, 0, deep + t), (slot1, slot_top, deep + t), (slot0, slot_top, deep + t),
+                 (0, 0, 1), solid('dark')(''))
+        for x, n in ((slot0 + t, 1), (slot1 - t, -1)):
+            out.quad(*[(x, y, z) for y, z in ((0, front), (0, deep), (slot_top, deep), (slot_top, front))][::n],
+                     (n, 0, 0), solid('dark')(''))
+        for k in range(1, floors + 1):
+            out.box(slot0, k * fh - 0.15 * m, deep, slot1, k * fh + 0.15 * m, front - 0.9 * m, solid('band'))
+        facade(slot0, deep, slot1, deep, [('small', 0.5)], slabs=False)
+        facade(slot1, front, core, front, [('small', 0.24), ('two', 0.7)], slabs=False)
+        facade(core, back, -core, back, [('two', 0.2), ('small', 0.5), ('two', 0.8)], slabs=False)
+        # laterais do corpo, à frente das alas
+        for side, a, b in ((1, front, wing1), (-1, wing1, front)):
+            facade(side * core, a, side * core, b, [('small', 0.3), ('small', 0.7)], slabs=False)
+
+        for x0, x1 in ((-w / 2, -core), (core, w / 2)):
+            block(x0, wing0, x1, wing1, wing_top)
+            roof(x0, wing0, x1, wing1, wing_top)
+            facade(x0, wing1, x1, wing1, [('small', 0.27), ('small', 0.73)], wing_floors, False)
+            facade(x1, wing0, x0, wing0, [('small', 0.5)], wing_floors, False)
+        side = [('small', 0.18), ('two', 0.5), ('small', 0.82)]
+        facade(w / 2, wing1, w / 2, wing0, side, wing_floors, False)
+        facade(-w / 2, wing0, -w / 2, wing1, side, wing_floors, False)
+
+        # casa de máquinas e antenas
+        y = top - 0.7 * m
+        out.box(-3.5 * m, y, back + 3 * m, 2.5 * m, y + 2.6 * m, back + 8 * m, solid('band'), bottom=False)
+        for x, z, tall in ((-1.5, 5, 6.5), (1.2, 6.5, 4.8)):
+            out.box((x - 0.08) * m, y, back + (z - 0.08) * m, (x + 0.08) * m, y + tall * m, back + (z + 0.08) * m, solid('dark'))
+        save()
+        return
+
+    # (largura relativa, saliência em metros, janela)
+    sections = [(0.21, 0, 'three'), (0.18, 0.6, 'two'), (0.22, -1.3, 'door'), (0.18, 0.6, 'two'), (0.21, 0, 'three')]
+    side = [('three', 0.28), ('small', 0.74)]
 
     x = -w / 2
     for k, (part, jut, window) in enumerate(sections):
@@ -1272,14 +1330,14 @@ def make_building(name, spec, tex):
                     out.box(px_ - 0.03 * m, y + 0.1 * m, zf - 0.08 * m, px_ + 0.03 * m, y + 1.0 * m, zf - 0.02 * m,
                             solid('dark'), top=False, bottom=False)
 
-    facade(w / 2, d / 2, w / 2, -d / 2, side if spec['style'] != 'hotel' else [(t, 1 - a) for t, a in side])
+    facade(w / 2, d / 2, w / 2, -d / 2, [(t, 1 - a) for t, a in side])
     facade(-w / 2, -d / 2, -w / 2, d / 2, side)
 
-    # casa de máquinas no telhado, nos fundos (no hotel, no meio, como as sacadas)
-    cx, cz, y = 0 if spec['style'] == 'hotel' else -w * 0.25, -d * 0.18, h + 0.6 * m
+    # casa de máquinas no telhado, no meio, como as sacadas
+    cx, cz, y = 0, -d * 0.18, h + 0.6 * m
     out.box(cx - 2 * m, y, cz - 1.5 * m, cx + 2 * m, y + 2.2 * m, cz + 1.5 * m, solid('wall'), bottom=False)
     out.box(cx - 2.2 * m, y + 2.2 * m, cz - 1.7 * m, cx + 2.2 * m, y + 2.5 * m, cz + 1.7 * m, solid('band'))
-    write_glb(A + f'models/decoration/decoration-building-{name}.glb', out, tex, rough=0.8, glow=spec.get('glow', 0))
+    save()
 
 
 if __name__ == '__main__':
@@ -1299,4 +1357,4 @@ if __name__ == '__main__':
     for name, outline in LAKES.items():
         make_lake(name, outline, lake_png)
     for name, spec in SCENERY['buildingModels'].items():
-        make_building(name, spec, make_building_texture(name, spec['color']))
+        make_building(name, spec, make_building_texture(name, spec['color'], *([spec['frame']] if 'frame' in spec else [])))
