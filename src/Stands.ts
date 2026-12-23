@@ -20,8 +20,13 @@ interface StandRow {
   pieces: ({ model: string; count: number } | { corner: string; turn: number } | { building: [string, number, number][] })[];
 }
 
+/** Alturas para empilhar: o topo de grandStand e a laje de pitsOffice (unidades do modelo). */
+const STAND_TOP = 8.96;
+const OFFICE_ROOF = 4.6;
+
 const ROWS: StandRow[] = [
-  // vermelho: coberta, da parte de baixo do mapa até a largada, com a quina no canto
+  // coberta, da parte de baixo do mapa até a largada, com a quina no canto; dois módulos com
+  // escritórios em cima; e a coberta com toldo, depois da largada
   {
     start: [84.77, 219.99],
     yaw: 5.41,
@@ -29,10 +34,11 @@ const ROWS: StandRow[] = [
       { model: 'grandStandCovered', count: 3 },
       { corner: 'grandStandCoveredRound', turn: 82.83 },
       { model: 'grandStandCovered', count: 11 },
+      { building: [['grandStand', 0, 0], ['pitsOffice', STAND_TOP, 0], ['radarEquipment', STAND_TOP + OFFICE_ROOF, 0]] },
+      { building: [['grandStand', 0, 0], ['pitsOfficeRoof', STAND_TOP, 0]] },
+      { model: 'grandStandAwning', count: 8 },
     ],
   },
-  // laranja: coberta com toldo, depois da largada
-  { start: [38.96, 130.96], yaw: -78.93, pieces: [{ model: 'grandStandAwning', count: 8 }] },
   // amarelo: aberta, no alto à esquerda
   { start: [32.62, 43.74], yaw: -136.42, flat: true, pieces: [{ model: 'grandStand', count: 4 }] },
   { start: [63.89, 18.72], yaw: -172.85, flat: true, pieces: [{ model: 'grandStand', count: 4 }] },
