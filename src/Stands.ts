@@ -1,5 +1,5 @@
-import type { Material, Mesh, Object3D } from 'three';
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh as ThreeMesh, Vector3 } from 'three';
+import type { Material, Mesh, MeshStandardMaterial, Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh as ThreeMesh, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -62,6 +62,22 @@ const BILLBOARDS: { at: [number, number]; yaw: number }[] = [
 /** Escala das arquibancadas (a mesma dos boxes) e das placas. */
 const STAND_SCALE = 0.7;
 const BILLBOARD_SCALE = 0.9;
+
+/**
+ * Cores das arquibancadas: gradiente [embaixo e na frente, em cima e atrás] de cada material dos
+ * modelos. Os que não estão aqui (vidro) ficam com a cor original, e o prédio também.
+ */
+const GRADIENTS: Record<string, [string, string]> = {
+  // assentos e toldo
+  blue: ['#123f9e', '#6fa6ff'],
+  // faixa da frente, fundo e moldura do teto (eram marrons)
+  road: ['#0b2560', '#2b62bd'],
+  // estrutura (puxada para o azul: a luz do céu é quente e deixava o branco bege)
+  grey: ['#737b98', '#e4eaff'],
+  _defaultMat: ['#737b98', '#e4eaff'],
+};
+/** Parte do gradiente que vem do fundo (da frente para trás); o resto vem da altura. */
+const GRADIENT_DEPTH = 0.3;
 
 /** Medidas dos modelos: largura e fundo do módulo reto e raio da frente da quina. */
 const MODULE = 10;
@@ -140,6 +156,27 @@ function bendCorner(geo: BufferGeometry, turn: number): void {
     nor.setX(i, nx * Math.cos(d) - nz * Math.sin(d));
     nor.setZ(i, nz * Math.cos(d) + nx * Math.sin(d));
   }
+}
+
+/** Pinta os vértices com o gradiente, pela altura e pelo fundo do módulo (na quina, pela distância até a frente). */
+function paintGradient(geo: BufferGeometry, [from, to]: [string, string], isCorner: boolean): void {
+  const pos = geo.attributes.position;
+  const a = new Color(from);
+  const b = new Color(to);
+  const c = new Color();
+  const colors = new Float32Array(pos.count * 3);
+
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox!;
+
+  for (let i = 0; i < pos.count; i++) {
+    const depth = isCorner ? Math.hypot(pos.getX(i), pos.getZ(i) + CORNER_RADIUS) - CORNER_RADIUS : pos.getZ(i);
+    const up = (pos.getY(i) - min.y) / (max.y - min.y || 1);
+    const back = Math.max(0, Math.min(1, depth / MODULE));
+
+    c.lerpColors(a, b, up * (1 - GRADIENT_DEPTH) + back * GRADIENT_DEPTH).toArray(colors, i * 3);
+  }
+  geo.setAttribute('color', new BufferAttribute(colors, 3));
 }
 
 /**
@@ -235,16 +272,31 @@ export function buildStands(
             geo.setAttribute(attr, new BufferAttribute(data, 3));
           }
           if (turn) bendCorner(geo, turn);
+          const material = mesh.material as Material;
+          const gradient = building ? undefined : GRADIENTS[material.name];
+
+          if (gradient) paintGradient(geo, gradient, turn !== 0);
           const pos = geo.attributes.position;
 
           if (y === 0) for (let i = 0; i < pos.count; i++) if (pos.getY(i) < 0.01) pos.setY(i, -drop);
           geo.applyMatrix4(m);
 
-          const material = mesh.material as Material;
           // o prédio tem as próprias cores, mesmo onde o nome do material é o mesmo
           const key = `${building ? name : ''}:${material.name}`;
 
-          if (!parts.has(key)) parts.set(key, { material, geos: [] });
+          if (!parts.has(key)) {
+            let used = material;
+
+            if (gradient) {
+              // a cor vem dos vértices
+              const painted = (material as MeshStandardMaterial).clone();
+
+              painted.color.set(0xffffff);
+              painted.vertexColors = true;
+              used = painted;
+            }
+            parts.set(key, { material: used, geos: [] });
+          }
           parts.get(key)!.geos.push(geo);
         });
       }
