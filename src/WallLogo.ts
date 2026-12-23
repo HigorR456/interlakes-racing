@@ -7,13 +7,13 @@ import { BLOCK_HALF, blockOffset, type BlockRow } from './Blocks';
  * Logo do jogo pintado no muro de concreto da rampa que sobe para a reta principal, do lado do "W".
  * AT: ponto do muro (unidades do modelo) onde fica o meio do logo.
  */
-const AT: [number, number] = [41.8, 84];
+const AT: [number, number] = [42.1, 85];
 /**
- * Faixa da imagem (frações da altura, de cima para baixo) que ocupa o muro do alto até a grama: do topo do
- * capacete até logo abaixo das letras. O resto é cortado. Uma faixa menor deixa o logo maior.
+ * Faixa da imagem (frações da altura, de cima para baixo) que ocupa o muro do alto até a grama: só o bastante
+ * para o nome e as listras caberem inteiros; o capacete é cortado em cima e embaixo. Uma faixa menor deixa o logo maior.
  */
-const TOP = 0.085;
-const BOTTOM = 0.725;
+const TOP = 0.22;
+const BOTTOM = 0.79;
 /** Folga até o pé dos blocos, no alto, e quanto a faixa entra na grama. */
 const TOP_GAP = 0.08;
 const SINK = 0.05;
