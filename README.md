@@ -78,6 +78,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/textures/colormap-ambulance.png` | as mesmas faixas, com lataria branca e luzes azuis, só para a ambulância |
+| `assets/textures/interlakes_racing_logo.webp` | logo do jogo com fundo transparente, guardado para um futuro menu; ainda não é usado nem embutido no `index.html` |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
 | `assets/audio/` | motor, derrapagem e impacto |
 
