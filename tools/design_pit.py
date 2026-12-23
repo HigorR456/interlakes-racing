@@ -13,7 +13,8 @@ elevada e `lat` a distância do eixo da pista principal para a esquerda (o lado 
      beira da pista) até correr colada ao muro da reta.
   2. Reta dos boxes, na altura do elevado, até d = BEND_AT; ali vira (R_BEND) para uma reta que
      passa rente ao bico do meio, e um arco (R_OUT) a encosta na reta da direita, tangente a ela.
-  3. Altura: ELEV até a primeira curva; depois desce em DESCENT até o chão, seguindo o relevo.
+  3. Altura: ELEV até a primeira curva; dali em diante, a da pista principal no ponto mais perto (a grama
+     entre as duas fica no nível delas), seguindo o relevo.
   4. Barreiras dos dois lados. A da esquerda contorna o pátio dos boxes, que fica aberto para a
      pista. A que fecha a área de escape do W (`divider`) sai dela e termina no muro da pista.
   5. Em volta, a grama desce do nível dos boxes até o chão (ou até a pista e as barreiras vizinhas).
@@ -35,7 +36,7 @@ R_IN = 33.0
 BEND_AT, R_BEND = 87.7, 10.0
 BUMP_CLEAR = 8.0  # distância do eixo da pista principal ao dos boxes no bico do meio
 R_OUT = 40.0
-DESCENT = 80.0
+FALL_FROM, FALL_TO = 2.0, 18.0  # depois do começo da curva: onde deixa a altura do elevado e onde alcança a da pista
 # Pátio: 7 boxes (módulos do racing-kit, de 10 x 10, em escala CELL / 10)
 BOXES, CELL, BOX_AT, APRON = 7, 7.0, 34.0, 3.0
 YARD_GAP, YARD_R = 0.7, 3.0  # folga até a barreira em volta e raio das bocas do pátio
@@ -148,9 +149,34 @@ class Pit:
         self.right = [self.side(s, -WALL) for s in self._steps(self.bend0, self.gore)]
         self.left_line = self._left_line()
         self.divider = self._divider()
+        self._heights()
 
     def at(self, d, lat):
         return self.O + self.f * d + self.l * lat
+
+    def _heights(self):
+        """Altura da pista dos boxes a cada 0,5, alisada para a descida não ter quinas."""
+        S = np.arange(-20, self.length + 20, 0.5)
+        near = []
+        for s in np.clip(S, 0, self.length):
+            p = np.array(self.side(s, -WALL))
+            near.append(self.main[((self.main[:, :2] - p) ** 2).sum(1).argmin(), 4])
+        a, b = self.bend0 + FALL_FROM, self.bend0 + FALL_TO
+        h = np.where(S < a, db.ELEV, np.array(near))
+        mid = (S >= a) & (S < b)
+        h[mid] = np.interp(S[mid], [a, b], [db.ELEV, float(np.interp(b, S, near))])
+        h = np.minimum.accumulate(h)
+        k = np.exp(-(np.arange(-24, 25) * 0.5 / 4.0) ** 2 / 2)
+        self.s_h, self.h = S, np.convolve(np.pad(h, 24, 'edge'), k / k.sum(), 'valid')
+
+    def height(self, s):
+        """Altura do piso acima do chão na distância s da pista dos boxes, onde não há relevo."""
+        return np.interp(s, self.s_h, self.h)
+
+    def level(self, s):
+        """Quanto o piso ignora o relevo (1 a 0): plano no elevado, em cima do relevo depois da curva."""
+        t = np.clip((np.asarray(s) - self.bend0 - FALL_FROM) / (FALL_TO - FALL_FROM), 0, 1)
+        return (1 + np.cos(math.pi * t)) / 2
 
     def grid(self):
         """Centro de cada vaga do grid, da primeira para a última."""
@@ -259,12 +285,6 @@ class Pit:
                 if signed(*np.array(pc).T, self.infield(MAIN_WALL)).max() > 4.0]
 
 
-def drop(s, bend0):
-    """Quanto a pista dos boxes já desceu (0 a 1) na distância s dela."""
-    t = np.clip((s - bend0) / DESCENT, 0, 1)
-    return (1 - np.cos(math.pi * t)) / 2
-
-
 def signed(X, Z, poly):
     from design_terrain import signed_dist
     return signed_dist(X, Z, poly)
@@ -307,7 +327,7 @@ def main():
     def deck(X, Z, s):
         """Altura do piso acima do chão (o relevo é somado depois): plano na altura do elevado, e o
         relevo aparece aos poucos na descida."""
-        return (db.ELEV - terr(X, Z)) * (1 - drop(s, pit.bend0))
+        return pit.height(s) - terr(X, Z) * pit.level(s)
 
     # barreira do bico de baixo: sai do muro da pista e termina na da direita dos boxes
     R = np.array(pit.right)
@@ -337,11 +357,12 @@ def main():
     shoulder = np.where(signed(X, Z, pocket) < 0, 1.0, 0.5)  # quanto a grama segue plana depois da barreira
     on = np.maximum(0, np.minimum(lane_d - WALL - shoulder, yard_d - 0.5))
     # fora do asfalto, a altura é a média das partes da pista dos boxes e do pátio, as mais perto valendo mais
-    num, den = 0.0, 1 / np.maximum(yard_d, 0.05) ** 3 * 8
+    den = 1 / np.maximum(yard_d, 0.05) ** 3 * 8
+    num, flat = den * db.ELEV, den
     for x, z, _, si in pit.samples[::4]:
         w = 1 / np.maximum(np.hypot(X - x, Z - z) - WALL, 0.05) ** 3
-        num, den = num + w * drop(si, pit.bend0), den + w
-    inside = (db.ELEV - terr(X, Z)) * (1 - num / den)
+        num, flat, den = num + w * pit.height(si), flat + w * pit.level(si), den + w
+    inside = num / den - terr(X, Z) * flat / den
     h_pit = np.where(on <= 0, deck(X, Z, np.where(yard_d < lane_d - WALL, 0.0, s)), inside)
     M = pit.main
     md, mk = line_dist(X, Z, M[:, :2])

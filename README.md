@@ -47,6 +47,10 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
+| `src/Stands.ts` | Arquibancadas, prédio ao lado delas e placas de publicidade em volta da pista |
+| `src/Fences.ts` | Cerca atrás das barreiras de fora do circuito e no meio da barreira em frente aos boxes |
+| `src/Blocks.ts` | Barreiras coloridas (`barrierWall`), com as fileiras em `src/blocks.json` |
+| `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
@@ -68,7 +72,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/vehicles/` | carros pilotáveis, todos no menu |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
-| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, só o prédio dos [boxes](#boxes) e as placas `billboard` atrás dele |
+| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
@@ -121,7 +125,7 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 | Campo | O que é |
 |---|---|
 | `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Não vale para a largada nem, no elevado, fora da entrada dos boxes |
-| `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (modelo `track-barriers`, mesmo perfil do muro da pista, sobre uma base de concreto onde a grama está elevada) |
+| `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (desenhadas com blocos, veja Barreiras coloridas) |
 | `kerbs` | zebras: `side`, trecho `from`/`to`, largura `width` para fora da beira do asfalto (`edge`) e comprimento do afinamento no começo e no fim (`taperIn`/`taperOut`, a mesma curva com que a barreira se afasta); vira o modelo `track-kerbs` |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
 | `terrain` | altura da grama das áreas de escape junto às rampas e ao elevado (grade de 0,5 unidade); vira o modelo `decoration-escape-terrain` e um piso de colisão |
@@ -135,7 +139,7 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 
 ### Boxes
 
-Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés em cima dos muros. Nela e no pátio o carro anda a no máximo 51,75% da velocidade máxima (`PIT_SPEED` em `src/Vehicle.ts`), 15% a mais que na grama. A área dos boxes está na altura da reta; depois da primeira curva a pista desce aos poucos (`DESCENT`) e segue o relevo.
+Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés dentro das barreiras. Nela e no pátio o carro anda a no máximo 51,75% da velocidade máxima (`PIT_SPEED` em `src/Vehicle.ts`), 15% a mais que na grama. A área dos boxes está na altura da reta; depois da primeira curva a pista acompanha a altura da principal no ponto mais perto (`FALL_FROM` e `FALL_TO`), para ficar no nível da grama entre as duas, e segue o relevo.
 
 O prédio dos boxes é uma fileira de módulos do racing-kit, na ordem em que o carro passa: `pitsGarageClosed` com `pitsOfficeRoof` em cima, cinco `pitsGarage` com `pitsOffice`, e `pitsGarageCorner` com `pitsOffice` e o radar (`radarEquipment`) na laje. Atrás do 2º, do 4º e do 6º box há uma placa `billboard` virada para fora (`BILLBOARDS`). A ordem fica em `FIRST`, `MIDDLE` e `LAST` no `design_pit.py`, e as paredes que o carro não atravessa, em `SOLID`; nas garagens abertas dá para entrar.
 
@@ -162,11 +166,24 @@ Cada árvore do mapa é um dos cinco `CommonTree` de `assets/models/nature/`, so
 
 São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pesar, o build embute os troncos com 10% dos triângulos (`WOOD_KEEP`, em `build.mjs`); as folhas e os arquivos em `assets/` ficam como são.
 
+### Arquibancadas e placas
+
+Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. `building` põe um prédio (modelos empilhados) no lugar de um módulo. Com `flat`, a fileira toda fica na altura do módulo que está no chão mais baixo; sem ele, sobe em degraus com o terreno. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
+
+A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras: a linha que ela acompanha sai de `fencePath`, em `src/Track.ts`. Todos os painéis são inteiros, também nas curvas; ali os postes se afastam um pouco da barreira, para o meio do painel não passar por cima dela. A exceção é a cerca em frente aos boxes, que sai do meio da barreira e começa logo depois da ponta dela (`PIT_FENCE`). Ela é só visual: quem segura o carro é o muro.
+
+### Barreiras coloridas
+
+Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo, sem passar para cima da zebra nem da grama (só a fileira com `lip` avança por baixo da beira do asfalto). Ao lado das áreas de escape os blocos descem até a grama (`restOnGrass` em `src/Track.ts`). O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
+
 ### Ferramentas
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_NOW` (`FINISH_AT` é a posição que ela tinha nos prints anotados). O print do esboço mostra o traçado antes do `STRETCH`, então a parte de baixo do desenho não coincide.
 - `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados (e as zebras, de `tools/kerb_sketch.webp`) e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; vermelho: zebras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédios. Os contornos dos lagos e o tamanho, a cor, a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
+
+- `python3 tools/make_blocks.py` (precisa do Pillow) gera os `barrierWall*` e `barrierBlock*` coloridos, com os padrões de `PATTERNS` e os gradientes de `COLORS`.
+- `python3 tools/make_fence.py` (precisa do Pillow) refaz o `fenceStraight.glb`: hastes quadradas de lado `POST`, com o gradiente de cinza das barreiras. A imagem da rede é a do modelo original.
 
 - `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo visto de cima, com o eixo da pista e uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.
 - `python3 tools/design_pit.py` (precisa do Pillow e do NumPy) grava `src/pit.json` (os boxes) e `tools/pit_overlay.png` para conferir. Rode depois do `design_terrain.py` e antes do `make_assets.py`.

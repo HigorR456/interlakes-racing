@@ -1,0 +1,13 @@
+{
+  "comment": "Barreiras coloridas (src/Blocks.ts). Cada fileira segue linhas de barreira: 'lines' são índices em walls de barriers.json seguidos dos de pit.json (com 'reverse' percorridas ao contrário); entre uma linha e outra, desde 'from' e até 'to', ela segue o muro da própria pista. 'side': lado de fora de quem percorre (1 esquerda, -1 direita, 0 os dois lados são pista), ou pontos [x, z, lado] com transição entre eles. 'skip' e 'extend': quanto a fileira começa depois e pode passar do fim, para casar as emendas. 'lip': a base de concreto dos trechos elevados avança por baixo da beira do asfalto.",
+  "rows": [
+    { "colors": "Blue", "lines": [{ "wall": 12, "reverse": true }, { "wall": 2 }, { "wall": 9 }, { "wall": 10 }], "to": [56.469, 64.311], "extend": 1.7, "side": [[152, 36, 1], [146, 43.5, 0], [117, 80.5, 0], [112, 89, -1]] },
+    { "colors": "Red", "lines": [{ "wall": 0 }, { "wall": 7 }, { "wall": 1 }, { "wall": 8 }], "skip": 1.3, "extend": 1.5, "side": 1 },
+    { "colors": "Red", "lines": [{ "wall": 11 }, { "wall": 4 }], "side": -1 },
+    { "colors": "Blue", "lines": [{ "wall": 15 }, { "wall": 6, "reverse": true }], "to": [153.589, 138.769], "skip": 0.68, "extend": 1.7, "side": -1 },
+    { "colors": "White", "lines": [{ "wall": 16 }, { "wall": 5 }], "skip": 0.75, "extend": 0, "side": [[62.1, 177.6, 0], [63, 181.7, 1]] },
+    { "colors": "White", "lines": [{ "wall": 14 }], "side": [[61.4, 174.5, 0], [64.3, 180, -1], [139, 163.4, -1], [147.2, 157.2, 0]] },
+    { "colors": "White", "from": [111.61, 29.821], "lines": [{ "wall": 13 }], "lip": true, "side": 1 },
+    { "colors": "White", "lines": [{ "wall": 3 }], "to": [89.454, 17.261], "skip": 0.6, "extend": 1.6, "side": 1 }
+  ]
+}
