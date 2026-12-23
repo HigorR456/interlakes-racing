@@ -7,7 +7,6 @@ import pitData from './pit.json';
 import scenery from './scenery.json';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
 import trackData from './track.json';
-import { plantUndergrowth, type Ground } from './Undergrowth';
 import { plantTrees, type TreeSpot } from './Trees';
 
 // Interruptor de teste: false remove as árvores (usado para investigar as sombras).
@@ -708,9 +707,6 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   const { walls, decks } = buildColliders(placed);
 
-  // gramas e arbustos: precisam dos muros, para saber até onde o carro chega
-  if (SHOW_TREES) plantUndergrowth(trackGroup, sources, treeSpots, groundProbe(samples, lakes, walls));
-
   // -- Largada e checkpoints --
 
   const finish = placed.find((p) => p.kind === 'finish')!;
@@ -797,66 +793,6 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
       reach: PIT.reach * GRID_SCALE,
     },
     coveredFloor: coveredFloor(samples),
-  };
-}
-
-/** Diz, para cada ponto da grama, se ali cabe uma planta, a altura do chão e se o carro passa por ele. */
-function groundProbe(samples: CenterSample[], lakes: [number, number][][], walls: WallSpec[]): Ground {
-  const loop = samples.map((s) => [s.x, s.z] as [number, number]);
-  const raised = [ESCAPE_TERRAIN, PIT.terrain].map((t) => {
-    const heights = new Map<string, number>();
-
-    for (const [iz, ix0, hs] of t.rows) hs.forEach((h, j) => heights.set(`${ix0 + j},${iz}`, h));
-
-    return (x: number, z: number) => heights.get(`${Math.round((x - t.x0) / t.step)},${Math.round((z - t.z0) / t.step)}`) ?? 0;
-  });
-  // muros vistos de cima, em unidades do modelo: centro, direção e meio comprimento
-  const lines = walls.map((w) => {
-    const dir = new Vector3(0, 0, w.halfExtents[2]).applyQuaternion(new Quaternion(...w.quaternion)).divideScalar(GRID_SCALE);
-    const x = w.position[0] / GRID_SCALE;
-    const z = w.position[2] / GRID_SCALE;
-
-    return [[x - dir.x, z - dir.z], [x + dir.x, z + dir.z]] as [number, number][];
-  });
-  const side = (a: [number, number], b: [number, number], x: number, z: number) => (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]);
-
-  return (x, z) => {
-    let near = samples[0];
-    let road = Infinity;
-
-    for (const s of samples) {
-      const d = Math.hypot(s.x - x, s.z - z);
-
-      if (d < road) [road, near] = [d, s];
-    }
-
-    const kerb = Math.max(kerbWidth(1, near.s ?? 0), kerbWidth(-1, near.s ?? 0));
-
-    if (road < 5 + kerb) return null;
-    if (distToLine(x, z, PIT.lane) < PIT.halfWidth + 0.8 || distToPolygon(x, z, PIT.yard) < 1) return null;
-    if (PIT.billboards.at.some(([bx, bz]) => Math.hypot(bx - x, bz - z) < 3)) return null;
-    if (lakes.some((poly) => distToPolygon(x, z, poly) < 1)) return null;
-
-    let wall = Infinity;
-    let reachable = true;
-
-    for (const line of lines) {
-      const [a, b] = line;
-
-      wall = Math.min(wall, distToLine(x, z, line));
-      // um muro entre o ponto e a pista: o carro não chega ali
-      if (side(a, b, x, z) * side(a, b, near.x, near.z) < 0) {
-        const c: [number, number] = [near.x, near.z];
-
-        if (side(c, [x, z], a[0], a[1]) * side(c, [x, z], b[0], b[1]) <= 0) reachable = false;
-      }
-    }
-
-    if (wall < 0.7) return null;
-
-    const lift = Math.max(plateauHeight(x, z) - PLATEAU_SINK, ...raised.map((h) => h(x, z)), 0);
-
-    return { y: 0.5 + lift + terrainHeight(x, z), road, wall, reachable, inside: distToPolygon(x, z, loop) === 0 };
   };
 }
 
