@@ -1,8 +1,8 @@
 """Gera as barreiras coloridas a partir de barrierWall.glb (4 blocos) e barrierWhite.glb (1 bloco): a mesma
-geometria, com os gradientes das paletas do projeto (claro em cima, escuro embaixo).
+geometria, com os gradientes de COLORS (claro em cima, escuro embaixo).
 
-  barrierWallRed / Blue / Green   4 blocos: branco, cor, branco, cor (Blue: todos azuis)
-  barrierBlock{Red,Blue,Green}{0,1}   um bloco da primeira cor (0) ou da segunda (1), para as curvas
+  barrierWallRed / Blue / Black   4 blocos: branco, vermelho, branco, vermelho (Blue e Black: uma cor só)
+  barrierBlock{Red,Blue,Black}{0,1}   um bloco da primeira cor (0) ou da segunda (1), para as curvas
 
 Uso: python3 tools/make_blocks.py (precisa do Pillow)
 """
@@ -14,29 +14,27 @@ from PIL import Image
 from make_assets import A, Mesh, png_bytes, write_glb
 
 KIT = A + 'models/racing-kit/'
-# faixa de cada cor: (paleta, x, y de cima, y de baixo). O azul vem da textura do lago, que tem os tons
-# mais vivos (o das paletas ficava cinzento na luz do sol): do mais escuro (0) ao mais claro (1).
+# cada cor: a faixa de uma paleta (paleta, x, y de cima, y de baixo) ou, quando nenhuma tem o tom, as cores
+# (de cima, de baixo)
 COLORS = {
     'white': ('colormap', 368, 386, 510),
     'red': ('colormap-cars', 160, 386, 510),
-    'blue': ('lake', 0.00, 1.00),
-    'green': ('colormap', 176, 258, 382),
+    'blue': ((26, 80, 172), (6, 26, 80)),
+    'black': ((64, 74, 98), (13, 15, 20)),  # puxado para o frio: o sol amarela o cinza neutro até parecer o asfalto
 }
-PAIRS = {'Red': ('white', 'red'), 'Blue': ('blue', 'blue'), 'Green': ('white', 'green')}
+PAIRS = {'Red': ('white', 'red'), 'Blue': ('blue', 'blue'), 'Black': ('black', 'black')}
 CELL = 8
 
 
 def atlas():
     im = Image.new('RGB', (CELL * 8, 64))
-    for i, (pal, *where) in enumerate(COLORS.values()):
-        if pal == 'lake':
-            tones = sorted(Image.open(A + 'textures/lake.png').convert('RGB').getdata(), key=sum)
-            lo, hi = (tones[round(t * (len(tones) - 1))] for t in where)
+    for i, color in enumerate(COLORS.values()):
+        if len(color) == 2:
+            top, bottom = color
             for y in range(64):
-                t = y / 63
-                im.paste(tuple(round(b + (a - b) * t) for a, b in zip(lo, hi)), (i * CELL, y, (i + 1) * CELL, y + 1))
+                im.paste(tuple(round(a + (b - a) * y / 63) for a, b in zip(top, bottom)), (i * CELL, y, (i + 1) * CELL, y + 1))
             continue
-        x, y0, y1 = where
+        pal, x, y0, y1 = color
         src = Image.open(f'{A}textures/{pal}.png').convert('RGB').crop((x, y0, x + 1, y1))
         im.paste(src.resize((CELL, 64), Image.BILINEAR), (i * CELL, 0))
     return png_bytes(im)
