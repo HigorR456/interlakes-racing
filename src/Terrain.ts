@@ -9,7 +9,7 @@ import terrainData from './terrain.json';
  * fora dela o chão fica na altura 0. O trecho elevado e as rampas ficam fora do relevo.
  *
  * Tudo o que está no chão segue o relevo: as peças da pista, a grama, as árvores e as barreiras
- * são subdivididas e deformadas (`applyTerrain`); os lagos descem inteiros até a altura da água.
+ * são subdivididas e deformadas (`applyTerrain`); a água enche o fundo dele (Water.ts).
  */
 const T = terrainData as { x0: number; z0: number; step: number; lakes: Record<string, number>; h: number[][] };
 
@@ -21,6 +21,7 @@ T.h.forEach((row, iz) => row.forEach((v, ix) => (H[iz * NX + ix] = v)));
 
 /** Escala da pista (modelo -> mundo). Igual a GRID_SCALE em Track.ts. */
 const S = 0.75;
+export const TERRAIN_SCALE = S;
 
 /** Retângulo da grade, em unidades do modelo. */
 export const TERRAIN_RECT = {
@@ -30,7 +31,7 @@ export const TERRAIN_RECT = {
   maxZ: T.z0 + (NZ - 1) * T.step,
 };
 
-/** Altura da água de cada lago (unidades do modelo). */
+/** Altura da margem plana de cada lago (unidades do modelo). A água fica um pouco abaixo (Water.ts). */
 export const LAKE_LEVELS: Record<string, number> = T.lakes;
 
 /** Altura do chão (unidades do modelo) no ponto (x, z) do modelo; 0 fora da grade. */

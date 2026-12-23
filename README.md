@@ -59,6 +59,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
+| `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
@@ -70,12 +71,12 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | Pasta | Conteúdo |
 | --- | --- |
 | `assets/models/track/` | peças da pista (`track-*`) |
-| `assets/models/decoration/` | cenário gerado: lagos, prédio, tendas, floresta, terreno |
+| `assets/models/decoration/` | cenário gerado: prédio, tendas, floresta, terreno |
 | `assets/models/vehicles/` | carros pilotáveis, todos no menu |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
-| `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
+| `assets/textures/` | paletas e texturas (`colormap*.png`, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/textures/colormap-ambulance.png` | as mesmas faixas, com lataria branca e luzes azuis, só para a ambulância |
 | `assets/textures/interlakes_racing_logo.webp` | logo do jogo com fundo transparente, guardado para um futuro menu; ainda não é usado nem embutido no `index.html` |
@@ -112,7 +113,6 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `finish` | largada: linha branca (`FINISH_LINE`) e arco, montados por `make_finish` no `make_assets.py` |
 | `slope: "up"` / `"down"` | peças de rampa. Peças seguidas com o mesmo `slope` formam uma rampa só, longa e de perfil arredondado (começa e termina na horizontal), que pode incluir curvas. Cada rampa tem seu modelo (`track-ramp-up`, `track-ramp-down`) |
 | `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
-| `decoration-lake-top`, `decoration-lake-right` | os lagos, com o contorno das manchas azuis do esboço |
 | `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é uma torre de concreto de 20 andares, com o corpo central mais alto e uma ala recuada de cada lado; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
 | `decoration-tents` | barracas; eram os boxes antigos, hoje fora da pista |
 
@@ -158,8 +158,9 @@ A linha de chegada vale também na pista dos boxes. A volta por eles conta, mas 
 Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta deles, e a pista, a grama, as árvores e as barreiras descem junto. O relevo vem de `src/terrain.json` (gerado por `tools/design_terrain.py`), uma grade de alturas de 1 unidade do modelo; fora dela o chão é plano. A parte alta (o trecho elevado, as rampas e o chão elevado) fica como estava: perto dela o relevo vai a zero aos poucos.
 
 - **Suave:** a pista desce no máximo 15% para frente e 13% de lado, e nenhuma crista é fechada a ponto de tirar o carro do chão na velocidade máxima.
-- **Lagos:** a água fica no ponto mais baixo da baixada. A altura dela é a do chão mais baixo no anel em volta do lago (`SHORE_LOOK`); o chão em volta é rebaixado até essa altura (sem cavar perto da parte alta, e com a quina do barranco arredondada por `SHORE_SOFT`), a margem fica plana até `SHORE_FLAT` e o fundo afunda `LAKE_DIP` abaixo da água, então o contorno da água nunca fica por cima do barranco.
-- **Visual:** `applyTerrain` (em `src/Terrain.ts`) subdivide as peças que tocam a baixada (arestas de até 1,35 na horizontal; na decoração longe do asfalto, até 5) e sobe ou desce cada vértice, inclinando a normal junto. Os cortes de cada aresta dependem só do comprimento dela, então peças vizinhas não abrem frestas. Os lagos descem inteiros, com a água plana. O chão visual fica 2,5 cm abaixo do asfalto e o chão elevado (`decoration-plateau`) desce `PLATEAU_SINK`, para nenhuma grama aparecer por cima da pista onde o chão é curvo.
+- **Lagos:** ficam no ponto mais baixo da baixada. A altura da margem é a do chão mais baixo no anel em volta do lago (`SHORE_LOOK`); o chão em volta é rebaixado até essa altura (sem cavar perto da parte alta, e com a quina do barranco arredondada por `SHORE_SOFT`), a margem fica plana até `SHORE_FLAT` e o fundo afunda `LAKE_DIP` dentro do contorno do lago.
+- **Água** (`src/Water.ts`): enche o relevo até `WATER_LEVEL`, um pouco abaixo da margem, e só existe onde o chão fica abaixo dessa cota; por isso não chega na pista, nas barreiras nem nos objetos. É uma cor só (`COLOR`), sem textura, mais transparente na beira (`OPACITY`, `CLARITY`, `SHALLOW`). O reflexo é a cena desenhada de novo por uma câmera espelhada (`REFLECT_MIN`, `REFLECT_MAX`), com metade da resolução da tela (`REFLECTION_SCALE`) e só quando há um lago à vista; ondinhas leves (`RIPPLE`, `DISTORTION`) entortam só o reflexo e o brilho.
+- **Visual:** `applyTerrain` (em `src/Terrain.ts`) subdivide as peças que tocam a baixada (arestas de até 1,35 na horizontal; na decoração longe do asfalto, até 5) e sobe ou desce cada vértice, inclinando a normal junto. Os cortes de cada aresta dependem só do comprimento dela, então peças vizinhas não abrem frestas. O chão visual fica 2,5 cm abaixo do asfalto e o chão elevado (`decoration-plateau`) desce `PLATEAU_SINK`, para nenhuma grama aparecer por cima da pista onde o chão é curvo.
 - **Física:** o chão inteiro é uma malha só (`floorMesh`): a grade do relevo e, em volta, um anel plano até a borda do mapa, sem emenda entre os dois. Debaixo do elevado e da grama elevada o chão desce um pouco (`coveredFloor`), para não brotar pelo piso de cima, mas só onde esse piso está a mais de `COVER_MIN` do chão: no pé das rampas os dois ficam rentes, sem beirada onde o carro bata ao sair pelo lado. Cada muro é uma caixa só por trecho, inclinada com o chão, e os pisos do elevado (11 vértices de uma beira à outra) e da grama elevada também somam o relevo.
 - **Som:** a batida toca em todo contato novo com um muro. No chão, só no pouso depois de um pulo de verdade (0,2 s no ar e queda acima de 2,5 m/s), com o volume pela velocidade de queda; desgrudar por um instante no relevo não faz barulho nem corta a direção.
 - **Carro:** inclina para frente e de lado com o chão sob ele (só visual); as marcas de pneu e a fumaça ficam na altura do chão de cada roda.
@@ -188,7 +189,7 @@ Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (pa
 
 - `python3 tools/design_track.py esboco.png` grava `src/track.json` a partir do polígono de controle `VERTICES` (em pixels do esboço), confere se o laço fecha e a folga entre trechos vizinhos, e grava `tools/design_track_overlay.png` com o traçado sobre o desenho. O começo e o fim de cada rampa ficam em `RAMP_UP` e `RAMP_DOWN` (pontos do esboço), e a largada em `FINISH_NOW` (`FINISH_AT` é a posição que ela tinha nos prints anotados). O print do esboço mostra o traçado antes do `STRETCH`, então a parte de baixo do desenho não coincide.
 - `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados (e as zebras, de `tools/kerb_sketch.webp`) e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; vermelho: zebras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
-- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédios. Os contornos dos lagos e o tamanho, a cor, a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
+- `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`) e prédios. O tamanho, a cor, a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo (o contorno dos lagos, no mesmo arquivo, é usado pelo `design_terrain.py`).
 
 - `python3 tools/make_blocks.py` (precisa do Pillow) gera os `barrierWall*` e `barrierBlock*` coloridos, com os padrões de `PATTERNS` e os gradientes de `COLORS`.
 - `python3 tools/make_fence.py` (precisa do Pillow) refaz o `fenceStraight.glb`: hastes quadradas de lado `POST`, com o gradiente de cinza das barreiras. A imagem da rede é a do modelo original.

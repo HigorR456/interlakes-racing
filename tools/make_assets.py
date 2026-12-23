@@ -3,7 +3,6 @@
 
 Saídas em assets/ (models/track, models/decoration, textures):
   textures/colormap-track.png   paleta das peças de pista (zebra, linha lateral, arco da largada)
-  textures/lake.png             água do lago
   textures/building-{cor}.png   parede, telhado, janelas e porta de sacada de cada prédio
   track-ramp-up.glb, track-ramp-down.glb   rampas arredondadas, montadas sobre as peças com
                                 "slope" em src/track.json (podem incluir curvas)
@@ -19,8 +18,6 @@ Saídas em assets/ (models/track, models/decoration, textures):
   track-pit.glb                 pista dos boxes e pátio (src/pit.json)
   decoration-pit-terrain.glb    chão elevado em volta dos boxes
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
-  decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
-  decoration-lake-right.glb     lago da direita
   decoration-building-{cor}.glb   prédios em volta do mapa (tamanho e cor em src/scenery.json)
 
 ELEV, CURVE_RADII e CURVE_STEP precisam bater com src/Track.ts e tools/design_track.py.
@@ -39,8 +36,6 @@ CURVE_RADII = [8, 12, 18, 26, 36]  # raios do eixo da pista, em unidades do mode
 CURVE_STEP = 7.5  # graus de cada módulo de curva
 # Lagos: contornos em pixels do esboço, em src/scenery.json (o mesmo arquivo que src/Track.ts lê).
 SCENERY = json.load(open('src/scenery.json'))
-LAKE_SCALE = SCENERY['scale']
-LAKES = SCENERY['lakes']
 
 
 # --------------------------------------------------------------------------- texturas
@@ -61,34 +56,6 @@ def png_bytes(im):
     buf = io.BytesIO()
     im.save(buf, 'PNG')
     return buf.getvalue()
-
-
-def make_lake_texture():
-    n = 128
-    im = Image.new('RGBA', (n, n))
-    px = im.load()
-    for y in range(n):
-        for x in range(n):
-            # padrão periódico: as ondas emendam entre blocos vizinhos
-            w = math.sin(2 * math.pi * (x / n * 2 + math.sin(2 * math.pi * y / n * 2) * 0.15))
-            w2 = math.sin(2 * math.pi * (y / n * 3 + x / n))
-            t = 0.5 + 0.25 * w + 0.15 * w2
-            r = int(34 + 40 * t)
-            g = int(100 + 55 * t)
-            b = int(205 + 35 * t)
-            px[x, y] = (r, g, min(b, 255), 255)
-    im.save(A + 'textures/lake.png')
-    return png_bytes(im)
-
-
-# Peças da textura dos prédios (512x512): x, y, largura e altura, em pixels.
-BUILDING_TILES = {
-    'three': (8, 8, 240, 112),      # janela larga de três folhas
-    'two': (264, 8, 180, 112),      # janela de duas folhas
-    'small': (8, 136, 96, 104),     # janela pequena
-    'door': (120, 136, 200, 176),   # porta de vidro da sacada
-}
-BUILDING_SOLIDS = {'wall': (64, 448), 'band': (192, 448), 'roof': (320, 448), 'dark': (448, 448)}
 
 
 def make_building_texture(name, color, frame='#ecece8'):
@@ -1073,50 +1040,7 @@ def make_terrain():
     write_grass('decoration-pit-terrain', height_mesh(pit_grid(), snap=snap, inner=False))
 
 
-# --------------------------------------------------------------------------- lago e prédio
-
-def chaikin(pts, rounds=3):
-    """Arredonda um polígono fechado."""
-    for _ in range(rounds):
-        out = []
-        for i in range(len(pts)):
-            (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % len(pts)]
-            out += [(0.75 * x0 + 0.25 * x1, 0.75 * z0 + 0.25 * z1), (0.25 * x0 + 0.75 * x1, 0.25 * z0 + 0.75 * z1)]
-        pts = out
-    return pts
-
-
-def make_lake(name, outline, tex):
-    """Lago em coordenadas absolutas (unidades do modelo): água lisa até o contorno, com borda."""
-    pts = chaikin([(x * LAKE_SCALE, z * LAKE_SCALE) for x, z in outline])
-    cx = sum(p[0] for p in pts) / len(pts)
-    cz = sum(p[1] for p in pts) / len(pts)
-    out = Mesh()
-    water_y = 0.05
-    tile = 6.0  # a textura da água repete a cada 6 unidades
-
-    def wuv(x, z):
-        return (x / tile, z / tile)
-
-    # água (leque a partir do centro: os contornos são convexos o bastante)
-    base = len(out.pos)
-    out.pos.append((cx, water_y, cz))
-    out.nor.append((0, 1, 0))
-    out.uv.append(wuv(cx, cz))
-    for x, z in pts:
-        out.pos.append((x, water_y, z))
-        out.nor.append((0, 1, 0))
-        out.uv.append(wuv(x, z))
-    n = len(pts)
-    for i in range(n):
-        out.idx += [base, base + 1 + (i + 1) % n, base + 1 + i]
-    # borda até abaixo do chão, para não aparecer fresta
-    for i in range(n):
-        b0, b1 = pts[i], pts[(i + 1) % n]
-        out.quad((b0[0], water_y, b0[1]), (b1[0], water_y, b1[1]), (b1[0], -0.4, b1[1]), (b0[0], -0.4, b0[1]),
-                 (0, 1, 0), [wuv(*b0), wuv(*b1), wuv(*b1), wuv(*b0)])
-    write_glb(A + 'models/decoration/' + f'decoration-lake-{name}.glb', out, tex, rough=0.25)
-
+# --------------------------------------------------------------------------- prédio
 
 def make_building(name, spec, tex):
     """Prédio de src/scenery.json, com a frente em +z e a base em y = 0.
@@ -1279,8 +1203,5 @@ if __name__ == '__main__':
     make_pit(track_png)
     make_marks(track_png)
     make_terrain()
-    lake_png = make_lake_texture()
-    for name, outline in LAKES.items():
-        make_lake(name, outline, lake_png)
     for name, spec in SCENERY['buildingModels'].items():
         make_building(name, spec, make_building_texture(name, spec['color'], *([spec['frame']] if 'frame' in spec else [])))
