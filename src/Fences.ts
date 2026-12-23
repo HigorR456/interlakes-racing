@@ -18,7 +18,7 @@ const CHUNK = 8;
  * meio dela, em unidades do modelo, com o lado de fora à esquerda de quem a percorre; `ground` dá a
  * altura do chão no grupo da pista e `clearance`, a distância mínima do meio da barreira (que tem 0,25
  * de cada lado) até o meio da cerca. Nas curvas os postes se afastam mais, para os painéis inteiros não
- * passarem por cima da barreira. Nas ladeiras o painel acompanha o chão, com as hastes em pé.
+ * passarem por cima da barreira. Com `clearance` 0 a cerca sai do meio da barreira (só em retas). Nas ladeiras o painel acompanha o chão, com as hastes em pé.
  */
 export function buildFence(source: Object3D, line: Point[], ground: (x: number, z: number) => number, clearance = 0.45): Group {
   const group = new Group();

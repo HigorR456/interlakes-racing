@@ -841,8 +841,8 @@ function hideWall(root: Object3D, p: PlacedPiece, side: number, placed: PlacedPi
   });
 }
 
-/** Muro entre a reta da largada e os boxes, onde também vai cerca (do lado dos boxes): x e z das pontas. */
-const PIT_FENCE = { from: [46.5, 107.6], to: [61.7, 176.5] };
+/** Barreira entre a reta da largada e os boxes, onde também vai cerca (no meio dela, começando já dentro da ponta): x e z. */
+const PIT_FENCE = { from: [46.81, 108.97], to: [61.7, 176.5] };
 
 /** Meio desse muro, percorrido com os boxes à esquerda. */
 function pitFencePath(placed: PlacedPiece[]): [number, number][] {
@@ -1034,8 +1034,8 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   trackGroup.add(stands.group);
   if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed), (x, z) => 0.5 - PLATEAU_SINK + ground(x, z), 0.75));
-  // entre a reta e os boxes o piso é o do elevado, e a pista dos boxes passa rente: a cerca fica colada no muro
-  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, pitFencePath(placed), () => 0.5 + ELEV, 0.52));
+  // entre a reta e os boxes há pista dos dois lados: a cerca sai do meio da barreira
+  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, pitFencePath(placed), () => 0.5 + ELEV, 0));
   trackGroup.add(buildBlocks(sources, blocks.rows, (x, z) => 0.5 + terrainHeight(x, z)));
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores

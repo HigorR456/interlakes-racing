@@ -48,7 +48,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
 | `src/Stands.ts` | Arquibancadas, prédio ao lado delas e placas de publicidade em volta da pista |
-| `src/Fences.ts` | Cerca atrás das barreiras de fora do circuito e do muro dos boxes |
+| `src/Fences.ts` | Cerca atrás das barreiras de fora do circuito e no meio da barreira em frente aos boxes |
 | `src/Blocks.ts` | Barreiras coloridas (`barrierWall`), com as fileiras em `src/blocks.json` |
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
@@ -170,7 +170,7 @@ São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pe
 
 Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. `building` põe um prédio (modelos empilhados) no lugar de um módulo. Com `flat`, a fileira toda fica na altura do módulo que está no chão mais baixo; sem ele, sobe em degraus com o terreno. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
 
-A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras: a linha que ela acompanha sai de `fencePath`, em `src/Track.ts`. Todos os painéis são inteiros, também nas curvas; ali os postes se afastam um pouco da barreira, para o meio do painel não passar por cima dela. Ela é só visual: quem segura o carro é o muro.
+A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras: a linha que ela acompanha sai de `fencePath`, em `src/Track.ts`. Todos os painéis são inteiros, também nas curvas; ali os postes se afastam um pouco da barreira, para o meio do painel não passar por cima dela. A exceção é a cerca em frente aos boxes, que sai do meio da barreira e começa logo depois da ponta dela (`PIT_FENCE`). Ela é só visual: quem segura o carro é o muro.
 
 ### Barreiras coloridas
 
