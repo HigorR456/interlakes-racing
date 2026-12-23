@@ -5,6 +5,7 @@ import barriers from './barriers.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
 import scenery from './scenery.json';
+import { buildStands } from './Stands';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
 import trackData from './track.json';
 import { plantTrees, type TreeSpot } from './Trees';
@@ -673,6 +674,11 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     }
   }
 
+  // arquibancadas e placas de publicidade fora da pista; as árvores abrem espaço para elas
+  const stands = buildStands(sources, (x, z) => plateauHeight(x, z) + terrainHeight(x, z), 0.5 - PLATEAU_SINK);
+
+  trackGroup.add(stands.group);
+
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];
 
@@ -694,6 +700,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     cellRoot.userData.terrainEdge = 5;
 
     for (const [x, y, z, height] of scenery.trees[key]) {
+      if (stands.blocksTree(px + x, pz + z)) continue;
       treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height });
     }
   }

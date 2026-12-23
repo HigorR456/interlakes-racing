@@ -47,6 +47,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
+| `src/Stands.ts` | Arquibancadas e placas de publicidade em volta da pista |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
@@ -68,7 +69,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/vehicles/` | carros pilotáveis, todos no menu |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
-| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, só o prédio dos [boxes](#boxes) e as placas `billboard` atrás dele |
+| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas) e as placas `billboard` |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
@@ -161,6 +162,10 @@ Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta d
 Cada árvore do mapa é um dos cinco `CommonTree` de `assets/models/nature/`, sorteado em `src/Trees.ts` junto com o giro e o tamanho. As cores do tronco e das folhas ficam em `COLORS`, no mesmo arquivo. O sorteio tem semente fixa (`SEED`), então o mapa é igual em toda partida; troque o número para sortear outra floresta. Os pontos de cada bloco da grade ficam em `trees`, no `src/scenery.json`; os blocos `decoration-forest` e `decoration-empty` só têm a grama, as moitas e os montinhos.
 
 São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pesar, o build embute os troncos com 10% dos triângulos (`WOOD_KEEP`, em `build.mjs`); as folhas e os arquivos em `assets/` ficam como são.
+
+### Arquibancadas e placas
+
+Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
 
 ### Ferramentas
 
