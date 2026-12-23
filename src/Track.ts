@@ -2,11 +2,12 @@ import type { BufferGeometry, Mesh, Object3D } from 'three';
 import { Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
-import { BLOCK_HALF, type BlockRow, buildBlocks } from './Blocks';
+import { BLOCK_HALF, BLOCK_TOP, blockOffset, type BlockRow, buildBlocks } from './Blocks';
 import blockData from './blocks.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
 import { buildFence } from './Fences';
+import { type BarrierTop, buildProps, propBlocksTree } from './Props';
 import scenery from './scenery.json';
 import { buildStands } from './Stands';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
@@ -841,6 +842,51 @@ function hideWall(root: Object3D, p: PlacedPiece, side: number, placed: PlacedPi
   });
 }
 
+/** Altura (unidades do modelo) da grama que fica acima do chão: a das áreas de escape, a dos boxes e o chão elevado. */
+function raisedGround(x: number, z: number): number {
+  let h = plateauHeight(x, z);
+
+  for (const { x0, z0, step, rows } of [ESCAPE_TERRAIN, PIT.terrain]) {
+    const ix = Math.round((x - x0) / step);
+    const iz = Math.round((z - z0) / step);
+
+    for (const [k, ix0, hs] of rows) if (k === iz) h = Math.max(h, hs[ix - ix0] ?? 0);
+  }
+
+  return h;
+}
+
+/** Acha a barreira colorida mais perto de um ponto: o meio dela, a altura do topo e a direção. */
+function barrierTop(rows: BlockRow[]): BarrierTop {
+  return (x, z) => {
+    let best = { x, y: 0, z, dx: 1, dz: 0 };
+    let min = Infinity;
+
+    for (const { line, side, height } of rows) {
+      for (let i = 1; i < line.length; i++) {
+        const [ax, az] = line[i - 1];
+        const len = Math.hypot(line[i][0] - ax, line[i][1] - az);
+
+        if (!len) continue;
+        const dx = (line[i][0] - ax) / len;
+        const dz = (line[i][1] - az) / len;
+        const t = Math.max(0, Math.min(len, (x - ax) * dx + (z - az) * dz));
+        const p: [number, number] = [ax + dx * t, az + dz * t];
+        const d = Math.hypot(p[0] - x, p[1] - z);
+
+        if (d >= min) continue;
+        min = d;
+        const off = blockOffset(side(p));
+
+        // a esquerda de quem anda para (dx, dz) é (dz, -dx)
+        best = { x: p[0] + dz * off, y: 0.5 + terrainHeight(p[0], p[1]) + height(p) + BLOCK_TOP, z: p[1] - dx * off, dx, dz };
+      }
+    }
+
+    return best;
+  };
+}
+
 /** Barreira entre a reta da largada e os boxes, onde também vai cerca (no meio dela, começando já dentro da ponta): x e z. */
 const PIT_FENCE = { from: [46.81, 108.97], to: [61.7, 176.5] };
 
@@ -1038,6 +1084,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, pitFencePath(placed), () => 0.5 + ELEV, 0));
   trackGroup.add(buildBlocks(sources, blocks.rows, (x, z) => 0.5 + terrainHeight(x, z)));
 
+  // tendas, ambulâncias, tratores, câmeras e as placas em cima das barreiras
+  trackGroup.add(buildProps(sources, (x, z) => 0.5 - PLATEAU_SINK + terrainHeight(x, z) + raisedGround(x, z), barrierTop(blocks.rows)));
+
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];
 
@@ -1059,7 +1108,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
     cellRoot.userData.terrainEdge = 5;
 
     for (const [x, y, z, height] of scenery.trees[key]) {
-      if (stands.blocksTree(px + x, pz + z)) continue;
+      if (stands.blocksTree(px + x, pz + z) || propBlocksTree(px + x, pz + z)) continue;
       treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height });
     }
   }

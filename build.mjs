@@ -4,7 +4,8 @@ const D='./assets/';const T={glb:'model/gltf-binary',png:'image/png',jpg:'image/
 const png0=fs.readFileSync(D+'textures/colormap.png');
 const pngT=fs.readFileSync(D+'textures/colormap-track.png'); // cores da pista e da zebra, só nas peças track-*
 const pngC=fs.readFileSync(D+'textures/colormap-cars.png'); // cores dos carros do Car Kit (as picapes vehicle-truck-* usam colormap.png)
-const palette=(p,f)=>f.startsWith('track-')?pngT:p.includes('/vehicles/')&&!f.startsWith('vehicle-truck-')?pngC:png0;
+const pngA=fs.readFileSync(D+'textures/colormap-ambulance.png'); // as mesmas, com lataria branca e luzes azuis
+const palette=(p,f)=>f.startsWith('track-')?pngT:f==='ambulance.glb'?pngA:/\/vehicles\/|\/tractor/.test(p)&&!f.startsWith('vehicle-truck-')?pngC:png0;
 function embed(b,png){ // coloca a textura dentro do próprio .glb (modelos que já a trazem embutida ficam como estão)
  const jl=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+jl));const bl=b.readUInt32LE(20+jl);
  if(j.images&&j.images[0]&&j.images[0].bufferView!==undefined)return b;
