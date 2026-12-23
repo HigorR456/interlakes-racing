@@ -4,7 +4,7 @@ import { Group, Quaternion, Vector3 } from 'three';
 import barriers from './barriers.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
-import { buildFence, type PathPoint } from './Fences';
+import { buildFence } from './Fences';
 import scenery from './scenery.json';
 import { buildStands } from './Stands';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
@@ -522,25 +522,23 @@ function distToLine(x: number, z: number, line: [number, number][]): number {
   return best;
 }
 
-/** Meio e topo do muro da pista e das barreiras (unidades do modelo). */
+/** Distância do eixo da pista até o meio do muro dela (unidades do modelo). */
 const WALL_CENTER = 4.75;
-const WALL_TOP = 0.75;
 /** Onde a cerca termina, no alto do mapa (x). */
-const FENCE_END_X = 95;
+const FENCE_END_X = 98;
 
 /**
- * Topo das barreiras de fora do circuito, onde vai a cerca: a barreira de escape da direita e de
+ * Meio das barreiras de fora do circuito, que a cerca acompanha: a barreira de escape da direita e de
  * baixo, o muro da pista na reta da largada e na curva do alto (no sentido contrário ao da corrida)
  * e o começo da barreira de escape de cima.
  */
-function fencePath(placed: PlacedPiece[]): PathPoint[] {
-  const top = (x: number, z: number, h: number): PathPoint => [x, 0.5 + h + terrainHeight(x, z) + WALL_TOP, z];
+function fencePath(placed: PlacedPiece[]): [number, number][] {
   const near = (a: number[], x: number, z: number): boolean => Math.hypot(a[0] - x, a[1] - z) < 1;
   const samples = sampleCenterline(placed, 0.5);
   const outer = samples.map((s) => {
     const [lx, lz] = lat(s.yaw);
 
-    return [s.x - lx * WALL_CENTER, s.z - lz * WALL_CENTER, s.y];
+    return [s.x - lx * WALL_CENTER, s.z - lz * WALL_CENTER] as [number, number];
   });
   // as barreiras de escape começam e terminam encostadas no muro da pista
   const joins = (p: number[]): number => outer.findIndex((q) => near(p, q[0], q[1]));
@@ -553,12 +551,12 @@ function fencePath(placed: PlacedPiece[]): PathPoint[] {
     return [];
   }
 
-  const path = right.map(([x, z, h]) => top(x, z, h));
+  const path = right.map(([x, z]) => [x, z] as [number, number]);
   const from = joins(right[right.length - 1]);
   const to = joins(upper[upper.length - 1]);
 
-  for (let i = from; i !== to; i = (i - 1 + outer.length) % outer.length) path.push(top(outer[i][0], outer[i][1], outer[i][2]));
-  for (const [x, z, h] of [...upper].reverse()) if (x < FENCE_END_X) path.push(top(x, z, h));
+  for (let i = from; i !== to; i = (i - 1 + outer.length) % outer.length) path.push(outer[i]);
+  for (const [x, z] of [...upper].reverse()) if (x < FENCE_END_X) path.push([x, z]);
 
   return path;
 }
@@ -717,10 +715,11 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   }
 
   // arquibancadas e placas de publicidade fora da pista; as árvores abrem espaço para elas
-  const stands = buildStands(sources, (x, z) => plateauHeight(x, z) + terrainHeight(x, z), 0.5 - PLATEAU_SINK);
+  const ground = (x: number, z: number): number => plateauHeight(x, z) + terrainHeight(x, z);
+  const stands = buildStands(sources, ground, 0.5 - PLATEAU_SINK);
 
   trackGroup.add(stands.group);
-  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed)));
+  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed), (x, z) => 0.5 - PLATEAU_SINK + ground(x, z)));
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];

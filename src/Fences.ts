@@ -1,65 +1,135 @@
-import type { Material, Mesh, MeshStandardMaterial, Object3D } from 'three';
-import { BufferAttribute, BufferGeometry, FrontSide, Group, Mesh as ThreeMesh } from 'three';
+import type { Material, Mesh, Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh as ThreeMesh } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/** Escala da cerca (a mesma das arquibancadas) e medidas do modelo fenceStraight. */
+/** Escala da cerca (a mesma das arquibancadas) e comprimento do modelo fenceStraight (tools/make_fence.py). */
 const SCALE = 0.7;
 const PANEL = 10;
-const HALF_THICK = 0.1725;
-/** Quanto os painéis (retos) podem se afastar do meio da barreira nas curvas e ladeiras (unidades do modelo). */
-const TOLERANCE = 0.12;
-/** Quanto o pé da cerca entra no topo da barreira. */
-const SINK = 0.05;
+/** Comprimento de cada painel no mapa: todos inteiros, também nas curvas. */
+const LENGTH = PANEL * SCALE;
+/** Distância mínima do meio da barreira até o meio da cerca (a barreira tem 0,25 de cada lado). */
+const CLEARANCE = 0.45;
+/** Quanto o pé da cerca entra no chão. */
+const SINK = 0.12;
 /** Painéis por malha: cada malha fora da tela não é desenhada. */
-const CHUNK = 10;
+const CHUNK = 8;
+/** Distância entre os pontos da linha da barreira nas contas. */
+const STEP = 0.5;
 
-export type PathPoint = [x: number, y: number, z: number];
+type Point = [x: number, z: number];
 
-/** Tira os pontos que ficam a menos de TOLERANCE da linha reta entre os vizinhos (Douglas-Peucker). */
-function simplify(path: PathPoint[]): PathPoint[] {
-  const a = path[0];
-  const b = path[path.length - 1];
-  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-  const len2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1;
-  let worst = 0;
-  let at = -1;
+/** Pontos da linha a cada STEP, com a direção de fora (à esquerda de quem anda por ela) em cada um. */
+function resample(line: Point[]): { at: Point[]; out: Point[] } {
+  const at: Point[] = [];
+  let left = 0;
 
-  for (let i = 1; i < path.length - 1; i++) {
-    const p = path[i];
-    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / len2));
-    const off = Math.hypot(p[0] - a[0] - d[0] * t, p[1] - a[1] - d[1] * t, p[2] - a[2] - d[2] * t);
+  for (let i = 1; i < line.length; i++) {
+    const [ax, az] = line[i - 1];
+    const dx = line[i][0] - ax;
+    const dz = line[i][1] - az;
+    const len = Math.hypot(dx, dz);
+    let d = left;
 
-    if (off > worst) {
-      worst = off;
-      at = i;
-    }
+    for (; d < len; d += STEP) at.push([ax + (dx * d) / len, az + (dz * d) / len]);
+    left = d - len;
   }
-  if (worst <= TOLERANCE) return [a, b];
 
-  return [...simplify(path.slice(0, at + 1)).slice(0, -1), ...simplify(path.slice(at))];
+  const out = at.map((_, i): Point => {
+    const a = at[Math.max(0, i - 3)];
+    const b = at[Math.min(at.length - 1, i + 3)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+    return [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
+  });
+
+  return { at, out };
 }
 
 /**
- * Cerca (fenceStraight) em cima de uma linha de barreiras. `path` é o topo dela, em unidades do
- * modelo. Cada painel é encurtado para caber na curva, sem engrossar os postes nem esticar a tela,
- * e acompanha a ladeira com os postes em pé.
+ * Onde ficam os postes: uma fileira de painéis inteiros do lado de fora da barreira. Um painel reto
+ * corta a curva por dentro, então ali os postes se afastam da barreira só o bastante para o meio do
+ * painel não passar por cima dela.
  */
-export function buildFence(source: Object3D, path: PathPoint[]): Group {
-  const group = new Group();
-  const corners = simplify(path);
-  const panels: [PathPoint, PathPoint][] = [];
+function layoutPosts(line: Point[]): Point[] {
+  const { at, out } = resample(line);
+  const offset = new Float64Array(at.length).fill(CLEARANCE);
+  /** Ponto da cerca na posição `u` (índice fracionário) da linha. */
+  const point = (u: number): Point => {
+    const i = Math.min(at.length - 2, Math.floor(u));
+    const t = u - i;
+    const p = (k: number, c: 0 | 1): number => at[k][c] + out[k][c] * offset[k];
 
-  // o caminho já inclui o relevo
-  group.userData.noTerrain = true;
+    return [p(i, 0) * (1 - t) + p(i + 1, 0) * t, p(i, 1) * (1 - t) + p(i + 1, 1) * t];
+  };
+  let posts: Point[] = [];
 
-  for (let i = 1; i < corners.length; i++) {
-    const a = corners[i - 1];
-    const b = corners[i];
-    const n = Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / (PANEL * SCALE) - 0.05);
-    const at = (t: number): PathPoint => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  for (let round = 0; round < 80; round++) {
+    const us = [0];
 
-    for (let k = 0; k < Math.max(1, n); k++) panels.push([at(k / Math.max(1, n)), at((k + 1) / Math.max(1, n))]);
+    posts = [point(0)];
+    for (;;) {
+      const a = posts[posts.length - 1];
+      const far = (u: number): boolean => {
+        const p = point(u);
+
+        return Math.hypot(p[0] - a[0], p[1] - a[1]) >= LENGTH;
+      };
+      let hi = us[us.length - 1] + 1;
+
+      while (hi < at.length - 1 && !far(hi)) hi++;
+      if (hi >= at.length - 1) break;
+      let lo = hi - 1;
+
+      for (let k = 0; k < 24; k++) {
+        const mid = (lo + hi) / 2;
+
+        if (far(mid)) hi = mid;
+        else lo = mid;
+      }
+      us.push(hi);
+      posts.push(point(hi));
+    }
+
+    let ok = true;
+
+    for (let i = 1; i < posts.length; i++) {
+      const [ax, az] = posts[i - 1];
+      const nx = (posts[i][1] - az) / LENGTH;
+      const nz = -(posts[i][0] - ax) / LENGTH;
+      let lack = 0;
+
+      for (let k = Math.ceil(us[i - 1]); k <= us[i]; k++) lack = Math.max(lack, CLEARANCE + (at[k][0] - ax) * nx + (at[k][1] - az) * nz);
+      if (lack < 0.02) continue;
+      ok = false;
+      // afasta os dois postes do painel, sumindo aos poucos dos lados
+      const fade = LENGTH / STEP / 2;
+
+      for (let k = 0; k < at.length; k++) {
+        const d = Math.max(us[i - 1] - k, k - us[i], 0);
+
+        if (d < fade) offset[k] += lack * 0.5 * (1 - d / fade);
+      }
+    }
+    if (ok) return posts;
   }
+  console.warn('A cerca não coube toda por fora da barreira.');
+
+  return posts;
+}
+
+/**
+ * Cerca (fenceStraight) no chão, encostada do lado de fora de uma linha de barreiras. `line` é o
+ * meio dela, em unidades do modelo, com o lado de fora à esquerda de quem a percorre; `ground` dá a
+ * altura do chão no grupo da pista. Nas ladeiras o painel acompanha o chão, com as hastes em pé.
+ */
+export function buildFence(source: Object3D, line: Point[], ground: (x: number, z: number) => number): Group {
+  const group = new Group();
+
+  // já fica na altura do chão: o relevo não a entorta
+  group.userData.noTerrain = true;
+  if (line.length < 2) return group;
+
+  const posts = layoutPosts(line).map(([x, z]) => [x, ground(x, z) - SINK, z]);
 
   source.updateMatrixWorld(true);
   source.traverse((o) => {
@@ -69,61 +139,55 @@ export function buildFence(source: Object3D, path: PathPoint[]): Group {
     const src = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
     const flat = src.index ? src.toNonIndexed() : src;
     const { position: pos, normal: nor, uv } = flat.attributes;
-    const count = pos.count;
-    const isNet = (mesh.material as Material).transparent;
-    let material = mesh.material as MeshStandardMaterial;
+    const material = mesh.material as Material;
+    const isNet = material.transparent;
 
-    if (isNet) {
-      // a tela já tem uma face para cada lado: desenhar as duas de cada vez a deixava mais opaca
-      material = material.clone();
-      material.side = FrontSide;
-    }
+    for (let c = 0; c < posts.length - 1; c += CHUNK) {
+      const geos: BufferGeometry[] = [];
 
-    for (let c = 0; c < panels.length; c += CHUNK) {
-      const geos = panels.slice(c, c + CHUNK).map(([a, b]) => {
-        const len = Math.hypot(b[0] - a[0], b[2] - a[2]);
-        const dx = (b[0] - a[0]) / len;
-        const dz = (b[2] - a[2]) / len;
-        const long = len / SCALE;
-        const P = new Float32Array(count * 3);
-        const N = new Float32Array(count * 3);
-        const U = new Float32Array(count * 2);
+      for (let i = c; i < Math.min(c + CHUNK, posts.length - 1); i++) {
+        const a = posts[i];
+        const b = posts[i + 1];
+        const dx = (b[0] - a[0]) / LENGTH;
+        const dz = (b[2] - a[2]) / LENGTH;
+        const P: number[] = [];
+        const N: number[] = [];
+        const U: number[] = [];
 
-        for (let i = 0; i < count; i++) {
-          // o painel vai de x = 0 a x = -10; a metade de lá anda para a frente, com o poste inteiro
-          const far = pos.getX(i) < -PANEL / 2;
-          const along = -pos.getX(i) - (far ? PANEL - long : 0);
-          const across = pos.getZ(i) - HALF_THICK;
-          const n = -nor.getX(i);
+        for (let t = 0; t < pos.count; t += 3) {
+          // a haste da outra ponta é a primeira do painel seguinte: uma só em cada emenda
+          const farPost = !isNet && pos.getX(t) < -PANEL / 2;
 
-          // -X do modelo aponta para (dx, dz) e +Z para (dz, -dx)
-          P[3 * i] = a[0] + (dx * along + dz * across) * SCALE;
-          P[3 * i + 1] = a[1] - SINK + ((b[1] - a[1]) * along) / long + pos.getY(i) * SCALE;
-          P[3 * i + 2] = a[2] + (dz * along - dx * across) * SCALE;
-          N[3 * i] = dx * n + dz * nor.getZ(i);
-          N[3 * i + 1] = nor.getY(i);
-          N[3 * i + 2] = dz * n - dx * nor.getZ(i);
-          if (uv) {
-            U[2 * i] = far ? (uv.getX(i) * long) / PANEL : uv.getX(i);
-            U[2 * i + 1] = uv.getY(i);
+          if (farPost && i < posts.length - 2) continue;
+          for (let k = t; k < t + 3; k++) {
+            const along = -pos.getX(k);
+            const across = pos.getZ(k);
+            // cada haste fica na vertical, com o pé reto; só a rede inclina
+            const slope = isNet ? along / PANEL : farPost ? 1 : 0;
+            const n = -nor.getX(k);
+
+            // -X do modelo aponta para (dx, dz) e +Z para (dz, -dx)
+            P.push(a[0] + (dx * along + dz * across) * SCALE, a[1] + (b[1] - a[1]) * slope + pos.getY(k) * SCALE, a[2] + (dz * along - dx * across) * SCALE);
+            N.push(dx * n + dz * nor.getZ(k), nor.getY(k), dz * n - dx * nor.getZ(k));
+            U.push(uv.getX(k), uv.getY(k));
           }
         }
         const geo = new BufferGeometry();
 
-        geo.setAttribute('position', new BufferAttribute(P, 3));
-        geo.setAttribute('normal', new BufferAttribute(N, 3));
-        geo.setAttribute('uv', new BufferAttribute(U, 2));
-
-        return geo;
-      });
+        geo.setAttribute('position', new BufferAttribute(new Float32Array(P), 3));
+        geo.setAttribute('normal', new BufferAttribute(new Float32Array(N), 3));
+        geo.setAttribute('uv', new BufferAttribute(new Float32Array(U), 2));
+        geos.push(geo);
+      }
       const m = new ThreeMesh(mergeGeometries(geos), material);
 
-      // a sombra da tela sairia como uma parede inteira: só os postes fazem sombra
+      // a sombra da rede sairia como uma parede inteira: só as hastes fazem sombra
       m.castShadow = !isNet;
       m.receiveShadow = !isNet;
       group.add(m);
     }
   });
+  group.userData.posts = posts;
 
   return group;
 }
