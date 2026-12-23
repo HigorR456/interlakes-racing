@@ -47,7 +47,8 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
-| `src/Stands.ts` | Arquibancadas e placas de publicidade em volta da pista |
+| `src/Stands.ts` | Arquibancadas, prédio ao lado delas e placas de publicidade em volta da pista |
+| `src/Fences.ts` | Cerca em cima das barreiras de fora do circuito |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
@@ -69,7 +70,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/vehicles/` | carros pilotáveis, todos no menu |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
-| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas) e as placas `billboard` |
+| `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
@@ -165,7 +166,9 @@ São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pe
 
 ### Arquibancadas e placas
 
-Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
+Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. `building` põe um prédio (modelos empilhados) no lugar de um módulo. Com `flat`, a fileira toda fica na altura do módulo que está no chão mais baixo; sem ele, sobe em degraus com o terreno. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
+
+A cerca (`src/Fences.ts`) segue o topo das barreiras de fora: o caminho sai de `fencePath`, em `src/Track.ts`. Nas curvas os painéis são mais curtos, e nas ladeiras eles acompanham a inclinação. Ela é só visual: quem segura o carro é o muro.
 
 ### Ferramentas
 

@@ -14,16 +14,19 @@ interface StandRow {
   start: [number, number];
   /** Giro em Y do primeiro módulo (graus): 0 = de frente para -Z. */
   yaw: number;
-  pieces: ({ model: string; count: number } | { corner: string; turn: number })[];
+  /** Todos os módulos na mesma altura, a do que fica no chão mais baixo (os outros entram um pouco no chão). */
+  flat?: boolean;
+  /** `building`: modelos empilhados no lugar de um módulo (nome, altura da base e giro em graus). */
+  pieces: ({ model: string; count: number } | { corner: string; turn: number } | { building: [string, number, number][] })[];
 }
 
 const ROWS: StandRow[] = [
   // vermelho: coberta, da parte de baixo do mapa até a largada, com a quina no canto
   {
-    start: [126.58, 216.03],
+    start: [84.77, 219.99],
     yaw: 5.41,
     pieces: [
-      { model: 'grandStandCovered', count: 9 },
+      { model: 'grandStandCovered', count: 3 },
       { corner: 'grandStandCoveredRound', turn: 82.83 },
       { model: 'grandStandCovered', count: 11 },
     ],
@@ -31,14 +34,16 @@ const ROWS: StandRow[] = [
   // laranja: coberta com toldo, depois da largada
   { start: [38.96, 130.96], yaw: -78.93, pieces: [{ model: 'grandStandAwning', count: 8 }] },
   // amarelo: aberta, no alto à esquerda
-  { start: [32.62, 43.74], yaw: -136.42, pieces: [{ model: 'grandStand', count: 4 }] },
-  { start: [63.89, 18.72], yaw: -172.85, pieces: [{ model: 'grandStand', count: 4 }] },
-  // amarelo: aberta, à direita, com a quina no canto de cima
+  { start: [32.62, 43.74], yaw: -136.42, flat: true, pieces: [{ model: 'grandStand', count: 4 }] },
+  { start: [63.89, 18.72], yaw: -172.85, flat: true, pieces: [{ model: 'grandStand', count: 4 }] },
+  // amarelo: aberta, à direita, com um prédio na ponta e a quina no canto de cima
   {
-    start: [154.59, 47.82],
+    start: [187.95, 58.4],
     yaw: 162.41,
+    flat: true,
     pieces: [
-      { model: 'grandStand', count: 6 },
+      // o canto aberto da garagem fica para fora da fileira, e as janelas de cima, para a pista
+      { building: [['pitsGarageCorner', 0, -90], ['pitsOfficeRoof', 7, 0]] },
       { corner: 'grandStandRound', turn: 90.02 },
       { model: 'grandStand', count: 18 },
     ],
@@ -158,69 +163,90 @@ export function buildStands(
     let [x, z] = row.start;
     let yaw = row.yaw * DEG;
 
-    const place = (model: string, turn: number): void => {
-      const source = sources[model];
+    /** Um módulo já posicionado: `models` = nome, altura da base e giro (rad) dentro do módulo. */
+    const spots: { f: Footprint; lo: number; hi: number; turn: number; models: [string, number, number][]; building: boolean }[] = [];
+    const S = STAND_SCALE;
 
-      if (!source) {
-        console.warn(`Modelo de arquibancada ausente: ${model}`);
-
-        return;
-      }
-
-      const S = STAND_SCALE;
+    const spot = (models: [string, number, number][], turn: number, building: boolean): void => {
       const outer = CORNER_RADIUS + MODULE;
       const f: Footprint = turn
         ? { x, z, yaw, minX: -outer * S, maxX: 0, minZ: -CORNER_RADIUS * S, maxZ: MODULE * S }
         : { x, z, yaw, minX: -MODULE * S, maxX: 0, minZ: 0, maxZ: MODULE * S };
       const [lo, hi] = groundRange(f, ground);
-      const level = Math.ceil((hi - 0.05) / LEVEL_STEP) * LEVEL_STEP;
-      const drop = (level - lo + SINK) / S;
-      const m = new Matrix4().makeRotationY(yaw).scale(new Vector3(S, S, S)).setPosition(x, base + level, z);
 
       footprints.push(f);
-      source.updateMatrixWorld(true);
-      source.traverse((o) => {
-        const mesh = o as Mesh;
-
-        if (!mesh.isMesh) return;
-        const src = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
-        const flat = src.index ? src.toNonIndexed() : src;
-        const geo = new BufferGeometry();
-
-        // os materiais das arquibancadas são cores sólidas: bastam posição e normal
-        for (const name of ['position', 'normal']) {
-          const a = flat.attributes[name];
-          const data = new Float32Array(a.count * 3);
-
-          for (let i = 0; i < a.count; i++) data.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
-          geo.setAttribute(name, new BufferAttribute(data, 3));
-        }
-        if (turn) bendCorner(geo, turn);
-        const pos = geo.attributes.position;
-
-        for (let i = 0; i < pos.count; i++) if (pos.getY(i) < 0.01) pos.setY(i, -drop);
-        geo.applyMatrix4(m);
-
-        const material = mesh.material as Material;
-
-        if (!parts.has(material.name)) parts.set(material.name, { material, geos: [] });
-        parts.get(material.name)!.geos.push(geo);
-      });
+      spots.push({ f, lo, hi, turn, models, building });
     };
 
     for (const p of row.pieces) {
       if ('corner' in p) {
-        const r = CORNER_RADIUS * STAND_SCALE;
+        const r = CORNER_RADIUS * S;
         const [cx, cz] = toWorld(x, z, yaw, 0, -r);
 
-        place(p.corner, p.turn * DEG);
+        spot([[p.corner, 0, 0]], p.turn * DEG, false);
         yaw -= p.turn * DEG;
         [x, z] = toWorld(cx, cz, yaw, 0, r);
         continue;
       }
-      for (let i = 0; i < p.count; i++) {
-        place(p.model, 0);
-        [x, z] = toWorld(x, z, yaw, -MODULE * STAND_SCALE, 0);
+      for (let i = 0; i < ('count' in p ? p.count : 1); i++) {
+        if ('building' in p) spot(p.building.map(([name, y, deg]) => [name, y, deg * DEG]), 0, true);
+        else spot([[p.model, 0, 0]], 0, false);
+        [x, z] = toWorld(x, z, yaw, -MODULE * S, 0);
+      }
+    }
+
+    const lowest = Math.min(...spots.map((s) => s.hi));
+
+    for (const { f, lo, hi, turn, models, building } of spots) {
+      const level = row.flat ? lowest : Math.ceil((hi - 0.05) / LEVEL_STEP) * LEVEL_STEP;
+      const drop = Math.max(0, level - lo + SINK) / S;
+      const place = new Matrix4().makeRotationY(f.yaw).scale(new Vector3(S, S, S)).setPosition(f.x, base + level, f.z);
+
+      for (const [name, y, spin] of models) {
+        const source = sources[name];
+
+        if (!source) {
+          console.warn(`Modelo de arquibancada ausente: ${name}`);
+          continue;
+        }
+
+        // gira em volta do meio do módulo
+        const m = place
+          .clone()
+          .multiply(new Matrix4().makeTranslation(-MODULE / 2, y, MODULE / 2))
+          .multiply(new Matrix4().makeRotationY(spin))
+          .multiply(new Matrix4().makeTranslation(MODULE / 2, 0, -MODULE / 2));
+
+        source.updateMatrixWorld(true);
+        source.traverse((o) => {
+          const mesh = o as Mesh;
+
+          if (!mesh.isMesh) return;
+          const src = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+          const flat = src.index ? src.toNonIndexed() : src;
+          const geo = new BufferGeometry();
+
+          // os materiais são cores sólidas: bastam posição e normal
+          for (const attr of ['position', 'normal']) {
+            const a = flat.attributes[attr];
+            const data = new Float32Array(a.count * 3);
+
+            for (let i = 0; i < a.count; i++) data.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
+            geo.setAttribute(attr, new BufferAttribute(data, 3));
+          }
+          if (turn) bendCorner(geo, turn);
+          const pos = geo.attributes.position;
+
+          if (y === 0) for (let i = 0; i < pos.count; i++) if (pos.getY(i) < 0.01) pos.setY(i, -drop);
+          geo.applyMatrix4(m);
+
+          const material = mesh.material as Material;
+          // o prédio tem as próprias cores, mesmo onde o nome do material é o mesmo
+          const key = `${building ? name : ''}:${material.name}`;
+
+          if (!parts.has(key)) parts.set(key, { material, geos: [] });
+          parts.get(key)!.geos.push(geo);
+        });
       }
     }
 
