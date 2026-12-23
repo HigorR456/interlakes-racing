@@ -65,7 +65,7 @@ const PROPS: PropKind[] = [
     model: 'ambulance',
     center: [0, 0],
     half: [0.75, 1.62],
-    scale: 0.9,
+    scale: 0.99,
     tilt: true,
     spots: [
       [131.0, 14.4, 87],
@@ -80,7 +80,7 @@ const PROPS: PropKind[] = [
     model: 'tractor-shovel',
     center: [0, 0],
     half: [0.73, 1.3],
-    scale: 0.9,
+    scale: 1.08,
     tilt: true,
     spots: [
       [136.7, 14.1, -10],
@@ -95,7 +95,7 @@ const PROPS: PropKind[] = [
     model: 'camera_exclusive',
     center: [-0.53, 0.65],
     half: [0.6, 0.9],
-    scale: 0.7,
+    scale: 0.35,
     spots: [
       [57.8, 20.1, 30],
       [125.6, 37.9, 167],
