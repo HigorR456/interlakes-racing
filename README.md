@@ -46,6 +46,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
+| `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
@@ -154,6 +155,12 @@ Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta d
 - **Física:** o chão inteiro é uma malha só (`floorMesh`): a grade do relevo e, em volta, um anel plano até a borda do mapa, sem emenda entre os dois. Debaixo do elevado e da grama elevada o chão desce um pouco (`coveredFloor`), para não brotar pelo piso de cima, mas só onde esse piso está a mais de `COVER_MIN` do chão: no pé das rampas os dois ficam rentes, sem beirada onde o carro bata ao sair pelo lado. Cada muro é uma caixa só por trecho, inclinada com o chão, e os pisos do elevado (11 vértices de uma beira à outra) e da grama elevada também somam o relevo.
 - **Som:** a batida toca em todo contato novo com um muro. No chão, só no pouso depois de um pulo de verdade (0,2 s no ar e queda acima de 2,5 m/s), com o volume pela velocidade de queda; desgrudar por um instante no relevo não faz barulho nem corta a direção.
 - **Carro:** inclina para frente e de lado com o chão sob ele (só visual); as marcas de pneu e a fumaça ficam na altura do chão de cada roda.
+
+### Árvores
+
+Cada árvore do mapa é um dos cinco `CommonTree` de `assets/models/nature/`, sorteado em `src/Trees.ts` junto com o giro e o tamanho. As cores do tronco e das folhas ficam em `COLORS`, no mesmo arquivo. O sorteio tem semente fixa (`SEED`), então o mapa é igual em toda partida; troque o número para sortear outra floresta. Os pontos de cada bloco da grade ficam em `trees`, no `src/scenery.json`; os blocos `decoration-forest` e `decoration-empty` só têm a grama, as moitas e os montinhos.
+
+São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pesar, o build embute os troncos com 10% dos triângulos (`WOOD_KEEP`, em `build.mjs`); as folhas e os arquivos em `assets/` ficam como são.
 
 ### Ferramentas
 

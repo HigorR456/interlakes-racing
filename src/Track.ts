@@ -7,6 +7,7 @@ import pitData from './pit.json';
 import scenery from './scenery.json';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
 import trackData from './track.json';
+import { plantTrees, type TreeSpot } from './Trees';
 
 // Interruptor de teste: false remove as árvores (usado para investigar as sombras).
 const SHOW_TREES = true;
@@ -673,25 +674,34 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   }
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
+  const treeSpots: TreeSpot[] = [];
+
   for (const { gx, gz, dist } of freeCells) {
     const px = (gx + 0.5) * CELL_RAW;
     const pz = (gz + 0.5) * CELL_RAW;
-    const key = dist <= 1 ? 'decoration-empty' : 'decoration-forest';
+    const key: keyof typeof scenery.trees = dist <= 1 ? 'decoration-empty' : 'decoration-forest';
     const source = sources[key];
 
-    if (!source || !SHOW_TREES) continue;
+    if (!source) continue;
 
-    // no chão elevado a célula fica logo abaixo da grama (as árvores atravessam a malha dele)
+    // no chão elevado a célula fica logo abaixo da grama (as moitas atravessam a malha dele)
     const lift = plateauMin(px, pz, CELL_RAW / 2);
 
-    const cellRoot = placeModel(source, trackGroup, px, 0.5 + (lift > 0.01 ? lift - 0.03 : 0), pz, 0);
+    const cellY = 0.5 + (lift > 0.01 ? lift - 0.03 : 0);
+    const cellRoot = placeModel(source, trackGroup, px, cellY, pz, 0);
 
-    // longe do asfalto o relevo pode ser mais grosso (as árvores não precisam ser picadas)
+    // longe do asfalto o relevo pode ser mais grosso (as moitas não precisam ser picadas)
     cellRoot.userData.terrainEdge = 5;
+
+    for (const [x, y, z, height] of scenery.trees[key]) {
+      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height });
+    }
   }
 
-  // tudo o que está no chão (pista, grama, árvores, barreiras) segue o relevo da baixada
+  // tudo o que está no chão (pista, grama, moitas, barreiras) segue o relevo da baixada
   applyTerrain(trackGroup);
+  // as árvores já nascem na altura do chão, inteiras: entram depois do relevo, que não as entorta
+  if (SHOW_TREES) plantTrees(trackGroup, sources, treeSpots);
 
   // -- Colisões --
 
