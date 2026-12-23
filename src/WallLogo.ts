@@ -5,10 +5,18 @@ import { BLOCK_HALF, blockOffset, type BlockRow } from './Blocks';
 
 /**
  * Logo do jogo pintado no muro de concreto da rampa que sobe para a reta principal, do lado do "W".
- * Em unidades do modelo: ponto do muro onde fica o meio do logo, e o comprimento dele (a altura sai da imagem).
+ * AT: ponto do muro (unidades do modelo) onde fica o meio do logo.
  */
-const AT: [number, number] = [41.5, 78];
-const LENGTH = 12;
+const AT: [number, number] = [41.8, 84];
+/**
+ * Faixa da imagem (frações da altura, de cima para baixo) que ocupa o muro do alto até a grama: do topo do
+ * capacete até logo abaixo das letras. O resto é cortado. Uma faixa menor deixa o logo maior.
+ */
+const TOP = 0.085;
+const BOTTOM = 0.725;
+/** Folga até o pé dos blocos, no alto, e quanto a faixa entra na grama. */
+const TOP_GAP = 0.08;
+const SINK = 0.05;
 /** Quanto o logo fica à frente do concreto. */
 const GAP = 0.03;
 const STEP = 0.5;
@@ -49,38 +57,29 @@ export function buildWallLogo(
 
     return { x: line[at][0], z: line[at][1], dx: 1, dz: 0 };
   };
-  const image = texture.image as { width: number; height: number };
-  const height = (LENGTH * image.height) / image.width;
   const off = blockOffset(1) + BLOCK_HALF + GAP;
-  const n = Math.round(LENGTH / STEP);
-  const cuts = Array.from({ length: n + 1 }, (_, i) => {
-    const { x, z, dx, dz } = walk((i / n - 0.5) * LENGTH);
+  /** Seção do muro a `d` do meio do logo: o ponto da face e as alturas do logo ali, embaixo e em cima. */
+  const cut = (d: number): { x: number; z: number; low: number; high: number } => {
+    const { x, z, dx, dz } = walk(d);
     // a esquerda de quem anda para (dx, dz) é (dz, -dx): o lado da grama
     const [px, pz] = [x + dz * off, z - dx * off];
 
-    return { x: px, z: pz, mid: (foot(row, x, z) + ground(px + dz * 0.3, pz - dx * 0.3)) / 2 };
-  });
-  // sobe em linha reta, no meio da altura do muro
-  const mean = cuts.reduce((a, c) => a + c.mid, 0) / cuts.length;
-  let slope = 0;
-  let square = 0;
-
-  cuts.forEach((c, i) => {
-    const t = i / n - 0.5;
-
-    slope += t * (c.mid - mean);
-    square += t * t;
-  });
+    return { x: px, z: pz, low: ground(px + dz * 0.3, pz - dx * 0.3) - SINK, high: foot(row, x, z) - TOP_GAP };
+  };
+  const image = texture.image as { width: number; height: number };
+  const middle = cut(0);
+  // o comprimento mantém a proporção da imagem na altura do muro
+  const length = (((middle.high - middle.low) / (BOTTOM - TOP)) * image.width) / image.height;
+  const n = Math.round(length / STEP);
+  const cuts = Array.from({ length: n + 1 }, (_, i) => cut((i / n - 0.5) * length));
   const P: number[] = [];
   const U: number[] = [];
   const I: number[] = [];
 
   cuts.forEach((c, i) => {
-    const y = mean + (slope / square) * (i / n - 0.5);
-
-    P.push(c.x, y - height / 2, c.z, c.x, y + height / 2, c.z);
+    P.push(c.x, c.low, c.z, c.x, c.high, c.z);
     // quem olha da grama vê a linha andar da direita para a esquerda
-    U.push(1 - i / n, 0, 1 - i / n, 1);
+    U.push(1 - i / n, 1 - BOTTOM, 1 - i / n, 1 - TOP);
     if (i) I.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1);
   });
   const geo = new BufferGeometry();
