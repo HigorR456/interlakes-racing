@@ -698,6 +698,9 @@ def make_barriers(track_png):
     base de concreto que desce até o chão."""
     sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
     walls = json.load(open('src/barriers.json'))['walls'] + json.load(open('src/pit.json'))['walls']
+    # as linhas que viraram barreiras coloridas (src/Blocks.ts) não entram neste modelo
+    replaced = {x['wall'] for row in json.load(open('src/blocks.json'))['rows'] for x in row['lines']}
+    walls = [w for i, w in enumerate(walls) if i not in replaced]
     # perfil: (deslocamento lateral, altura acima da grama, uv em pixels); a base fica um pouco abaixo
     prof = [(-0.25, -0.1, (304, 499)), (-0.15, 0.75, (304, 397)), (0.15, 0.75, (304, 397)), (0.25, -0.1, (304, 499))]
     gray = (GRAY[0] / 512, GRAY[1] / 512)

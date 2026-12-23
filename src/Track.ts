@@ -2,6 +2,8 @@ import type { BufferGeometry, Mesh, Object3D } from 'three';
 import { Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
+import { BLOCK_HALF, type BlockRow, buildBlocks } from './Blocks';
+import blockData from './blocks.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
 import { buildFence } from './Fences';
@@ -561,6 +563,204 @@ function fencePath(placed: PlacedPiece[]): [number, number][] {
   return path;
 }
 
+/** Barreira cujo trecho reto comprido tem pista dos dois lados: ali a colisão tem a espessura dos blocos coloridos. */
+const SHARED_WALL = 2;
+
+interface BlockRowData {
+  colors: string;
+  lines: { wall: number; reverse?: boolean }[];
+  to?: [number, number];
+  side: number | [number, number, number][];
+  /** Quanto a fileira começa depois do início e pode passar do fim da linha (unidades do modelo). */
+  skip?: number;
+  extend?: number;
+}
+
+/** Trecho do muro da própria pista trocado por barreiras coloridas (distância desde a largada). */
+interface HiddenWall {
+  side: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Linhas das barreiras coloridas (src/blocks.json): as barreiras de escape de cada fileira, ligadas
+ * pelo muro da própria pista, e os trechos desse muro que deixam de ser desenhados.
+ */
+function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWall[] } {
+  const samples = sampleCenterline(placed, 0.25);
+  const hidden: HiddenWall[] = [];
+  type P = [number, number];
+
+  /** Caminho pelo meio do muro da pista de `a` até `b`, os dois encostados nele. */
+  const alongRoad = (a: P, b: P): P[] => {
+    const closest = (p: P): number => {
+      let best = 0;
+      let min = Infinity;
+
+      samples.forEach((s, i) => {
+        const d = Math.hypot(s.x - p[0], s.z - p[1]);
+
+        if (d < min) {
+          min = d;
+          best = i;
+        }
+      });
+
+      return best;
+    };
+    const i = closest(a);
+    const j = closest(b);
+    const [lx, lz] = lat(samples[i].yaw);
+    const side = (a[0] - samples[i].x) * lx + (a[1] - samples[i].z) * lz > 0 ? 1 : -1;
+    const out: P[] = [];
+    const step = i < j ? 1 : -1;
+
+    for (let k = i + 2 * step; (j - k) * step > 2; k += step) {
+      const [nx, nz] = lat(samples[k].yaw);
+
+      out.push([samples[k].x + side * nx * WALL_CENTER, samples[k].z + side * nz * WALL_CENTER]);
+    }
+    hidden.push({ side, from: samples[Math.min(i, j)].s!, to: samples[Math.max(i, j)].s! });
+
+    return out;
+  };
+
+  const rows = (blockData.rows as unknown as BlockRowData[]).map(({ colors, lines, to, side, skip = 0, extend = 1.2 }): BlockRow => {
+    const line: P[] = [];
+
+    for (const { wall, reverse } of lines) {
+      const pts = ESCAPE_WALLS[wall].map(([x, z]): P => [x, z]);
+
+      if (reverse) pts.reverse();
+      if (line.length) {
+        const end = line[line.length - 1];
+
+        if (Math.hypot(end[0] - pts[0][0], end[1] - pts[0][1]) > 1) line.push(...alongRoad(end, pts[0]));
+        else pts.shift();
+      }
+      line.push(...pts);
+    }
+    if (to) line.push(...alongRoad(line[line.length - 1], to), to);
+
+    // um pouco além do fim, para a última peça inteira não deixar um buraco na emenda
+    const [px, pz] = line[line.length - 2];
+    const [ex, ez] = line[line.length - 1];
+    const d = Math.hypot(ex - px, ez - pz);
+
+    line.push([ex + ((ex - px) / d) * extend, ez + ((ez - pz) / d) * extend]);
+    for (let left = skip; left > 0; ) {
+      const [ax, az] = line[0];
+      const [bx, bz] = line[1];
+      const len = Math.hypot(bx - ax, bz - az);
+
+      if (len > left) line[0] = [ax + ((bx - ax) * left) / len, az + ((bz - az) * left) / len];
+      else line.shift();
+      left -= len;
+    }
+    if (typeof side === 'number') return { colors, line, side: () => side };
+
+    // lado que muda no caminho: passa de um valor ao outro entre os pontos dados
+    const lengths = [0];
+
+    for (let i = 1; i < line.length; i++) lengths.push(lengths[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+    const where = (p: P): number => {
+      let best = Infinity;
+      let at = 0;
+
+      for (let i = 1; i < line.length; i++) {
+        const [ax, az] = line[i - 1];
+        const len = lengths[i] - lengths[i - 1] || 1e-9;
+        const ux = (line[i][0] - ax) / len;
+        const uz = (line[i][1] - az) / len;
+        const t = Math.max(0, Math.min(len, (p[0] - ax) * ux + (p[1] - az) * uz));
+        const off = Math.hypot(p[0] - ax - ux * t, p[1] - az - uz * t);
+
+        if (off < best) {
+          best = off;
+          at = lengths[i - 1] + t;
+        }
+      }
+
+      return at;
+    };
+    const marks = side.map(([x, z, v]) => ({ at: where([x, z]), v }));
+
+    return {
+      colors,
+      line,
+      side: (p) => {
+        const s = where(p);
+        const n = marks.findIndex((m) => m.at > s);
+
+        if (n === 0) return marks[0].v;
+        if (n < 0) return marks[marks.length - 1].v;
+        const a = marks[n - 1];
+        const b = marks[n];
+
+        return a.v + ((b.v - a.v) * (s - a.at)) / (b.at - a.at);
+      },
+    };
+  });
+
+  return { rows, hidden };
+}
+
+/** Tira do desenho o muro de um lado da peça (como strip_walls em tools/make_assets.py); a colisão continua. */
+function hideWall(root: Object3D, p: PlacedPiece, side: number): void {
+  const WALL_IN = 4.49;
+
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+
+    if (!mesh.isMesh || !mesh.geometry.index) return;
+    const geo = mesh.geometry.clone();
+    const pos = geo.attributes.position;
+    const lateral = (i: number): number => {
+      if (p.kind !== 'curve') return pos.getX(i);
+
+      return p.sign * (p.radius - Math.hypot(pos.getX(i) - p.sign * p.radius, pos.getZ(i)));
+    };
+    const old = geo.index!;
+    const keep: number[] = [];
+
+    for (let t = 0; t < old.count; t += 3) {
+      const tri = [old.getX(t), old.getX(t + 1), old.getX(t + 2)];
+
+      if (!tri.every((i) => side * lateral(i) >= WALL_IN)) keep.push(...tri);
+    }
+    geo.setIndex(keep);
+    mesh.geometry = geo;
+  });
+}
+
+/** Muro entre a reta da largada e os boxes, onde também vai cerca (do lado dos boxes): x e z das pontas. */
+const PIT_FENCE = { from: [46.5, 107.6], to: [61.7, 176.5] };
+
+/** Meio desse muro, percorrido com os boxes à esquerda. */
+function pitFencePath(placed: PlacedPiece[]): [number, number][] {
+  const line = sampleCenterline(placed, 0.5).map((s): [number, number] => {
+    const [lx, lz] = lat(s.yaw);
+
+    return [s.x + lx * WALL_CENTER, s.z + lz * WALL_CENTER];
+  });
+  const closest = ([x, z]: number[]): number => {
+    let best = 0;
+
+    line.forEach((p, i) => {
+      if (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(line[best][0] - x, line[best][1] - z)) best = i;
+    });
+
+    return best;
+  };
+  const path: [number, number][] = [];
+  const end = closest(PIT_FENCE.to);
+
+  for (let i = closest(PIT_FENCE.from); i !== end; i = (i + 1) % line.length) path.push(line[i]);
+
+  return path;
+}
+
 export function buildTrack(parent: Object3D, sources: Record<string, Object3D>): BuiltTrack {
   const trackGroup = new Group();
 
@@ -574,6 +774,13 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
   if (gap > 0.05) console.warn(`A pista não fecha: sobra ${gap.toFixed(3)} unidades entre o fim e a largada.`);
 
   const bent = new Map<string, BufferGeometry>();
+  const blocks = blockRows(placed);
+
+  const hideReplaced = (m: Object3D, p: PlacedPiece): void => {
+    const mid = p.s0 + p.length / 2;
+
+    for (const h of blocks.hidden) if (h.from <= mid && mid <= h.to) hideWall(m, p, h.side);
+  };
 
   for (const p of placed) {
     // cada rampa é um modelo só, colocado na entrada da primeira peça dela
@@ -590,12 +797,14 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
       const m = placeModel(source, trackGroup, p.x, 0.5, p.z, p.yaw);
 
       if (!p.ramp) bendModule(m, p, bent);
+      hideReplaced(m, p);
     } else {
       // reta e largada têm o centro na origem do modelo
       const [fx, fz] = fwd(p.yaw);
       const m = placeModel(source, trackGroup, p.x + (fx * p.length) / 2, 0.5, p.z + (fz * p.length) / 2, p.yaw);
 
       if (p.kind === 'straight') m.scale.z = p.length / PIECE_LEN;
+      hideReplaced(m, p);
     }
   }
 
@@ -720,6 +929,9 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   trackGroup.add(stands.group);
   if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed), (x, z) => 0.5 - PLATEAU_SINK + ground(x, z)));
+  // entre a reta e os boxes o piso é o do elevado, e a pista dos boxes passa rente: a cerca fica colada no muro
+  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, pitFencePath(placed), () => 0.5 + ELEV, 0.36));
+  trackGroup.add(buildBlocks(sources, blocks.rows, (x, z) => 0.5 + terrainHeight(x, z)));
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];
@@ -919,7 +1131,6 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
   const DECK_HALF_W = 5;
   const OVERLAP = 0.06;
 
-  const hThick = WALL_HALF_THICK * S;
   const groundY = 0.5 * S - 0.5;
 
   const walls: WallSpec[] = [];
@@ -930,7 +1141,7 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
    * bastante para cobrir a curvinha do chão no meio: uma caixa por trecho, como no chão plano. Com
    * várias caixas curtas, raspar no muro tocava o som de batida a cada caixa.
    */
-  const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean | number): void => {
+  const wall = (x: number, z: number, yaw: number, halfLen: number, tall: boolean | number, hThick = WALL_HALF_THICK * S): void => {
     const extra = typeof tall === 'number' ? tall : tall ? ELEV : 0;
     const [fx, fz] = fwd(yaw);
     const at = (c: number): number => terrainHeight(x + fx * c, z + fz * c);
@@ -1010,14 +1221,14 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
   }
 
   // barreiras das áreas de escape: uma caixa por trecho reto de cada linha
-  for (const line of ESCAPE_WALLS) {
+  for (const [index, line] of ESCAPE_WALLS.entries()) {
     for (let i = 1; i < line.length; i++) {
       const [ax, az, ah] = line[i - 1];
       const [bx, bz, bh] = line[i];
       const len = Math.hypot(bx - ax, bz - az);
 
       if (len < 1e-3) continue;
-      wall((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), len / 2 + OVERLAP, Math.max(ah, bh));
+      wall((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), len / 2 + OVERLAP, Math.max(ah, bh), index === SHARED_WALL && len > 40 ? BLOCK_HALF * S : undefined);
     }
   }
 
