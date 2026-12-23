@@ -1,12 +1,12 @@
 {
-  "comment": "Lagos em pixels do esboço; scale converte para unidades do modelo. Prédios já em unidades do modelo, fora do mapa: buildingModels tem o estilo (apartments ou hotel), o tamanho, os andares, a cor e o brilho próprio (glow, para a fachada na sombra não escurecer a cor) de cada modelo, buildingBase a altura da base deles (abaixo do ponto mais fundo do mapa) e buildings o centro e o giro (graus, horário visto de cima; com 0 a frente fica para +z) de cada um. Lido por src/Track.ts e tools/make_assets.py.",
+  "comment": "Lagos em pixels do esboço; scale converte para unidades do modelo. Prédios já em unidades do modelo, fora do mapa: buildingModels tem o estilo (tower ou hotel), o tamanho, os andares, a cor, a cor da moldura das janelas (frame, opcional) e o brilho próprio (glow, para a fachada na sombra não escurecer a cor) de cada modelo, buildingBase a altura da base deles (abaixo do ponto mais fundo do mapa) e buildings o centro e o giro (graus, horário visto de cima; com 0 a frente fica para +z) de cada um. Lido por src/Track.ts e tools/make_assets.py.",
   "scale": 0.22,
   "lakes": {
     "top": [[448, 302], [426, 296], [382, 258], [344, 210], [338, 171], [356, 146], [395, 134], [485, 138], [521, 150], [542, 170], [546, 206], [526, 241], [478, 286]],
     "right": [[631, 638], [547, 636], [513, 622], [490, 595], [498, 549], [530, 489], [572, 433], [621, 384], [647, 372], [714, 378], [730, 390], [736, 405], [722, 465], [710, 486], [692, 553], [662, 612]]
   },
   "buildingModels": {
-    "white": {"style": "apartments", "width": 21, "depth": 15, "floors": 10, "floorHeight": 3.84, "color": "#f5f5f5"},
+    "white": {"style": "tower", "width": 21, "depth": 17, "floors": 20, "floorHeight": 3, "color": "#a39e98", "frame": "#74716c"},
     "yellow": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#f2e0a0", "glow": 0.28},
     "orange": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#f2c6ad", "glow": 0.28},
     "pink": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#eebdde", "glow": 0.28}
