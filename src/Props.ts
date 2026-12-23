@@ -2,8 +2,6 @@ import type { Material, Mesh, Object3D } from 'three';
 import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh as ThreeMesh, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-import { BLOCK_HALF } from './Blocks';
-
 /**
  * Tendas, ambulâncias, tratores, câmeras de TV e placas em cima das barreiras, em unidades do modelo.
  * As posições vêm do print anotado. Ficam todos atrás das barreiras, onde o carro não chega: sem colisão.
@@ -112,20 +110,22 @@ const PROPS: PropKind[] = [
   },
 ];
 
-/** Fileiras de billboardLower em cima das barreiras: meio da fileira e quantas placas de cada lado. */
-const BARRIER_SIGNS: { at: [number, number]; count: number }[] = [
-  // entre a pista de cima e a do lago da direita
-  { at: [134.2, 58.7], count: 2 },
-  { at: [127.0, 68.3], count: 2 },
-  { at: [118.5, 77.8], count: 2 },
-  // entre a saída dos boxes e a curva de baixo
-  { at: [126.9, 168.4], count: 3 },
-  { at: [113.1, 173.0], count: 3 },
-  { at: [97.0, 177.9], count: 3 },
+/** Fileiras de billboardLower em cima das barreiras: meio da fileira, quantas placas e o lado (x, z) para onde olham. */
+const BARRIER_SIGNS: { at: [number, number]; count: number; face: [number, number] }[] = [
+  // entre a pista de cima e a do lago da direita: viradas para a direita do mapa
+  { at: [134.2, 58.7], count: 2, face: [1, 0] },
+  { at: [127.0, 68.3], count: 2, face: [1, 0] },
+  { at: [118.5, 77.8], count: 2, face: [1, 0] },
+  // entre a saída dos boxes e a curva de baixo: viradas para baixo
+  { at: [126.9, 168.4], count: 3, face: [0, 1] },
+  { at: [113.1, 173.0], count: 3, face: [0, 1] },
+  { at: [97.0, 177.9], count: 3, face: [0, 1] },
 ];
 const SIGN_SCALE = 0.7;
 /** Comprimento da placa no modelo. */
 const SIGN_LENGTH = 5;
+/** Fundo da placa no modelo, com as hastes. */
+const SIGN_DEPTH = 0.72;
 
 /** Quanto o pé entra no chão. */
 const SINK = 0.05;
@@ -161,7 +161,7 @@ export function buildProps(sources: Record<string, Object3D>, ground: (x: number
   group.userData.noTerrain = true;
 
   /** Junta uma cópia do modelo, posicionada por `place`; com `feet`, os vértices do pé descem até o chão. */
-  const add = (name: string, place: Matrix4, feet: boolean, skip: string[] = []): void => {
+  const add = (name: string, place: Matrix4, feet: boolean): void => {
     const source = sources[name];
 
     if (!source) {
@@ -173,7 +173,7 @@ export function buildProps(sources: Record<string, Object3D>, ground: (x: number
     source.traverse((o) => {
       const mesh = o as Mesh;
 
-      if (!mesh.isMesh || skip.includes((mesh.material as Material).name)) return;
+      if (!mesh.isMesh) return;
       const flat = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
       const { position, normal, uv } = flat.attributes;
       const geo = new BufferGeometry();
@@ -244,7 +244,17 @@ export function buildProps(sources: Record<string, Object3D>, ground: (x: number
     }
   }
 
-  for (const { at, count } of BARRIER_SIGNS) {
+  // as hastes, vistas de quina, vazavam em riscos por cima do anúncio: empurra essas faces para trás
+  sources.billboardLower?.traverse((o) => {
+    const material = (o as Mesh).material as Material | undefined;
+
+    if (material && ['grey', '_defaultMat'].includes(material.name)) {
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = 2;
+    }
+  });
+
+  for (const { at, count, face } of BARRIER_SIGNS) {
     const mid = barrierTop(at[0], at[1]);
     const L = SIGN_LENGTH * SIGN_SCALE;
     // emendas das placas, cada uma no meio da barreira
@@ -255,19 +265,17 @@ export function buildProps(sources: Record<string, Object3D>, ground: (x: number
       return new Vector3(p.x, p.y, p.z);
     });
 
+    // a frente (-Z do modelo) fica à direita de quem vai do começo ao fim da fileira
+    if (mid.dz * face[0] - mid.dx * face[1] > 0) ends.reverse();
     for (let i = 0; i < count; i++) {
-      // há pista dos dois lados: uma placa virada para cada um, rente à face da barreira
-      for (const [a, b] of [[ends[i], ends[i + 1]], [ends[i + 1], ends[i]]]) {
-        const along = new Vector3().subVectors(a, b).divideScalar(SIGN_LENGTH);
-        const out = new Vector3(-along.z, 0, along.x).setLength(SIGN_SCALE);
-        // o modelo vai de x = 0 a -5, com a frente em z = 0, olhando para -Z
-        const place = new Matrix4()
-          .makeBasis(along, new Vector3(0, SIGN_SCALE, 0), out)
-          .setPosition(a.clone().addScaledVector(out, -BLOCK_HALF / SIGN_SCALE));
+      const along = new Vector3().subVectors(ends[i], ends[i + 1]).divideScalar(SIGN_LENGTH);
+      const out = new Vector3(-along.z, 0, along.x).setLength(SIGN_SCALE);
+      // o modelo vai de x = 0 a -5, com a frente em z = 0; fica centrado na barreira
+      const place = new Matrix4()
+        .makeBasis(along, new Vector3(0, SIGN_SCALE, 0), out)
+        .setPosition(ends[i].clone().addScaledVector(out, -SIGN_DEPTH / 2));
 
-        // as hastes ficam escondidas entre as duas placas e, vistas de quina, vazavam por cima do anúncio
-        add('billboardLower', place, false, ['grey', '_defaultMat']);
-      }
+      add('billboardLower', place, false);
     }
   }
 

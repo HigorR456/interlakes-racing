@@ -176,7 +176,7 @@ A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras
 
 ### Tendas, veículos parados, câmeras e placas nas barreiras
 
-Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posição do meio, para onde a frente olha (graus, 0 = +Z, 90 = +X) e, onde o espaço é apertado, uma escala menor. Tendas e câmeras ficam retas, com os pés esticados até o chão; ambulâncias e tratores inclinam com o relevo. As árvores em cima e na frente deles são retiradas. Estão todos atrás das barreiras, onde o carro não chega, e não têm colisão. As fileiras de `billboardLower` se encaixam na barreira mais perto do ponto dado, com uma placa virada para cada lado, porque há pista dos dois.
+Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posição do meio, para onde a frente olha (graus, 0 = +Z, 90 = +X) e, onde o espaço é apertado, uma escala menor. Tendas e câmeras ficam retas, com os pés esticados até o chão; ambulâncias e tratores inclinam com o relevo. As árvores em cima e na frente deles são retiradas. Estão todos atrás das barreiras, onde o carro não chega, e não têm colisão. As fileiras de `billboardLower` se encaixam na barreira mais perto do ponto dado, viradas para o lado `face`: as de cima para a direita do mapa, as de baixo para baixo.
 
 ### Barreiras coloridas
 
