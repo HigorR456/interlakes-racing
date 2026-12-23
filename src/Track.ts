@@ -10,7 +10,7 @@ import { buildFence } from './Fences';
 import { type BarrierTop, buildProps, propBlocksTree } from './Props';
 import scenery from './scenery.json';
 import { buildStands } from './Stands';
-import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
+import { applyTerrain, terrainHeight } from './Terrain';
 import trackData from './track.json';
 import { plantTrees, type TreeSpot } from './Trees';
 import { buildWallLogo } from './WallLogo';
@@ -1000,13 +1000,6 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
     m.scale.setScalar(PIT.billboards.scale);
     m.userData.noTerrain = true;
-  }
-
-  for (const name of Object.keys(scenery.lakes)) {
-    const source = sources[`decoration-lake-${name}`];
-
-    // a água fica plana, na altura dela no fundo da baixada (o relevo não entorta o lago)
-    if (source) placeModel(source, trackGroup, 0, 0.5 + (LAKE_LEVELS[name] ?? 0), 0, 0).userData.noTerrain = true;
   }
 
   // Prédios fora do mapa, com a base abaixo do ponto mais fundo dele: parecem mais baixos e distantes.

@@ -27,8 +27,8 @@ Como funciona
   5. Lagos: a água fica toda dentro da parte mais baixa, na altura do chão mais baixo em volta dele
      (SHORE_LOOK). Nada em volta fica abaixo dela, e o barranco mais alto é escavado para subir no
      máximo MAX_SLOPE a partir de uma faixa plana (SHORE_FLAT); depois, outro borrão leve.
-  6. A margem fica plana na altura da água, e embaixo dela o fundo afunda um pouco mais. A altura
-     da água de cada lago vai em "lakes".
+  6. A margem fica plana e, dentro do contorno (arredondado) do lago, o fundo afunda LAKE_DIP. A
+     altura da margem de cada lago vai em "lakes"; a água fica um pouco abaixo (src/Water.ts).
 
 Saídas
   - src/terrain.json, lido por src/Track.ts: x = x0 + ix * step, z = z0 + iz * step, alturas
@@ -61,7 +61,8 @@ SHORE_LOOK = 6.0  # a água fica na altura do chão mais baixo até essa distân
 SHORE_ROUND = 2.0  # arredondamento depois de escavar os lagos
 SHORE_SOFT = 1.5  # arredonda a quina onde o barranco escavado encontra o relevo (altura)
 SHORE_FLAT = 2.5  # faixa plana, na altura da água, em volta de cada lago
-LAKE_DIP = 0.8  # quanto o fundo do lago fica abaixo da água
+LAKE_DIP = 1.3  # quanto o fundo do lago fica abaixo da margem
+LAKE_BANK = 5.0  # distância do contorno até o fundo plano (o barranco é mais íngreme na beira)
 
 
 def blur(a, sigma):
@@ -115,6 +116,17 @@ def signed_dist(X, Z, poly):
         t = np.clip(((X - xa) * dx + (Z - za) * dz) / (dx * dx + dz * dz or 1), 0, 1)
         best = np.minimum(best, np.hypot(X - (xa + dx * t), Z - (za + dz * t)))
     return np.where(inside, -best, best)
+
+
+def chaikin(pts, rounds=3):
+    """Arredonda um polígono fechado."""
+    for _ in range(rounds):
+        out = []
+        for i in range(len(pts)):
+            (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % len(pts)]
+            out += [(0.75 * x0 + 0.25 * x1, 0.75 * z0 + 0.25 * z1), (0.25 * x0 + 0.75 * x1, 0.25 * z0 + 0.75 * z1)]
+        pts = out
+    return pts
 
 
 def min_dist(X, Z, pts):
@@ -198,24 +210,26 @@ def main():
     scenery = json.load(open('src/scenery.json'))
     S = scenery['scale']
     lakes = {}
+    floors = {}  # distância ao contorno arredondado, que dá a linha da água
     for name, poly in scenery['lakes'].items():
         d = signed_dist(X, Z, [(x * S, z * S) for x, z in poly])
         lakes[name] = d
+        floors[name] = signed_dist(X, Z, chaikin([(x * S, z * S) for x, z in poly]))
         level = float(F[(d >= 0) & (d < SHORE_LOOK)].min())
         cone = level + MAX_SLOPE * np.maximum(0, d - SHORE_FLAT)
         F = F + keep * (smooth_min(F, cone, SHORE_SOFT) - F)
         F = F + (1 - smoothstep(SHORE_LOOK, 2 * SHORE_LOOK, d)) * np.maximum(0, level - F)
     F = blur(F, SHORE_ROUND / STEP)
 
-    # 6) a margem fica plana na altura da água e, embaixo dela, o fundo um pouco mais baixo
+    # 6) a margem fica plana e, dentro do contorno, o fundo desce
     levels = {}
     for name, d in lakes.items():
         level = float(F[(d >= 0) & (d < SHORE_LOOK)].min())
         F = F + (1 - smoothstep(SHORE_LOOK, 2 * SHORE_LOOK, d)) * np.maximum(0, level - F)
         flat = 1 - smoothstep(SHORE_FLAT, SHORE_FLAT + 2, d)
-        F = F * (1 - flat) + level * flat - LAKE_DIP * smoothstep(0, 3, -d)
+        F = F * (1 - flat) + level * flat - LAKE_DIP * (1 - (1 - np.clip(-floors[name] / LAKE_BANK, 0, 1)) ** 2)
         levels[name] = round(level, 3)
-        print(f'// lago {name}: água a {level:.2f}')
+        print(f'// lago {name}: margem a {level:.2f}')
 
     # conferência: inclinação ao longo da pista (subida/descida e de lado, na beira do asfalto)
     def at(x, z):
@@ -243,7 +257,7 @@ def main():
     out = {
         'comment': 'Gerado por tools/design_terrain.py. Lido por src/Track.ts. Relevo do chão (depressão em volta dos '
                    'lagos): altura (unidades do modelo) em x = x0 + ix * step, z = z0 + iz * step; h[iz][ix]. '
-                   'lakes: altura da água de cada lago. Fora da grade o chão fica na altura 0.',
+                   'lakes: altura da margem de cada lago. Fora da grade o chão fica na altura 0.',
         'x0': float(xs[c0]), 'z0': float(zs[r0]), 'step': STEP,
         'lakes': levels,
         'h': [[round(float(v), 3) for v in row] for row in F],

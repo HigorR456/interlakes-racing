@@ -46,6 +46,7 @@ import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
 import { Vehicle } from './Vehicle';
+import { Water } from './Water';
 
 // Intensidades ajustadas para o visual ficar igual ao da versão PixiJS 3D
 // (lá eram céu 1 e sol 2, numa escala sem a divisão por π que o Three.js faz).
@@ -222,6 +223,12 @@ const groundOuter = {
   }
 }
 
+// -- Água dos lagos --
+
+const water = new Water(renderer, GROUND_Y);
+
+scene.add(water.mesh);
+
 // -- Track (já montada acima, junto das luzes) --
 
 const followCamera = new ChaseCamera(camera, track.walls);
@@ -392,6 +399,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  water.resize(renderer);
 });
 
 // -- Tick --
@@ -422,6 +430,7 @@ function frame(dt: number): void {
 
   driftMarks.update(dt, vehicle);
   particles.update(dt, vehicle);
+  water.update(dt);
   audio.update(dt, vehicle.linearSpeed / vehicle.config.MAX_SPEED, input.z, vehicle.driftIntensity);
 
   const hasInput = input.touchActive || Math.abs(input.x) > 0.05 || Math.abs(input.z) > 0.05;
@@ -445,4 +454,4 @@ renderer.setAnimationLoop((now) => {
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame, water };
