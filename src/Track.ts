@@ -1,4 +1,4 @@
-import type { BufferGeometry, Mesh, Object3D } from 'three';
+import type { BufferGeometry, Mesh, Object3D, Texture } from 'three';
 import { Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
@@ -13,6 +13,7 @@ import { buildStands } from './Stands';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
 import trackData from './track.json';
 import { plantTrees, type TreeSpot } from './Trees';
+import { buildWallLogo } from './WallLogo';
 
 // Interruptor de teste: false remove as árvores (usado para investigar as sombras).
 const SHOW_TREES = true;
@@ -914,7 +915,7 @@ function pitFencePath(placed: PlacedPiece[]): [number, number][] {
   return path;
 }
 
-export function buildTrack(parent: Object3D, sources: Record<string, Object3D>): BuiltTrack {
+export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, logo: Texture): BuiltTrack {
   const trackGroup = new Group();
 
   trackGroup.scale.set(GRID_SCALE, GRID_SCALE, GRID_SCALE);
@@ -1086,6 +1087,16 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   // tendas, ambulâncias, tratores, câmeras e as placas em cima das barreiras
   trackGroup.add(buildProps(sources, (x, z) => 0.5 - PLATEAU_SINK + terrainHeight(x, z) + raisedGround(x, z), barrierTop(blocks.rows)));
+
+  // o logo no muro da rampa
+  trackGroup.add(
+    buildWallLogo(
+      logo,
+      blocks.rows,
+      (row, x, z) => 0.5 + terrainHeight(x, z) + row.height([x, z]),
+      (x, z) => 0.5 + terrainHeight(x, z) + raisedGround(x, z),
+    ),
+  );
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];

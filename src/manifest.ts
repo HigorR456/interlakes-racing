@@ -35,9 +35,9 @@ export async function loadModel(name: string): Promise<Group> {
   return (await gltf.loadAsync(url(name + '.glb'))).scene;
 }
 
-/** Carrega `assets/<nome>.png` como textura sRGB. */
-export async function loadTexture(name: string): Promise<Texture> {
-  const blob = await (await fetch(url(name + '.png'))).blob();
+/** Carrega `assets/<nome>.png` (ou outra extensão) como textura sRGB. */
+export async function loadTexture(name: string, ext = 'png'): Promise<Texture> {
+  const blob = await (await fetch(url(`${name}.${ext}`))).blob();
   const texture = new ThreeTexture(await createImageBitmap(blob, { imageOrientation: 'flipY' }));
 
   texture.colorSpace = SRGBColorSpace;

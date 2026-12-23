@@ -64,7 +64,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 document.body.appendChild(renderer.domElement);
 
-const [smokeTexture, skyTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), loadSky(SKIES[0]), ...modelNames.map((key) => loadModel(key))]);
+const [smokeTexture, logoTexture, skyTexture, ...sourceList] = await Promise.all([loadTexture('smoke'), loadTexture('wall-logo', 'webp'), loadSky(SKIES[0]), ...modelNames.map((key) => loadModel(key))]);
 
 const sources: Record<string, Object3D> = Object.create(null);
 
@@ -92,7 +92,7 @@ const camera = new PerspectiveCamera(58, window.innerWidth / window.innerHeight,
 
 // -- Track --
 
-const track = buildTrack(scene, sources);
+const track = buildTrack(scene, sources, logoTexture);
 
 const trackW = track.bounds.maxX - track.bounds.minX;
 const trackD = track.bounds.maxZ - track.bounds.minZ;

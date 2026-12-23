@@ -49,6 +49,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
 | `src/Stands.ts` | Arquibancadas, prédio ao lado delas e placas de publicidade em volta da pista |
 | `src/Props.ts` | Tendas, ambulâncias, tratores, câmeras de TV e placas em cima das barreiras |
+| `src/WallLogo.ts` | Logo do jogo no muro da rampa que sobe para a reta principal (`assets/textures/wall-logo.webp`) |
 | `src/Fences.ts` | Cerca atrás das barreiras de fora do circuito e no meio da barreira em frente aos boxes |
 | `src/Blocks.ts` | Barreiras coloridas (`barrierWall`), com as fileiras em `src/blocks.json` |
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
