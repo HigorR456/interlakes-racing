@@ -14,10 +14,9 @@ Saídas em assets/ (models/track, models/decoration, textures):
   track-straight-open-{l|r|lr}.glb, track-curve-r{R}-{l|r}-open-{l|r|lr}.glb
                                 peças sem o muro da esquerda (l), da direita (r) ou dos dois (lr),
                                 para as áreas de escape de src/barriers.json (só as que a pista usa)
-  track-barriers.glb            barreiras das áreas de escape (src/barriers.json)
   track-kerbs.glb               zebras (src/barriers.json)
   track-marks.glb               grid da largada e linhas de entrada e saída dos boxes
-  track-pit.glb                 pista dos boxes e pátio (src/pit.json); as barreiras deles vão em track-barriers.glb
+  track-pit.glb                 pista dos boxes e pátio (src/pit.json)
   decoration-pit-terrain.glb    chão elevado em volta dos boxes
   decoration-escape-terrain.glb grama das áreas de escape que sobe junto com a rampa
   decoration-lake-top.glb       lago de cima (contorno tirado do esboço)
@@ -692,83 +691,6 @@ def make_open_pieces(track_png):
             write_glb(A + 'models/track/' + f'{key}-open-{v}.glb', out, track_png, sampler=sampler)
 
 
-def make_barriers(track_png):
-    """Barreiras das áreas de escape: o perfil do muro da pista (meia largura 0,25, altura 0,75) ao
-    longo de cada linha. Onde a grama ao lado sobe com a rampa (altura h), o muro fica sobre uma
-    base de concreto que desce até o chão."""
-    sampler = read_glb(A + 'models/track/' + 'track-straight.glb')['sampler']
-    walls = json.load(open('src/barriers.json'))['walls'] + json.load(open('src/pit.json'))['walls']
-    # as linhas que viraram barreiras coloridas (src/Blocks.ts) não entram neste modelo
-    replaced = {x['wall'] for row in json.load(open('src/blocks.json'))['rows'] for x in row['lines']}
-    walls = [w for i, w in enumerate(walls) if i not in replaced]
-    # perfil: (deslocamento lateral, altura acima da grama, uv em pixels); a base fica um pouco abaixo
-    prof = [(-0.25, -0.1, (304, 499)), (-0.15, 0.75, (304, 397)), (0.15, 0.75, (304, 397)), (0.25, -0.1, (304, 499))]
-    gray = (GRAY[0] / 512, GRAY[1] / 512)
-    out = Mesh()
-    for line in walls:
-        pts = [(p[0], p[1]) for p in line]
-        hs = [p[2] if len(p) > 2 else 0.0 for p in line]
-        n = len(pts)
-        dirs = []
-        for a, b in zip(pts, pts[1:]):
-            dx, dz = b[0] - a[0], b[1] - a[1]
-            d = math.hypot(dx, dz) or 1e-9
-            dirs.append((dx / d, dz / d))
-        # lado (+X local da linha) em cada vértice, com esquadria nas dobras
-        sides = []
-        for i in range(n):
-            d0 = dirs[max(0, i - 1)]
-            d1 = dirs[min(len(dirs) - 1, i)]
-            l0, l1 = (d0[1], -d0[0]), (d1[1], -d1[0])
-            mx, mz = l0[0] + l1[0], l0[1] + l1[1]
-            ml = math.hypot(mx, mz) or 1e-9
-            mx, mz = mx / ml, mz / ml
-            k = 1 / max(0.5, mx * l1[0] + mz * l1[1])
-            sides.append((mx * k, mz * k))
-        for i in range(n - 1):
-            (ax, az), (bx, bz) = pts[i], pts[i + 1]
-            ha, hb = hs[i], hs[i + 1]
-            sa, sb = sides[i], sides[i + 1]
-            lx, lz = dirs[i][1], -dirs[i][0]
-            for (o0, y0, u0), (o1, y1, u1) in zip(prof, prof[1:]):
-                # normal da face: perpendicular ao trecho do perfil
-                ny, nl = o1 - o0, -(y1 - y0)
-                nn = math.hypot(ny, nl)
-                nrm = (lx * nl / nn, ny / nn, lz * nl / nn)
-                p = [(ax + sa[0] * o0, y0 + ha, az + sa[1] * o0), (bx + sb[0] * o0, y0 + hb, bz + sb[1] * o0),
-                     (bx + sb[0] * o1, y1 + hb, bz + sb[1] * o1), (ax + sa[0] * o1, y1 + ha, az + sa[1] * o1)]
-                uv = [(u0[0] / 512, u0[1] / 512), (u0[0] / 512, u0[1] / 512),
-                      (u1[0] / 512, u1[1] / 512), (u1[0] / 512, u1[1] / 512)]
-                out.quad(*p, nrm, uv)
-            if max(ha, hb) > 0.02:
-                # base de concreto dos dois lados, do chão até o pé do muro, um pouco mais larga que
-                # ele: esconde a borda da grama, que vai até o meio da barreira
-                for o in (-0.5, 0.5):
-                    sg = 1 if o > 0 else -1
-                    out.quad((ax + sa[0] * o, -0.1, az + sa[1] * o), (bx + sb[0] * o, -0.1, bz + sb[1] * o),
-                             (bx + sb[0] * o, hb - 0.1, bz + sb[1] * o), (ax + sa[0] * o, ha - 0.1, az + sa[1] * o),
-                             (lx * sg, 0.0, lz * sg), gray)
-                    o2 = 0.25 * sg
-                    out.quad((ax + sa[0] * o, ha - 0.1, az + sa[1] * o), (bx + sb[0] * o, hb - 0.1, bz + sb[1] * o),
-                             (bx + sb[0] * o2, hb - 0.1, bz + sb[1] * o2), (ax + sa[0] * o2, ha - 0.1, az + sa[1] * o2),
-                             (0.0, 1.0, 0.0), gray)
-        # tampas nas pontas
-        for i, sgn in ((0, -1), (n - 1, 1)):
-            (x, z), (sx, sz), h = pts[i], sides[i], hs[i]
-            d = dirs[0] if i == 0 else dirs[-1]
-            nrm = (d[0] * sgn, 0.0, d[1] * sgn)
-            ring = [(x + sx * o, y + h, z + sz * o) for o, y, _ in prof]
-            quads = [ring]
-            if h > 0.02:
-                quads.append([(x - sx * 0.5, -0.1, z - sz * 0.5), (x - sx * 0.5, h - 0.1, z - sz * 0.5),
-                              (x + sx * 0.5, h - 0.1, z + sz * 0.5), (x + sx * 0.5, -0.1, z + sz * 0.5)])
-            for q in quads:
-                if sgn < 0:
-                    q = q[::-1]
-                out.quad(q[0], q[1], q[2], q[3], nrm, gray)
-    write_glb(A + 'models/track/' + 'track-barriers.glb', out, track_png, sampler=sampler)
-
-
 def make_kerbs(track_png):
     """Zebras de src/barriers.json ('kerbs'): faixas listradas (branco, amarelo e verde) do lado de fora da
     beira do asfalto, num modelo só em coordenadas absolutas (como as barreiras).
@@ -1293,7 +1215,6 @@ if __name__ == '__main__':
     make_curves(track_png)
     make_ramps(track_png)
     make_open_pieces(track_png)
-    make_barriers(track_png)
     make_kerbs(track_png)
     make_pit(track_png)
     make_marks(track_png)

@@ -15,7 +15,7 @@ LENGTH, HEIGHT = 10.0, 5.0
 POST = 0.26  # lado da haste (eram 0,345, e as de dois painéis vizinhos somavam 0,69 x 0,345)
 # repetições da rede por unidade, como no modelo original
 NET_U, NET_V = 3.95 / 9.31, 2.12 / 5.0
-# gradiente do muro em colormap-track.png (como em make_barriers, em make_assets.py)
+# gradiente do muro em colormap-track.png (o do muro da pista)
 GRAD_X, GRAD_TOP, GRAD_BOTTOM = 304, 397, 499
 
 

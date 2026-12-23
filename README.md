@@ -125,7 +125,7 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 | Campo | O que é |
 |---|---|
 | `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Não vale para a largada nem, no elevado, fora da entrada dos boxes |
-| `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (modelo `track-barriers`, mesmo perfil do muro da pista, sobre uma base de concreto onde a grama está elevada) |
+| `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (desenhadas com blocos, veja Barreiras coloridas) |
 | `kerbs` | zebras: `side`, trecho `from`/`to`, largura `width` para fora da beira do asfalto (`edge`) e comprimento do afinamento no começo e no fim (`taperIn`/`taperOut`, a mesma curva com que a barreira se afasta); vira o modelo `track-kerbs` |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
 | `terrain` | altura da grama das áreas de escape junto às rampas e ao elevado (grade de 0,5 unidade); vira o modelo `decoration-escape-terrain` e um piso de colisão |
@@ -174,7 +174,7 @@ A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras
 
 ### Barreiras coloridas
 
-As fileiras ficam em `src/blocks.json` (cores, linhas de barreira que seguem e lado de fora). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Elas entram no lugar das barreiras cinza: as linhas usadas saem do modelo `track-barriers`, e o muro da própria pista deixa de ser desenhado nesses trechos (numa reta, só na parte trocada). A colisão continua a mesma.
+Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo. O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
 
 ### Ferramentas
 
@@ -182,7 +182,7 @@ As fileiras ficam em `src/blocks.json` (cores, linhas de barreira que seguem e l
 - `python3 tools/design_barriers.py [print.png ...]` (precisa do Pillow e do NumPy) grava `src/barriers.json` a partir dos prints anotados (e as zebras, de `tools/kerb_sketch.webp`) e `tools/escape_overlay.jpg` para conferir (azul: lado sem muro; branco: muros da pista; rosa: barreiras; vermelho: zebras; pontos: área de escape, mais claros onde a grama está elevada; laranja: chão elevado). Achar a posição de cada print leva cerca de um minuto; com `FIT_CACHE=arquivo.json` ela fica guardada entre uma rodada e outra. Rode depois do `design_track.py`.
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`), lagos e prédios. Os contornos dos lagos e o tamanho, a cor, a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo.
 
-- `python3 tools/make_blocks.py` (precisa do Pillow) gera os `barrierWall*` e `barrierBlock*` coloridos, com os gradientes de `COLORS` (das paletas ou definidos ali). Ao mudar as linhas em `src/blocks.json`, rode também o `make_assets.py`.
+- `python3 tools/make_blocks.py` (precisa do Pillow) gera os `barrierWall*` e `barrierBlock*` coloridos, com os padrões de `PATTERNS` e os gradientes de `COLORS`.
 - `python3 tools/make_fence.py` (precisa do Pillow) refaz o `fenceStraight.glb`: hastes quadradas de lado `POST`, com o gradiente de cinza das barreiras. A imagem da rede é a do modelo original.
 
 - `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo visto de cima, com o eixo da pista e uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.
