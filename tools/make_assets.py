@@ -291,16 +291,18 @@ def lift(dy):
 
 def make_finish(m):
     """Peça da largada: a linha de largada e o arco (redondo, fino, apoiado
-    no topo dos muros) em cima dela. Do modelo original ficam o piso e o muro; o grid vai em track-marks.glb."""
+    nas barreiras) em cima dela. Do modelo original ficam o piso e o muro; o grid vai em track-marks.glb."""
     out = Mesh()
     white = (WHITE[0] / 512, WHITE[1] / 512)
+    line_z = sum(FINISH_LINE) / 2
     keep = Mesh()
     keep.pos, keep.nor, keep.uv = m['pos'], m['nor'], m['uv']
     for t in range(0, len(m['idx']), 3):
         tri = m['idx'][t:t + 3]
         v = [m['pos'][i] for i in tri]
         arch = any(p[1] > 0.8 or abs(p[0]) > 5.01 for p in v) or \
-            (max(p[1] for p in v) > 0.8 and min(abs(p[0]) for p in v) > 4)
+            (max(p[1] for p in v) > 0.8 and min(abs(p[0]) for p in v) > 4) or \
+            all(abs(p[2] - line_z) < ARCH_DEPTH and abs(p[0]) > 4.4 for p in v)  # os pés, mais baixos que o muro
         marks = all(0.005 < p[1] < 0.05 and abs(p[0]) < 3 for p in v)
         if not arch and not marks:
             keep.idx += tri
@@ -308,8 +310,8 @@ def make_finish(m):
     y, (a, b) = 0.012, FINISH_LINE
     out.quad((-4.1, y, b), (4.1, y, b), (4.1, y, a), (-4.1, y, a), (0.0, 1.0, 0.0), white)
 
-    # arco: meio círculo com o centro na altura do topo do muro, da mesma espessura que ele (4,6 a 4,9)
-    r0, r1, base, z = 4.6, 4.9, 0.74, (a + b) / 2
+    # arco: meio círculo com os pés dentro das barreiras brancas dos dois lados (src/Blocks.ts)
+    r0, r1, base, z = 4.6, 4.9, 0.45, (a + b) / 2
     n, w, e = 48, ARCH_DEPTH / 2, 0.07
     section = [(r0, -w), (r0, w), (r1 - e, w), (r1, w - e), (r1, e - w), (r1 - e, -w)]  # (raio, z)
 
@@ -796,7 +798,7 @@ def make_pit(track_png):
     import sys
     sys.path.insert(0, 'tools')
     import numpy as np
-    from design_pit import HALF, Pit, terrain_fn, drop
+    from design_pit import HALF, Pit, terrain_fn
     pit = Pit(json.load(open('src/track.json')))
     terr = terrain_fn()
     out = Mesh()
@@ -808,7 +810,7 @@ def make_pit(track_png):
         """Faixa entre fileiras de pontos (x, z, s), da direita para a esquerda."""
         base = len(out.pos)
         flat = np.array([p for r in rows for p in r])
-        h = (ELEV - terr(flat[:, 0], flat[:, 1])) * (1 - drop(flat[:, 2], pit.bend0))
+        h = pit.height(flat[:, 2]) - terr(flat[:, 0], flat[:, 1]) * pit.level(flat[:, 2])
         for (x, z, _), y in zip(flat, h):
             out.pos.append((float(x), float(y), float(z)))
             out.nor.append((0.0, 1.0, 0.0))

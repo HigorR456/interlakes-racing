@@ -18,6 +18,7 @@ KIT = A + 'models/racing-kit/'
 # (de cima, de baixo)
 COLORS = {
     'concrete': ((84, 96, 122), (84, 96, 122)),  # base dos trechos elevados: a primeira faixa (BASE_U em src/Blocks.ts)
+    'grass': ((50, 130, 96), (50, 130, 96)),  # o piso que fecha as frestas ao lado dela (GRASS_U)
     'white': ('colormap', 368, 386, 510),
     'blue': ((26, 80, 172), (6, 26, 80)),
     'lightblue': ((112, 184, 244), (44, 112, 190)),

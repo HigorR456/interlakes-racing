@@ -139,7 +139,7 @@ As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve
 
 ### Boxes
 
-Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés em cima dos muros. Nela e no pátio o carro anda a no máximo 51,75% da velocidade máxima (`PIT_SPEED` em `src/Vehicle.ts`), 15% a mais que na grama. A área dos boxes está na altura da reta; depois da primeira curva a pista desce aos poucos (`DESCENT`) e segue o relevo.
+Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a principal tem 9). Ela sai de dentro do asfalto num S suave no começo da reta elevada, segue colada ao muro dela, passa pelos 7 boxes, vira à esquerda antes do bico de baixo e volta tangente à reta da direita. Tem barreira dos dois lados, menos na frente dos boxes; o arco da largada fica com os pés dentro das barreiras. Nela e no pátio o carro anda a no máximo 51,75% da velocidade máxima (`PIT_SPEED` em `src/Vehicle.ts`), 15% a mais que na grama. A área dos boxes está na altura da reta; depois da primeira curva a pista acompanha a altura da principal no ponto mais perto (`FALL_FROM` e `FALL_TO`), para ficar no nível da grama entre as duas, e segue o relevo.
 
 O prédio dos boxes é uma fileira de módulos do racing-kit, na ordem em que o carro passa: `pitsGarageClosed` com `pitsOfficeRoof` em cima, cinco `pitsGarage` com `pitsOffice`, e `pitsGarageCorner` com `pitsOffice` e o radar (`radarEquipment`) na laje. Atrás do 2º, do 4º e do 6º box há uma placa `billboard` virada para fora (`BILLBOARDS`). A ordem fica em `FIRST`, `MIDDLE` e `LAST` no `design_pit.py`, e as paredes que o carro não atravessa, em `SOLID`; nas garagens abertas dá para entrar.
 
@@ -174,7 +174,7 @@ A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras
 
 ### Barreiras coloridas
 
-Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo. O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
+Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo, sem passar para cima da zebra nem da grama (só a fileira com `lip` avança por baixo da beira do asfalto). Ao lado das áreas de escape os blocos descem até a grama (`restOnGrass` em `src/Track.ts`). O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
 
 ### Ferramentas
 

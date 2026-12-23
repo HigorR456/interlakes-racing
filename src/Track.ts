@@ -582,6 +582,8 @@ interface BlockRowData {
   /** Quanto a fileira começa depois do início e pode passar do fim da linha (unidades do modelo). */
   skip?: number;
   extend?: number;
+  /** A base de concreto avança por baixo da beira do asfalto (só onde não há grama nem zebra desse lado). */
+  lip?: boolean;
 }
 
 /** Trecho do muro da própria pista trocado por barreiras coloridas (distância desde a largada). */
@@ -598,6 +600,39 @@ function densify(line: [number, number, number][]): [number, number, number][] {
     const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25));
 
     return Array.from({ length: n }, (_, k) => a.map((v, c) => v + ((b[c] - v) * k) / n) as [number, number, number]);
+  });
+}
+
+/**
+ * Baixa os pontos (x, z, h) até a grama das áreas de escape ao lado deles, quando ela é mais baixa que o pé
+ * da barreira: senão a base de concreto apareceria embaixo dos blocos.
+ */
+function restOnGrass(line: [number, number, number][]): void {
+  const AROUND = 0.9;
+  const { x0, z0, step, rows } = ESCAPE_TERRAIN;
+  const grass = new Map<string, number>();
+
+  for (const [iz, ix0, hs] of rows) hs.forEach((h, j) => grass.set(`${ix0 + j},${iz}`, h));
+  const low = line.map(([x, z, h]) => {
+    let least = h;
+
+    for (let k = 0; k < 8; k++) {
+      const gx = Math.round((x + AROUND * Math.cos((k * Math.PI) / 4) - x0) / step);
+      const gz = Math.round((z + AROUND * Math.sin((k * Math.PI) / 4) - z0) / step);
+
+      least = Math.min(least, grass.get(`${gx},${gz}`) ?? h);
+    }
+
+    return h - least;
+  });
+
+  // alisa, para os blocos não subirem e descerem
+  const WINDOW = 8;
+
+  line.forEach((p, i) => {
+    const near = low.slice(Math.max(0, i - WINDOW), i + WINDOW + 1);
+
+    p[2] -= near.reduce((a, b) => a + b, 0) / near.length;
   });
 }
 
@@ -654,20 +689,28 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
     return out;
   };
 
-  const rows = (blockData.rows as unknown as BlockRowData[]).map(({ colors, lines, from, to, side, skip = 0, extend = 1.2 }): BlockRow => {
+  const rows = (blockData.rows as unknown as BlockRowData[]).map(({ colors, lines, from, to, side, skip = 0, extend = 1.2, lip = false }): BlockRow => {
     const line: P[] = from ? [from] : [];
     // altura do pé: a das linhas (o muro acompanha a rampa) e, no muro da pista, a da própria pista
     const heights: [number, number, number][] = [];
-    const height = ([x, z]: P): number => {
+    const grassy = new Set<[number, number, number]>();
+    const nearest = ([x, z]: P): [number, number, number] => {
       let best = heights[0];
 
       for (const h of heights) if (Math.hypot(h[0] - x, h[1] - z) < Math.hypot(best[0] - x, best[1] - z)) best = h;
 
-      return best[2];
+      return best;
     };
+    const height = (p: P): number => nearest(p)[2];
+    // ao lado das barreiras de escape há grama; ao lado do muro da pista e dos boxes, asfalto
+    const grass = (p: P): boolean => grassy.has(nearest(p));
 
     for (const { wall, reverse } of lines) {
-      heights.push(...densify(ESCAPE_WALLS[wall]));
+      const foot = densify(ESCAPE_WALLS[wall]);
+
+      restOnGrass(foot);
+      heights.push(...foot);
+      if (wall < barriers.walls.length) for (const f of foot) grassy.add(f);
       const pts = ESCAPE_WALLS[wall].map(([x, z]): P => [x, z]);
 
       if (reverse) pts.reverse();
@@ -696,7 +739,7 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
       else line.shift();
       left -= len;
     }
-    if (typeof side === 'number') return { colors, line, height, side: () => side };
+    if (typeof side === 'number') return { colors, line, height, grass, lip, side: () => side };
 
     // lado que muda no caminho: passa de um valor ao outro entre os pontos dados
     const lengths = [0];
@@ -728,6 +771,8 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
       colors,
       line,
       height,
+      grass,
+      lip,
       side: (p) => {
         const s = where(p);
         const n = marks.findIndex((m) => m.at > s);
@@ -785,7 +830,9 @@ function hideWall(root: Object3D, p: PlacedPiece, side: number, placed: PlacedPi
       const tri = [old.getX(t), old.getX(t + 1), old.getX(t + 2)];
 
       // abaixo do asfalto é a lateral do elevado, que fica
-      const isWall = tri.every((i) => side * at[i][0] >= WALL_IN) && tri.some((i) => pos.getY(i) > at[i][1] + 0.1);
+      // na largada, o que fica junto da linha é o pé do arco
+      const isArch = p.kind === 'finish' && tri.every((i) => Math.abs(pos.getZ(i) - FINISH_LINE) < 1);
+      const isWall = !isArch && tri.every((i) => side * at[i][0] >= WALL_IN) && tri.some((i) => pos.getY(i) > at[i][1] + 0.1);
 
       if (!isWall) keep.push(...tri);
     }

@@ -22,10 +22,13 @@ const SINK = 0.06;
 /** Blocos vizinhos se cruzam um pouco nas curvas: um fio de diferença na altura, para as faces de cima não brigarem. */
 const LIFT = 0.012;
 /** Nos trechos elevados as barreiras ficam sobre uma base de concreto que desce até o chão: folga nas bordas,
- * quanto ela avança para o lado da pista (tapa a fresta nas curvas) e a faixa dela na imagem de cores. */
+ * quanto ela pode avançar para baixo da beira do asfalto (tapa a fresta nas curvas) e a faixa dela na imagem de cores. */
 const BASE_IN = 0.03;
 const BASE_LIP = 0.3;
 const BASE_U = 0.5 / 8;
+/** Onde a base não avança, um piso da cor da grama fecha as frestas até a beira da pista ou da zebra. */
+const GRASS_LIP = 0.7;
+const GRASS_U = 1.5 / 8;
 /** Peças por malha: cada malha fora da tela não é desenhada. */
 const CHUNK = 24;
 
@@ -35,13 +38,25 @@ export interface BlockRow {
   line: Point[];
   /** Quanto o pé fica acima do chão em cada ponto (nas rampas). */
   height: (p: Point) => number;
+  /** Se há grama (e não asfalto) do lado da pista. */
+  grass: (p: Point) => boolean;
+  /** A base de concreto avança para o lado da pista, por baixo da beira do asfalto. */
+  lip: boolean;
   /** Lado de fora em cada ponto: 1 esquerda, -1 direita, 0 os dois lados são pista (a fileira fica no meio). */
   side: (p: Point) => number;
 }
 
+/** Uma borda da base de concreto numa emenda. */
+interface Edge {
+  x: number;
+  z: number;
+  top: number;
+  foot: number;
+}
+
 /** Base de concreto sob as peças, onde a fileira fica acima do chão; null se ela é toda no chão. */
-function concreteBase(ends: Point[], side: BlockRow['side'], height: BlockRow['height'], ground: (x: number, z: number) => number): BufferGeometry | null {
-  // seção em cada emenda, com a direção média das duas peças: [x, z] das duas bordas, topo e pé
+function concreteBase(ends: Point[], side: BlockRow['side'], height: BlockRow['height'], grass: BlockRow['grass'], lip: number, ground: (x: number, z: number) => number): BufferGeometry | null {
+  // seção em cada emenda, com a direção média das duas peças: as duas bordas e a do piso de grama
   const cuts = ends.map((p, i) => {
     const a = ends[Math.max(0, i - 1)];
     const b = ends[Math.min(ends.length - 1, i + 1)];
@@ -49,32 +64,47 @@ function concreteBase(ends: Point[], side: BlockRow['side'], height: BlockRow['h
     const [lx, lz] = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
     const s = side(p);
     const half = BLOCK_HALF - BASE_IN;
-    const left = half + (s < 0 ? BASE_LIP : 0);
-    const right = half + (s > 0 ? BASE_LIP : 0);
+    const left = half + (s < 0 ? lip : 0);
+    const right = half + (s > 0 ? lip : 0);
     const h = height(p);
-    const y = ground(p[0], p[1]);
+    const inner = s > 0 ? -right - GRASS_LIP : left + GRASS_LIP;
+    // cada borda segue o relevo onde ela está
+    const edge = (off: number): Edge => {
+      const [x, z] = [p[0] + lx * off, p[1] + lz * off];
+      const y = ground(x, z);
 
-    return { l: [p[0] + lx * left, p[1] + lz * left], r: [p[0] - lx * right, p[1] - lz * right], h, top: y + h - 0.04, foot: y - 0.15 };
+      return { x, z, top: y + h - 0.065, foot: y - 0.15 };
+    };
+
+    return { s, h, l: edge(left), r: edge(-right), g: grass(p) ? edge(inner) : null };
   });
   const P: number[] = [];
+  const U: number[] = [];
 
   for (let i = 1; i < cuts.length; i++) {
     const a = cuts[i - 1];
     const b = cuts[i];
 
     if (Math.max(a.h, b.h) < 0.05) continue;
-    const quad = (...c: number[][]): void => void P.push(...c[0], ...c[2], ...c[1], ...c[0], ...c[3], ...c[2]);
-    const at = ([x, z]: number[], y: number): number[] => [x, y, z];
+    const quad = (u: number, ...c: number[][]): void => {
+      P.push(...c[0], ...c[2], ...c[1], ...c[0], ...c[3], ...c[2]);
+      for (let k = 0; k < 6; k++) U.push(u, 0.5);
+    };
+    const top = (e: Edge): number[] => [e.x, e.top, e.z];
+    const foot = (e: Edge): number[] => [e.x, e.foot, e.z];
 
-    quad(at(a.l, a.foot), at(b.l, b.foot), at(b.l, b.top), at(a.l, a.top));
-    quad(at(b.r, b.foot), at(a.r, a.foot), at(a.r, a.top), at(b.r, b.top));
-    quad(at(a.r, a.top), at(a.l, a.top), at(b.l, b.top), at(b.r, b.top));
+    quad(BASE_U, foot(a.l), foot(b.l), top(b.l), top(a.l));
+    quad(BASE_U, foot(b.r), foot(a.r), top(a.r), top(b.r));
+    quad(BASE_U, top(a.r), top(a.l), top(b.l), top(b.r));
+    if (lip || !a.s || !b.s || !a.g || !b.g) continue;
+    if (a.s > 0) quad(GRASS_U, top(a.g), top(a.r), top(b.r), top(b.g));
+    else quad(GRASS_U, top(a.l), top(a.g), top(b.g), top(b.l));
   }
   if (!P.length) return null;
   const geo = new BufferGeometry();
 
   geo.setAttribute('position', new BufferAttribute(new Float32Array(P), 3));
-  geo.setAttribute('uv', new BufferAttribute(new Float32Array((P.length / 3) * 2).map((_, i) => (i % 2 ? 0.5 : BASE_U)), 2));
+  geo.setAttribute('uv', new BufferAttribute(new Float32Array(U), 2));
   geo.computeVertexNormals();
 
   return geo;
@@ -90,13 +120,13 @@ export function buildBlocks(sources: Record<string, Object3D>, rows: BlockRow[],
   // já ficam na altura do chão: o relevo não as entorta
   group.userData.noTerrain = true;
 
-  rows.forEach(({ colors, line, height, side }, r) => {
+  rows.forEach(({ colors, line, height, grass, lip, side }, r) => {
     const ends = layoutRow(line, {
       offset: (p) => side(p) * (BLOCK_HALF - OLD_HALF),
       lengths: [WALL * SCALE, BLOCK * SCALE],
     });
     let geos: BufferGeometry[] = [];
-    const base = concreteBase(ends, side, height, ground);
+    const base = concreteBase(ends, side, height, grass, lip ? BASE_LIP : 0, ground);
 
     if (base) geos.push(base);
     let material: Material | null = null;
