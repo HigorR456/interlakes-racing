@@ -1,8 +1,8 @@
 """Gera as barreiras coloridas a partir de barrierWall.glb (4 blocos) e barrierWhite.glb (1 bloco): a mesma
 geometria, com os gradientes das paletas do projeto (claro em cima, escuro embaixo).
 
-  barrierWallRed / Blue / Green   4 blocos: claro, cor, claro, cor
-  barrierBlock{Red,Blue,Green}{0,1}   um bloco da cor clara (0) ou da outra (1), para as curvas
+  barrierWallRed / Blue / Green   4 blocos: branco, cor, branco, cor (Blue: todos azuis)
+  barrierBlock{Red,Blue,Green}{0,1}   um bloco da primeira cor (0) ou da segunda (1), para as curvas
 
 Uso: python3 tools/make_blocks.py (precisa do Pillow)
 """
@@ -14,17 +14,15 @@ from PIL import Image
 from make_assets import A, Mesh, png_bytes, write_glb
 
 KIT = A + 'models/racing-kit/'
-# faixa de cada cor: (paleta, x, y de cima, y de baixo). Os azuis vêm da textura do lago, que tem os tons
-# mais vivos (os das paletas ficavam cinzentos na luz do sol): do mais escuro (0) ao mais claro (1).
+# faixa de cada cor: (paleta, x, y de cima, y de baixo). O azul vem da textura do lago, que tem os tons
+# mais vivos (o das paletas ficava cinzento na luz do sol): do mais escuro (0) ao mais claro (1).
 COLORS = {
     'white': ('colormap', 368, 386, 510),
     'red': ('colormap-cars', 160, 386, 510),
-    'lightblue': ('lake', 0.70, 1.00),
-    'blue': ('lake', 0.00, 0.10),
-    'yellow': ('colormap', 240, 258, 382),
+    'blue': ('lake', 0.00, 1.00),
     'green': ('colormap', 176, 258, 382),
 }
-PAIRS = {'Red': ('white', 'red'), 'Blue': ('lightblue', 'blue'), 'Green': ('yellow', 'green')}
+PAIRS = {'Red': ('white', 'red'), 'Blue': ('blue', 'blue'), 'Green': ('white', 'green')}
 CELL = 8
 
 

@@ -22,7 +22,7 @@ const LIFT = 0.012;
 const CHUNK = 24;
 
 export interface BlockRow {
-  /** Final do nome dos modelos: Red (branco e vermelho), Green (amarelo e verde) ou Blue (azul claro e azul). */
+  /** Final do nome dos modelos: Red (branco e vermelho), Green (branco e verde) ou Blue (só azul). */
   colors: string;
   line: Point[];
   /** Lado de fora em cada ponto: 1 esquerda, -1 direita, 0 os dois lados são pista (a fileira fica no meio). */
