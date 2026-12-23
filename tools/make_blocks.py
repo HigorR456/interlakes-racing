@@ -1,8 +1,8 @@
 """Gera as barreiras coloridas a partir de barrierWall.glb (4 blocos) e barrierWhite.glb (1 bloco): a mesma
 geometria, com os gradientes de COLORS (claro em cima, escuro embaixo).
 
-  barrierWallRed / Blue / Black   4 blocos: branco, vermelho, branco, vermelho (Blue e Black: uma cor só)
-  barrierBlock{Red,Blue,Black}{0,1}   um bloco da primeira cor (0) ou da segunda (1), para as curvas
+  barrierWallBlue / Gray / White   4 blocos: branco, azul, branco, azul (Gray e White: uma cor só)
+  barrierBlock{Blue,Gray,White}{0,1}   um bloco da primeira cor (0) ou da segunda (1), para as curvas
 
 Uso: python3 tools/make_blocks.py (precisa do Pillow)
 """
@@ -18,11 +18,12 @@ KIT = A + 'models/racing-kit/'
 # (de cima, de baixo)
 COLORS = {
     'white': ('colormap', 368, 386, 510),
-    'red': ('colormap-cars', 160, 386, 510),
     'blue': ((26, 80, 172), (6, 26, 80)),
-    'black': ((64, 74, 98), (13, 15, 20)),  # puxado para o frio: o sol amarela o cinza neutro até parecer o asfalto
+    # puxado para o frio: o sol amarela o cinza neutro
+    'gray': ((142, 150, 170), (48, 52, 62)),
+    'snow': ((240, 248, 255), (140, 156, 192)),  # branco das barreiras de uma cor só, com mais degradê
 }
-PAIRS = {'Red': ('white', 'red'), 'Blue': ('blue', 'blue'), 'Black': ('black', 'black')}
+PAIRS = {'Blue': ('white', 'blue'), 'Gray': ('gray', 'gray'), 'White': ('snow', 'snow')}
 CELL = 8
 
 

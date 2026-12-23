@@ -22,9 +22,11 @@ const LIFT = 0.012;
 const CHUNK = 24;
 
 export interface BlockRow {
-  /** Final do nome dos modelos: Red (branco e vermelho), Black (preto e cinza) ou Blue (azul-escuro). */
+  /** Final do nome dos modelos: Blue (branco e azul), Gray (cinza) ou White (branco). */
   colors: string;
   line: Point[];
+  /** Quanto o pé fica acima do chão em cada ponto (nas rampas). */
+  height: (p: Point) => number;
   /** Lado de fora em cada ponto: 1 esquerda, -1 direita, 0 os dois lados são pista (a fileira fica no meio). */
   side: (p: Point) => number;
 }
@@ -39,7 +41,7 @@ export function buildBlocks(sources: Record<string, Object3D>, rows: BlockRow[],
   // já ficam na altura do chão: o relevo não as entorta
   group.userData.noTerrain = true;
 
-  rows.forEach(({ colors, line, side }, r) => {
+  rows.forEach(({ colors, line, height, side }, r) => {
     const ends = layoutRow(line, {
       offset: (p) => side(p) * (BLOCK_HALF - OLD_HALF),
       lengths: [WALL * SCALE, BLOCK * SCALE],
@@ -97,7 +99,7 @@ export function buildBlocks(sources: Record<string, Object3D>, rows: BlockRow[],
           const x = ax + dx * along;
           const z = az + dz * along;
 
-          P.set([x + dz * across, ground(x, z) + lift + pos.getY(k) * SCALE, z - dx * across], k * 3);
+          P.set([x + dz * across, ground(x, z) + height([x, z]) + lift + pos.getY(k) * SCALE, z - dx * across], k * 3);
           N.set([dx * n + dz * c, nor.getY(k), dz * n - dx * c], k * 3);
         }
         const geo = new BufferGeometry();

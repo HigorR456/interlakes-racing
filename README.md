@@ -174,7 +174,7 @@ A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras
 
 ### Barreiras coloridas
 
-As fileiras ficam em `src/blocks.json` (cores, linhas de barreira que seguem e lado de fora). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Elas entram no lugar das barreiras cinza: as linhas usadas saem do modelo `track-barriers`, e o muro da própria pista deixa de ser desenhado nesses trechos. A colisão continua a mesma.
+As fileiras ficam em `src/blocks.json` (cores, linhas de barreira que seguem e lado de fora). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Elas entram no lugar das barreiras cinza: as linhas usadas saem do modelo `track-barriers`, e o muro da própria pista deixa de ser desenhado nesses trechos (numa reta, só na parte trocada). A colisão continua a mesma.
 
 ### Ferramentas
 

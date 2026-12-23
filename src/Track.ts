@@ -7,6 +7,7 @@ import blockData from './blocks.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
 import { buildFence } from './Fences';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import scenery from './scenery.json';
 import { buildStands } from './Stands';
 import { applyTerrain, LAKE_LEVELS, terrainHeight } from './Terrain';
@@ -583,6 +584,16 @@ interface HiddenWall {
   to: number;
 }
 
+/** Pontos da linha (x, z, h) a cada ~0,25. */
+function densify(line: [number, number, number][]): [number, number, number][] {
+  return line.flatMap((a, i) => {
+    const b = line[Math.min(i + 1, line.length - 1)];
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.25));
+
+    return Array.from({ length: n }, (_, k) => a.map((v, c) => v + ((b[c] - v) * k) / n) as [number, number, number]);
+  });
+}
+
 /**
  * Linhas das barreiras coloridas (src/blocks.json): as barreiras de escape de cada fileira, ligadas
  * pelo muro da própria pista, e os trechos desse muro que deixam de ser desenhados.
@@ -592,8 +603,14 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
   const hidden: HiddenWall[] = [];
   type P = [number, number];
 
-  /** Caminho pelo meio do muro da pista de `a` até `b`, os dois encostados nele. */
-  const alongRoad = (a: P, b: P): P[] => {
+  const onWall = (k: number, side: number): P => {
+    const [nx, nz] = lat(samples[k].yaw);
+
+    return [samples[k].x + side * nx * WALL_CENTER, samples[k].z + side * nz * WALL_CENTER];
+  };
+
+  /** Caminho pelo meio do muro da pista de `a` até `b`, os dois encostados nele. Anota em `heights` a altura da pista. */
+  const alongRoad = (a: P, b: P, heights: [number, number, number][]): P[] => {
     const closest = (p: P): number => {
       let best = 0;
       let min = Infinity;
@@ -617,10 +634,9 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
     const step = i < j ? 1 : -1;
 
     for (let k = i + 2 * step; (j - k) * step > 2; k += step) {
-      const [nx, nz] = lat(samples[k].yaw);
-
-      out.push([samples[k].x + side * nx * WALL_CENTER, samples[k].z + side * nz * WALL_CENTER]);
+      out.push(onWall(k, side));
     }
+    for (let k = i; k !== j; k += step) heights.push([...onWall(k, side), samples[k].y]);
     hidden.push({ side, from: samples[Math.min(i, j)].s!, to: samples[Math.max(i, j)].s! });
 
     return out;
@@ -628,20 +644,30 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
 
   const rows = (blockData.rows as unknown as BlockRowData[]).map(({ colors, lines, to, side, skip = 0, extend = 1.2 }): BlockRow => {
     const line: P[] = [];
+    // altura do pé: a das linhas (o muro acompanha a rampa) e, no muro da pista, a da própria pista
+    const heights: [number, number, number][] = [];
+    const height = ([x, z]: P): number => {
+      let best = heights[0];
+
+      for (const h of heights) if (Math.hypot(h[0] - x, h[1] - z) < Math.hypot(best[0] - x, best[1] - z)) best = h;
+
+      return best[2];
+    };
 
     for (const { wall, reverse } of lines) {
+      heights.push(...densify(ESCAPE_WALLS[wall]));
       const pts = ESCAPE_WALLS[wall].map(([x, z]): P => [x, z]);
 
       if (reverse) pts.reverse();
       if (line.length) {
         const end = line[line.length - 1];
 
-        if (Math.hypot(end[0] - pts[0][0], end[1] - pts[0][1]) > 1) line.push(...alongRoad(end, pts[0]));
+        if (Math.hypot(end[0] - pts[0][0], end[1] - pts[0][1]) > 1) line.push(...alongRoad(end, pts[0], heights));
         else pts.shift();
       }
       line.push(...pts);
     }
-    if (to) line.push(...alongRoad(line[line.length - 1], to), to);
+    if (to) line.push(...alongRoad(line[line.length - 1], to, heights), to);
 
     // um pouco além do fim, para a última peça inteira não deixar um buraco na emenda
     const [px, pz] = line[line.length - 2];
@@ -658,7 +684,7 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
       else line.shift();
       left -= len;
     }
-    if (typeof side === 'number') return { colors, line, side: () => side };
+    if (typeof side === 'number') return { colors, line, height, side: () => side };
 
     // lado que muda no caminho: passa de um valor ao outro entre os pontos dados
     const lengths = [0];
@@ -689,6 +715,7 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
     return {
       colors,
       line,
+      height,
       side: (p) => {
         const s = where(p);
         const n = marks.findIndex((m) => m.at > s);
@@ -706,8 +733,11 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
   return { rows, hidden };
 }
 
-/** Tira do desenho o muro de um lado da peça (como strip_walls em tools/make_assets.py); a colisão continua. */
-function hideWall(root: Object3D, p: PlacedPiece, side: number): void {
+/**
+ * Tira do desenho o muro de um lado da peça (como strip_walls em tools/make_assets.py); a colisão continua.
+ * `rest`: numa reta, a parte do muro que fica (0 a 1, da entrada à saída da peça).
+ */
+function hideWall(root: Object3D, p: PlacedPiece, side: number, rest?: [number, number]): void {
   const WALL_IN = 4.49;
 
   root.traverse((o) => {
@@ -723,13 +753,24 @@ function hideWall(root: Object3D, p: PlacedPiece, side: number): void {
     };
     const old = geo.index!;
     const keep: number[] = [];
+    const wall: number[] = [];
 
     for (let t = 0; t < old.count; t += 3) {
       const tri = [old.getX(t), old.getX(t + 1), old.getX(t + 2)];
 
-      if (!tri.every((i) => side * lateral(i) >= WALL_IN)) keep.push(...tri);
+      (tri.every((i) => side * lateral(i) >= WALL_IN) ? wall : keep).push(...tri);
     }
     geo.setIndex(keep);
+    if (rest) {
+      // o muro de uma reta é um prisma: basta trazer as pontas dele para dentro da parte que fica
+      const part = geo.clone().setIndex(wall).toNonIndexed();
+      const at = part.attributes.position;
+
+      for (let i = 0; i < at.count; i++) at.setZ(i, Math.max((rest[0] - 0.5) * PIECE_LEN, Math.min((rest[1] - 0.5) * PIECE_LEN, at.getZ(i))));
+      mesh.geometry = mergeGeometries([geo.toNonIndexed(), part]);
+
+      return;
+    }
     mesh.geometry = geo;
   });
 }
@@ -778,8 +819,18 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>):
 
   const hideReplaced = (m: Object3D, p: PlacedPiece): void => {
     const mid = p.s0 + p.length / 2;
+    const end = p.s0 + p.length;
+    const EDGE = 0.6; // folga: as pontas dos trechos quase sempre caem na emenda de duas peças
 
-    for (const h of blocks.hidden) if (h.from <= mid && mid <= h.to) hideWall(m, p, h.side);
+    for (const h of blocks.hidden) {
+      const before = h.from - p.s0;
+      const after = end - h.to;
+
+      if (h.to < p.s0 + EDGE || h.from > end - EDGE) continue;
+      if (p.kind === 'straight' && !p.ramp && before > EDGE) hideWall(m, p, h.side, [0, before / p.length]);
+      else if (p.kind === 'straight' && !p.ramp && after > EDGE) hideWall(m, p, h.side, [1 - after / p.length, 1]);
+      else if (h.from <= mid && mid <= h.to) hideWall(m, p, h.side);
+    }
   };
 
   for (const p of placed) {
