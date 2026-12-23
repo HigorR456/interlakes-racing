@@ -15,6 +15,8 @@ const BLOCK = 2.5;
 const THICK = 1.23;
 /** Meia espessura no mapa. */
 export const BLOCK_HALF = (THICK / 2) * SCALE;
+/** Altura do topo dos blocos acima do pé, no mapa. */
+export const BLOCK_TOP = 1.312 * SCALE;
 /** Meia espessura da barreira cinza que elas substituem: a face do lado da pista fica no mesmo lugar. */
 const OLD_HALF = 0.25;
 /** Quanto o pé entra no chão. */
@@ -29,6 +31,8 @@ const BASE_U = 0.5 / 8;
 /** Onde a base não avança, um piso da cor da grama fecha as frestas até a beira da pista ou da zebra. */
 const GRASS_LIP = 0.7;
 const GRASS_U = 1.5 / 8;
+/** Distância do meio da linha até o meio dos blocos, para a esquerda. */
+export const blockOffset = (side: number): number => side * (BLOCK_HALF - OLD_HALF);
 /** Peças por malha: cada malha fora da tela não é desenhada. */
 const CHUNK = 24;
 
@@ -122,7 +126,7 @@ export function buildBlocks(sources: Record<string, Object3D>, rows: BlockRow[],
 
   rows.forEach(({ colors, line, height, grass, lip, side }, r) => {
     const ends = layoutRow(line, {
-      offset: (p) => side(p) * (BLOCK_HALF - OLD_HALF),
+      offset: (p) => blockOffset(side(p)),
       lengths: [WALL * SCALE, BLOCK * SCALE],
     });
     let geos: BufferGeometry[] = [];

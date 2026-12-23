@@ -48,6 +48,8 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
 | `src/Stands.ts` | Arquibancadas, prédio ao lado delas e placas de publicidade em volta da pista |
+| `src/Props.ts` | Tendas, ambulâncias, tratores, câmeras de TV e placas em cima das barreiras |
+| `src/WallLogo.ts` | Logo do jogo no muro da rampa que sobe para a reta principal (`assets/textures/wall-logo.webp`) |
 | `src/Fences.ts` | Cerca atrás das barreiras de fora do circuito e no meio da barreira em frente aos boxes |
 | `src/Blocks.ts` | Barreiras coloridas (`barrierWall`), com as fileiras em `src/blocks.json` |
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
@@ -75,6 +77,8 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, lago, prédio, fumaça) |
 | `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
+| `assets/textures/colormap-ambulance.png` | as mesmas faixas, com lataria branca e luzes azuis, só para a ambulância |
+| `assets/textures/interlakes_racing_logo.webp` | logo do jogo com fundo transparente, guardado para um futuro menu; ainda não é usado nem embutido no `index.html` |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
 | `assets/audio/` | motor, derrapagem e impacto |
 
@@ -171,6 +175,10 @@ São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pe
 Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. `building` põe um prédio (modelos empilhados) no lugar de um módulo. Com `flat`, a fileira toda fica na altura do módulo que está no chão mais baixo; sem ele, sobe em degraus com o terreno. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
 
 A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras: a linha que ela acompanha sai de `fencePath`, em `src/Track.ts`. Todos os painéis são inteiros, também nas curvas; ali os postes se afastam um pouco da barreira, para o meio do painel não passar por cima dela. A exceção é a cerca em frente aos boxes, que sai do meio da barreira e começa logo depois da ponta dela (`PIT_FENCE`). Ela é só visual: quem segura o carro é o muro.
+
+### Tendas, veículos parados, câmeras e placas nas barreiras
+
+Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posição do meio, para onde a frente olha (graus, 0 = +Z, 90 = +X) e, onde o espaço é apertado, uma escala menor. Tendas e câmeras ficam retas, com os pés esticados até o chão; ambulâncias e tratores inclinam com o relevo. As árvores em cima e na frente deles são retiradas. Estão todos atrás das barreiras, onde o carro não chega, e não têm colisão. As fileiras de `billboardLower` se encaixam na barreira mais perto do ponto dado, viradas para o lado `face`: as de cima para a direita do mapa, as de baixo para baixo.
 
 ### Barreiras coloridas
 
