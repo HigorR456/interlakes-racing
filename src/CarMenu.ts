@@ -51,7 +51,7 @@ export class CarMenu {
 
   constructor(
     private readonly _cars: CarSpec[],
-    sources: Record<string, Object3D>,
+    models: Object3D[],
     skies: SkySpec[],
   ) {
     this._root.id = 'menu';
@@ -65,7 +65,7 @@ export class CarMenu {
       const label = document.createElement('span');
 
       button.type = 'button';
-      button.className = 'car';
+      button.className = i > 0 && car.category !== _cars[i - 1].category ? 'car first' : 'car';
       view.className = 'view';
       label.className = 'name';
       label.textContent = car.name;
@@ -73,7 +73,7 @@ export class CarMenu {
       button.addEventListener('click', () => this._select(i));
       grid.append(button);
 
-      const model = sources[car.model].clone();
+      const model = models[i].clone();
 
       if (car.bodyHeight !== undefined) model.getObjectByName('body')!.position.y = car.bodyHeight;
       model.visible = false;
@@ -194,6 +194,26 @@ export class CarMenu {
     this._cards.forEach(({ button }, i) => button.setAttribute('aria-pressed', String(i === index)));
   }
 
+  /** Carro da linha de cima (-1) ou de baixo (1) mais perto do escolhido; -1 se não houver linha. */
+  private _inNextRow(step: number): number {
+    const tops = [...new Set(this._cards.map(({ button }) => button.offsetTop))];
+    const { offsetTop, offsetLeft } = this._cards[this._selected].button;
+    const top = tops[tops.indexOf(offsetTop) + step];
+    let best = -1;
+    let distance = Infinity;
+
+    this._cards.forEach(({ button }, i) => {
+      const d = Math.abs(button.offsetLeft - offsetLeft);
+
+      if (button.offsetTop === top && d < distance) {
+        best = i;
+        distance = d;
+      }
+    });
+
+    return best;
+  }
+
   private readonly _onKeyDown = (e: KeyboardEvent): void => {
     if (e.code === 'Escape') {
       if (!e.repeat) this.toggle();
@@ -202,13 +222,11 @@ export class CarMenu {
     if (!this._open) return;
 
     // setas escolhem o carro; para cima e para baixo pulam uma linha da grade
-    const first = this._cards[0].button.offsetTop;
-    const columns = this._cards.filter(({ button }) => button.offsetTop === first).length;
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.code];
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.code];
 
     if (step === undefined) return;
 
-    const next = this._selected + step;
+    const next = e.code === 'ArrowUp' || e.code === 'ArrowDown' ? this._inNextRow(step) : this._selected + step;
 
     if (next >= 0 && next < this._cards.length) this._select(next);
     // Enter passa a valer para o START, e não para um cartão clicado antes

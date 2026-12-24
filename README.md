@@ -17,9 +17,9 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 ## Menu de carros e céus
 
-O jogo abre num menu com todos os carros de `assets/models/vehicles/` girando: clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
+O jogo abre num menu com os carros girando, uma categoria por linha (passeio, pesados e corrida): clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
-Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista.
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). Os modelos fora da lista (`suv-luxury`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
 
 ## Céu (skybox)
 
@@ -55,10 +55,12 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
+| `src/Paint.ts` | Pinta a lataria de um carro com outra cor (`paint`, em `src/Cars.ts`) |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
+| `src/Speedometer.ts` | Velocímetro em km/h, no canto inferior direito (HTML, com o estilo em `shell.html`). A conversão usa o tamanho de um carro de verdade (`REAL_WHEELBASE`) |
 | `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo do céu |
 | `src/Grass.ts` | Grama 3D em volta da câmera, com vento. Altura, densidade e alcance ficam nas constantes do topo |
 | `src/Lawn.ts` | Gramado pintado no chão: manchas de cor e folhas, com as mesmas cores da grama 3D |
@@ -82,7 +84,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | --- | --- |
 | `assets/models/track/` | peças da pista (`track-*`) |
 | `assets/models/decoration/` | cenário gerado: prédio, tendas, floresta, terreno |
-| `assets/models/vehicles/` | carros pilotáveis, todos no menu |
+| `assets/models/vehicles/` | carros pilotáveis; os do menu são os da lista em `src/Cars.ts` |
 | `assets/models/scenery/` | objetos de cenário: ambulância, caixa, cone, trator |
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
@@ -97,12 +99,20 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 
 A esfera do crashcat continua cuidando de colisões, rampas e gravidade; `src/Vehicle.ts` define a dirigibilidade em cima dela, a cada passo:
 
-- **Direção (modelo de bicicleta):** o giro é `velocidade / entre-eixos × tan(ângulo da roda)`. O ângulo máximo da roda cai suavemente com a velocidade, então o carro faz curvas fechadas devagar e abre em alta.
+- **Direção (modelo de bicicleta):** o giro é `velocidade / entre-eixos × tan(ângulo da roda)`. O ângulo máximo da roda cai suavemente com a velocidade, então o carro faz curvas fechadas devagar e abre em alta (`STEER_FALLOFF_SPEED`). Nos pesados cai mais cedo: acima de uns 90 km/h é preciso frear para as curvas fechadas.
 - **Aderência:** a velocidade acompanha o carro na curva até o limite lateral dos pneus. No limite, a frente escorrega um pouco para fora (sai de frente, nunca de traseira) e volta sozinha.
-- **Peso:** motor que perde força perto da máxima, freio progressivo, arrasto ao soltar o acelerador e inércia de rotação.
+- **Peso:** motor forte na arrancada, que perde fôlego conforme a velocidade sobe, freio progressivo, arrasto ao soltar o acelerador e inércia de rotação.
 - **Visual:** a carroceria inclina nas curvas, agacha ao acelerar e mergulha ao frear; as rodas da frente esterçam. Nada disso afeta a física.
 
-Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com um comentário em cada um. Cada carro tem a própria cópia em `src/Cars.ts`, hoje todas iguais; para mudar um deles, escreva os valores dele ali, por exemplo `{ ...VEHICLE_CONFIG, MAX_SPEED: 1.7 }`.
+Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com um comentário em cada um. Em `src/Cars.ts` cada carro é de uma categoria:
+
+| Categoria | Carros | 0 a 100 | Máxima | Direção |
+|---|---|---|---|---|
+| `HEAVY` | picapes, caminhonete, caminhão de entrega | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
+| `ROAD` | hatch, sedãs, SUV | 7 s | 200 km/h | ágil |
+| `RACE` | corrida e corrida futurista, em várias cores | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
+
+`HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...ROAD, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
 
 ## Sombras
 

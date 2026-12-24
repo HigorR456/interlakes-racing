@@ -21,10 +21,21 @@ export const VEHICLE_CONFIG = {
   // -- Motor, freio e resistência --
   /** Velocidade máxima, na unidade de `linearSpeed`. */
   MAX_SPEED: 1.5,
-  /** Unidades do mundo por segundo para cada 1 de linearSpeed (MAX_SPEED ≈ 14,5 u/s). */
+  /** Unidades do mundo por segundo para cada 1 de linearSpeed (1,5 ≈ 14,5 u/s). */
   SPEED_SCALE: 9.7,
-  /** Força do motor parado. Cai conforme a velocidade sobe (curva 1 - (v/max)²). */
-  ENGINE_ACCEL: 0.23,
+  /**
+   * Força do motor na arrancada. Como num carro de verdade, ela cai conforme a velocidade sobe:
+   * força / (1 + v/ENGINE_FADE_SPEED) · (1 - (v/max)³), ou seja, potência constante menos o ar.
+   * Com estes valores o carro vai de 0 a 100 km/h em 10 s numa reta plana; o tempo é inversamente proporcional à força.
+   */
+  ENGINE_ACCEL: 0.1565,
+  /** Velocidade em que a força do motor já caiu pela metade. Menor = arranca forte e perde fôlego mais cedo. */
+  ENGINE_FADE_SPEED: 0.48,
+  /**
+   * Fração da força que ainda sobra na velocidade máxima. Com 0 o carro só se aproxima dela, cada vez
+   * mais devagar; acima de 0 ele chega lá e a velocidade é cortada, como num limitador.
+   */
+  TOP_END_PULL: 0,
   /** Freio: velocidade perdida por segundo com o freio todo. */
   BRAKE_DECEL: 0.4,
   /** Arrasto quando não está acelerando: atrito de rolagem (constante) + ar (cresce com v²). */
@@ -54,8 +65,10 @@ export const VEHICLE_CONFIG = {
   /**
    * Velocidade (u/s) em que o ângulo máximo já caiu pela metade do caminho entre LOW e HIGH.
    * Menor = a direção fica "dura" mais cedo. A transição é suave: 1 / (1 + (v / isto)^POWER).
+   * Com 2,6 o volante todo a 100 km/h pede ~0,8 g, o limite de um carro popular: nas curvas
+   * fechadas é preciso frear.
    */
-  STEER_FALLOFF_SPEED: 4.5,
+  STEER_FALLOFF_SPEED: 2.6,
   /** Quão íngreme é a queda: maior = vira bem até a média e fica bem mais duro em alta. */
   STEER_FALLOFF_POWER: 3,
   /** Velocidade com que o volante vai até a posição pedida (fração do curso por segundo). */
@@ -69,9 +82,9 @@ export const VEHICLE_CONFIG = {
   /**
    * Força lateral máxima dos pneus (u/s²). Curvas que pedem menos que isso não escorregam;
    * acima disso a frente escorrega para fora (sai de frente, nunca de traseira).
-   * Referência: com a direção toda, a curva pede ~9 em velocidade média e ~6 na máxima.
+   * Referência: com a direção toda, a curva pede ~3 em velocidade média e ~2 em alta.
    */
-  MAX_LATERAL_ACCEL: 13,
+  MAX_LATERAL_ACCEL: 4,
   /**
    * Quanto o giro pode passar do que os pneus aguentam (1 = nada). Acima de 1, no limite a frente
    * escorrega um pouco para fora (sai de frente) em vez de o carro girar no lugar.
@@ -87,7 +100,7 @@ export const VEHICLE_CONFIG = {
 
   // -- Visual (não mexe na física) --
   /** Inclinação lateral por unidade de aceleração lateral (rad por u/s²). */
-  BODY_ROLL: 0.008,
+  BODY_ROLL: 0.022,
   /**
    * Inclinação lateral extra pelo volante, proporcional à velocidade (rad com o volante todo na
    * velocidade máxima). Em alta o carro gira pouco, mas a carroceria ainda pende para fora da curva.
@@ -432,7 +445,7 @@ export class Vehicle {
       // Andando para frente: S freia, W acelera.
       if (brake > 0) accel -= C.BRAKE_DECEL * brake;
       else {
-        accel += C.ENGINE_ACCEL * throttle * Math.max(0, 1 - (v / topSpeed) ** 2);
+        accel += (C.ENGINE_ACCEL / (1 + v / C.ENGINE_FADE_SPEED)) * throttle * Math.max(0, 1 - (1 - C.TOP_END_PULL) * (v / topSpeed) ** 3);
         driving = throttle > 0;
       }
     } else if (v < -C.STOP_EPSILON) {

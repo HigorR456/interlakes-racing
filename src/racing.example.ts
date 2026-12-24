@@ -40,10 +40,12 @@ import { Grass } from './Grass';
 import { LapTimer } from './LapTimer';
 import { GRASS_COLOR, paintLawn } from './Lawn';
 import { loadModel, loadTexture, modelNames } from './manifest';
+import { paintCar } from './Paint';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import type { SkySpec } from './Skies';
 import { applySky, loadSky, SKIES } from './Skies';
+import { Speedometer } from './Speedometer';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
@@ -287,7 +289,9 @@ window.addEventListener('pointerdown', unlockAudio);
 
 // -- Vehicle --
 
-const vehicle = new Vehicle(sources[CARS[0].model], CARS[0], physics, track.spawn, track.spawnYaw);
+// um modelo por carro da lista: os que têm cor própria são cópias pintadas
+const carModels = CARS.map((car) => (car.paint ? paintCar(sources[car.model], car.paint) : sources[car.model]));
+const vehicle = new Vehicle(carModels[0], CARS[0], physics, track.spawn, track.spawnYaw);
 
 scene.add(vehicle.container);
 
@@ -371,6 +375,10 @@ const lapTimer = new LapTimer(track);
 
 document.body.appendChild(lapTimer.container);
 
+const speedometer = new Speedometer();
+
+document.body.appendChild(speedometer.container);
+
 const controls = new Controls(new TouchButtons(renderer.domElement));
 
 // -- FX --
@@ -380,12 +388,12 @@ const particles = new SmokeTrails(scene, smokeTexture as Texture);
 
 // -- Menu de carros e céus --
 
-const menu = new CarMenu(CARS, sources, SKIES);
+const menu = new CarMenu(CARS, carModels, SKIES);
 
 menu.onToggle = (open) => audio.setPaused(open);
 menu.onSky = (sky) => void changeSky(sky);
 menu.onStart = (car) => {
-  vehicle.setCar(sources[car.model], car);
+  vehicle.setCar(carModels[CARS.indexOf(car)], car);
   vehicle.reset();
   onFloor = false;
   airTime = Infinity;
@@ -449,6 +457,7 @@ function frame(dt: number): void {
   if (hasInput) hint?.classList.add('off');
 
   lapTimer.update(dt, vehicle.container.position, hasInput);
+  speedometer.update(vehicle);
 
   renderer.render(scene, camera);
 }
