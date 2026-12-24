@@ -11,6 +11,12 @@
     "orange": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#f2c6ad", "glow": 0.28},
     "pink": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#eebdde", "glow": 0.28}
   },
+  "clearingsComment": "Clareiras: contornos [x, z], em unidades do modelo, onde não há árvores, moitas nem montinhos. Lido por src/Track.ts.",
+  "clearings": {
+    "northwest": [[-18, -21], [-18, -13], [-14, -4], [-13, 13], [-6, 20], [10, 29], [15, 35], [17, 35], [18, 32], [16, 12], [19, 8], [30, 6], [87, 3], [89, 2], [86, 0], [66, -4], [44, -9], [23, -21], [5, -28], [-12, -28], [-16, -25]],
+    "west": [[16, 79], [-9, 113], [-16, 158], [-18, 221], [-13, 241], [-7, 244], [8, 246], [45, 245], [53, 241], [58, 236], [54, 217], [23, 76]],
+    "east": [[210, 52], [208, 56], [202, 70], [165, 184], [168, 191], [171, 191], [182, 187], [212, 170], [216, 166], [227, 148], [230, 131], [230, 71]]
+  },
   "treesComment": "Árvores de cada bloco da grade de decoração (decoration-forest e decoration-empty): [x, y, z, altura] a partir do centro do bloco, em unidades do modelo. O modelo (CommonTree_1 a 5), o giro e a altura exata são sorteados em src/Trees.ts.",
   "trees": {
     "decoration-forest": [[-3.47, 0, 3.62, 4], [-3.46, 0, -3.15, 4], [0.74, 0.39, 1.18, 4.94], [0.85, 0, 2.78, 4], [1.44, 0.22, -2.7, 4], [3.22, 0, 3.07, 4.94], [3.58, 0, -3.86, 4.94]],

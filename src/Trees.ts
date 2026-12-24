@@ -24,6 +24,8 @@ export interface TreeSpot {
   y: number;
   z: number;
   height: number;
+  /** Numa clareira: entra no sorteio, para não mudar as outras árvores, mas não é plantada. */
+  skip?: boolean;
 }
 
 /** Gerador pseudoaleatório mulberry32: números em [0, 1), sempre os mesmos para a mesma semente. */
@@ -81,6 +83,8 @@ export function plantTrees(parent: Object3D, sources: Record<string, Object3D>, 
     const model = models[Math.floor(rnd() * models.length)];
     const turn = new Quaternion().setFromAxisAngle(up, rnd() * Math.PI * 2);
     const scale = (s.height / TALLEST) * (1 + (rnd() * 2 - 1) * SIZE_VARIATION);
+
+    if (s.skip) continue;
     const key = `${model},${Math.floor(s.x / CHUNK)},${Math.floor(s.z / CHUNK)}`;
 
     if (!groups.has(key)) groups.set(key, { model, matrices: [] });

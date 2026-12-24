@@ -1,5 +1,5 @@
 import type { BufferGeometry, Mesh, Object3D, Texture } from 'three';
-import { Group, Quaternion, Vector3 } from 'three';
+import { Box3, Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
 import { BLOCK_HALF, BLOCK_TOP, blockOffset, type BlockRow, buildBlocks } from './Blocks';
@@ -394,6 +394,65 @@ function placeModel(
   parent.add(root);
 
   return root;
+}
+
+/**
+ * Tira do bloco de decoração as moitas e os montinhos (partes soltas da malha) que ficam inteiros
+ * numa clareira. O gramado do bloco, que é plano, fica.
+ */
+function clearBushes(root: Object3D, inClearing: (x: number, z: number) => boolean): void {
+  root.traverse((o) => {
+    const mesh = o as Mesh;
+    const index = mesh.isMesh ? mesh.geometry.index : null;
+
+    if (!index) return;
+    const pos = mesh.geometry.attributes.position;
+    // cada vértice aponta para outro da mesma parte; os de mesma posição contam como um só
+    const parent = new Map<string, string>();
+    const keyOf = (i: number): string => [pos.getX(i), pos.getY(i), pos.getZ(i)].map((v) => Math.round(v * 1000)).join();
+    const find = (key: string): string => {
+      let k = key;
+
+      while (parent.has(k)) k = parent.get(k)!;
+
+      return k;
+    };
+
+    for (let i = 0; i < index.count; i++) {
+      const a = find(keyOf(index.getX(i - (i % 3))));
+      const b = find(keyOf(index.getX(i)));
+
+      if (a !== b) parent.set(b, a);
+    }
+
+    const parts = new Map<string, { box: Box3; triangles: number[] }>();
+
+    for (let i = 0; i < index.count; i++) {
+      const v = index.getX(i);
+      const key = find(keyOf(v));
+
+      if (!parts.has(key)) parts.set(key, { box: new Box3(), triangles: [] });
+      const part = parts.get(key)!;
+
+      part.triangles.push(v);
+      part.box.expandByPoint(new Vector3().fromBufferAttribute(pos, v));
+    }
+
+    const kept: number[] = [];
+
+    for (const { box, triangles } of parts.values()) {
+      const { min, max } = box;
+      const cleared =
+        max.y > 0.01 &&
+        [min.x, max.x].every((x) => [min.z, max.z].every((z) => inClearing(root.position.x + x, root.position.z + z)));
+
+      if (!cleared) kept.push(...triangles);
+    }
+
+    if (kept.length === index.count) return;
+    mesh.geometry = mesh.geometry.clone();
+    mesh.geometry.setIndex(kept);
+  });
 }
 
 /**
@@ -1093,6 +1152,8 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];
+  const clearings = Object.values(scenery.clearings) as [number, number][][];
+  const inClearing = (x: number, z: number): boolean => clearings.some((poly) => distToPolygon(x, z, poly) === 0);
 
   for (const { gx, gz, dist } of freeCells) {
     const px = (gx + 0.5) * CELL_RAW;
@@ -1110,10 +1171,11 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
     // longe do asfalto o relevo pode ser mais grosso (as moitas não precisam ser picadas)
     cellRoot.userData.terrainEdge = 5;
+    clearBushes(cellRoot, inClearing);
 
     for (const [x, y, z, height] of scenery.trees[key]) {
       if (stands.blocksTree(px + x, pz + z) || propBlocksTree(px + x, pz + z)) continue;
-      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height });
+      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height, skip: inClearing(px + x, pz + z) });
     }
   }
 
