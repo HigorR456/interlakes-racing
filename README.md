@@ -60,9 +60,16 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo |
+| `src/Grass.ts` | Grama rasteira em volta da câmera, com vento. Altura, densidade, alcance e cores ficam nas constantes do topo |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
+
+## Grama
+
+A grama (`src/Grass.ts`) nasce sozinha onde o chão tem a cor de gramado: ao carregar, o jogo olha a pista de cima e guarda a altura do chão e onde é grama. Mudar o traçado, as zebras ou as barreiras não pede ajuste. Para deixá-la mais curta ou mais alta, mude `HEIGHT`; se ficar pesada, baixe `DENSITY` (em telas de toque ela já é menor, por `TOUCH_DENSITY`).
+
+A técnica tem como referência o [FluffyGrass](https://github.com/thebenezer/FluffyGrass); o código é próprio.
 
 ## Organização de `assets/`
 

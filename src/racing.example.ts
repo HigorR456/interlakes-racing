@@ -36,6 +36,7 @@ import { ChaseCamera } from './Camera';
 import { CARS } from './Cars';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
+import { Grass, GRASS_COLOR } from './Grass';
 import { LapTimer } from './LapTimer';
 import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
@@ -184,7 +185,7 @@ function fitShadowToBox(light: DirectionalLight, dir: Vector3, box: Box3): void 
 // Fica a poucos milímetros do asfalto: o deslocamento de profundidade o empurra para trás,
 // senão de longe ele aparece por cima da pista.
 const groundMaterial = new MeshStandardMaterial({
-  color: 0x328260,
+  color: GRASS_COLOR,
   metalness: 0,
   roughness: 0.9,
   polygonOffset: true,
@@ -228,6 +229,11 @@ const groundOuter = {
 const water = new Water(renderer, GROUND_Y);
 
 scene.add(water.mesh);
+
+// -- Grama rasteira --
+
+// antes do carro entrar na cena: a grama olha a pista de cima para saber onde nascer (as copas das árvores não contam)
+const grass = new Grass(renderer, scene, track.bounds, water.mesh.position.y, (o) => o === water.mesh || o.name.startsWith('CommonTree'));
 
 // -- Track (já montada acima, junto das luzes) --
 
@@ -386,6 +392,7 @@ menu.onStart = (car) => {
 
 // Desenha a pista uma vez antes do menu, para o START não engasgar preparando as peças na placa de vídeo.
 followCamera.update(1 / 60, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);
+grass.update(0, camera);
 renderer.render(scene, camera);
 
 menu.toggle();
@@ -431,6 +438,7 @@ function frame(dt: number): void {
   driftMarks.update(dt, vehicle);
   particles.update(dt, vehicle);
   water.update(dt);
+  grass.update(dt, camera);
   audio.update(dt, vehicle.linearSpeed / vehicle.config.MAX_SPEED, input.z, vehicle.driftIntensity);
 
   const hasInput = input.touchActive || Math.abs(input.x) > 0.05 || Math.abs(input.z) > 0.05;
@@ -454,4 +462,4 @@ renderer.setAnimationLoop((now) => {
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame, water };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame, water, grass };
