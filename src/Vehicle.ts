@@ -21,7 +21,7 @@ export const VEHICLE_CONFIG = {
   // -- Motor, freio e resistência --
   /** Velocidade máxima, na unidade de `linearSpeed`. */
   MAX_SPEED: 1.5,
-  /** Unidades do mundo por segundo para cada 1 de linearSpeed (MAX_SPEED ≈ 14,5 u/s). */
+  /** Unidades do mundo por segundo para cada 1 de linearSpeed (1,5 ≈ 14,5 u/s). */
   SPEED_SCALE: 9.7,
   /**
    * Força do motor na arrancada. Como num carro de verdade, ela cai conforme a velocidade sobe:
@@ -31,6 +31,11 @@ export const VEHICLE_CONFIG = {
   ENGINE_ACCEL: 0.1565,
   /** Velocidade em que a força do motor já caiu pela metade. Menor = arranca forte e perde fôlego mais cedo. */
   ENGINE_FADE_SPEED: 0.48,
+  /**
+   * Fração da força que ainda sobra na velocidade máxima. Com 0 o carro só se aproxima dela, cada vez
+   * mais devagar; acima de 0 ele chega lá e a velocidade é cortada, como num limitador.
+   */
+  TOP_END_PULL: 0,
   /** Freio: velocidade perdida por segundo com o freio todo. */
   BRAKE_DECEL: 0.4,
   /** Arrasto quando não está acelerando: atrito de rolagem (constante) + ar (cresce com v²). */
@@ -440,7 +445,7 @@ export class Vehicle {
       // Andando para frente: S freia, W acelera.
       if (brake > 0) accel -= C.BRAKE_DECEL * brake;
       else {
-        accel += (C.ENGINE_ACCEL / (1 + v / C.ENGINE_FADE_SPEED)) * throttle * Math.max(0, 1 - (v / topSpeed) ** 3);
+        accel += (C.ENGINE_ACCEL / (1 + v / C.ENGINE_FADE_SPEED)) * throttle * Math.max(0, 1 - (1 - C.TOP_END_PULL) * (v / topSpeed) ** 3);
         driving = throttle > 0;
       }
     } else if (v < -C.STOP_EPSILON) {

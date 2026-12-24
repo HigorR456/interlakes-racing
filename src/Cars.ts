@@ -1,4 +1,5 @@
 import type { VehicleConfig } from './Vehicle';
+import { KMH } from './Speedometer';
 import { VEHICLE_CONFIG } from './Vehicle';
 
 export interface CarSpec {
@@ -12,26 +13,69 @@ export interface CarSpec {
   bodyHeight?: number;
 }
 
+/** `MAX_SPEED` que dá esta velocidade no velocímetro. */
+const topSpeed = (kmh: number): number => kmh / (VEHICLE_CONFIG.SPEED_SCALE * KMH);
+
+/** Grama e boxes freiam todos os carros até a mesma velocidade, seja qual for a máxima de cada um. */
+const slowZones = (max: number): Pick<VehicleConfig, 'GRASS_SPEED' | 'PIT_SPEED'> => ({
+  GRASS_SPEED: (VEHICLE_CONFIG.GRASS_SPEED * VEHICLE_CONFIG.MAX_SPEED) / max,
+  PIT_SPEED: (VEHICLE_CONFIG.PIT_SPEED * VEHICLE_CONFIG.MAX_SPEED) / max,
+});
+
+/** Direção original do jogo: vira bastante mesmo em alta, com pneus que quase não escorregam. */
+const AGILE: Partial<VehicleConfig> = {
+  STEER_FALLOFF_SPEED: 4.5,
+  MAX_LATERAL_ACCEL: 13,
+  BODY_ROLL: 0.008,
+};
+
+/** Pesados (picapes, caminhonetes e caminhão): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
+const HEAVY: VehicleConfig = { ...VEHICLE_CONFIG };
+
+/** Carros de passeio: direção original, 0 a 100 em 3 s e até 200 km/h. */
+const ROAD: VehicleConfig = {
+  ...VEHICLE_CONFIG,
+  ...AGILE,
+  MAX_SPEED: topSpeed(200),
+  ...slowZones(topSpeed(200)),
+  ENGINE_ACCEL: 0.36,
+  ENGINE_FADE_SPEED: 1.2,
+  TOP_END_PULL: 0.45,
+  BODY_PITCH: 0.02,
+};
+
+/** Corrida: direção original, 0 a 100 em 1,5 s e até 300 km/h. */
+const RACE: VehicleConfig = {
+  ...VEHICLE_CONFIG,
+  ...AGILE,
+  MAX_SPEED: topSpeed(300),
+  ...slowZones(topSpeed(300)),
+  ENGINE_ACCEL: 0.6,
+  ENGINE_FADE_SPEED: 4,
+  TOP_END_PULL: 0.6,
+  BODY_PITCH: 0.012,
+};
+
 /**
- * Carros do menu, na ordem em que aparecem. Cada um tem a própria cópia de `VEHICLE_CONFIG`; por
- * enquanto todas são iguais. Para mudar um carro, ponha os valores dele depois do `...`:
+ * Carros do menu, na ordem em que aparecem. Cada um é de uma
+ * categoria (HEAVY, ROAD ou RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
- *   config: { ...VEHICLE_CONFIG, MAX_SPEED: 1.7, STEER_FALLOFF_SPEED: 3 }
+ *   config: { ...ROAD, STEER_FALLOFF_SPEED: 4 }
  */
 export const CARS: CarSpec[] = [
-  { model: 'vehicle-truck-yellow', name: 'Picape amarela', config: { ...VEHICLE_CONFIG }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-green', name: 'Picape verde', config: { ...VEHICLE_CONFIG }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-purple', name: 'Picape roxa', config: { ...VEHICLE_CONFIG }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-red', name: 'Picape vermelha', config: { ...VEHICLE_CONFIG }, bodyHeight: 0.3 },
-  { model: 'race', name: 'Corrida', config: { ...VEHICLE_CONFIG } },
-  { model: 'race-future', name: 'Corrida futurista', config: { ...VEHICLE_CONFIG } },
-  { model: 'hatchback-sports', name: 'Hatch esportivo', config: { ...VEHICLE_CONFIG } },
-  { model: 'sedan-sports', name: 'Sedã esportivo', config: { ...VEHICLE_CONFIG } },
-  { model: 'sedan', name: 'Sedã', config: { ...VEHICLE_CONFIG } },
-  { model: 'suv', name: 'SUV', config: { ...VEHICLE_CONFIG } },
-  { model: 'suv-luxury', name: 'SUV de luxo', config: { ...VEHICLE_CONFIG } },
-  { model: 'van', name: 'Van', config: { ...VEHICLE_CONFIG } },
-  { model: 'truck', name: 'Caminhonete', config: { ...VEHICLE_CONFIG } },
-  { model: 'truck-flat', name: 'Caminhonete aberta', config: { ...VEHICLE_CONFIG } },
-  { model: 'delivery-flat', name: 'Caminhão de entrega', config: { ...VEHICLE_CONFIG } },
+  { model: 'vehicle-truck-yellow', name: 'Picape amarela', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'vehicle-truck-green', name: 'Picape verde', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'vehicle-truck-purple', name: 'Picape roxa', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'vehicle-truck-red', name: 'Picape vermelha', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'race', name: 'Corrida', config: { ...RACE } },
+  { model: 'race-future', name: 'Corrida futurista', config: { ...RACE } },
+  { model: 'hatchback-sports', name: 'Hatch esportivo', config: { ...ROAD } },
+  { model: 'sedan-sports', name: 'Sedã esportivo', config: { ...ROAD } },
+  { model: 'sedan', name: 'Sedã', config: { ...ROAD } },
+  { model: 'suv', name: 'SUV', config: { ...ROAD } },
+  { model: 'suv-luxury', name: 'SUV de luxo', config: { ...ROAD } },
+  { model: 'van', name: 'Van', config: { ...ROAD } },
+  { model: 'truck', name: 'Caminhonete', config: { ...HEAVY } },
+  { model: 'truck-flat', name: 'Caminhonete aberta', config: { ...HEAVY } },
+  { model: 'delivery-flat', name: 'Caminhão de entrega', config: { ...HEAVY } },
 ];
