@@ -43,13 +43,14 @@ const ROAD: VehicleConfig = {
   TOP_END_PULL: 0.1,
 };
 
-/** Corrida: direção um pouco mais ágil que a original, 0 a 100 em 3 s, 0 a 300 em 12 s. */
+/** Corrida: direção e freio melhores que os de passeio, 0 a 100 em 3 s, 0 a 300 em 12 s. */
 const RACE: VehicleConfig = {
   ...VEHICLE_CONFIG,
   ...AGILE,
-  // um pouco mais ágil que os de passeio: vira ~10 a 17% mais em alta
-  STEER_FALLOFF_SPEED: 4.8,
-  MAX_LATERAL_ACCEL: 15,
+  // mais ágil que os de passeio (4,5 e 13) e com freio 25% mais forte (0,4)
+  STEER_FALLOFF_SPEED: 5.2,
+  MAX_LATERAL_ACCEL: 17,
+  BRAKE_DECEL: 0.5,
   MAX_SPEED: topSpeed(300),
   ...slowZones(topSpeed(300)),
   ENGINE_ACCEL: 0.2794,
