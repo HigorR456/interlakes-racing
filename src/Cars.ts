@@ -16,7 +16,7 @@ export interface CarSpec {
  * Carros do menu, na ordem em que aparecem. Cada um tem a própria cópia de `VEHICLE_CONFIG`; por
  * enquanto todas são iguais. Para mudar um carro, ponha os valores dele depois do `...`:
  *
- *   config: { ...VEHICLE_CONFIG, MAX_SPEED: 1.7, MAX_LATERAL_ACCEL: 15 }
+ *   config: { ...VEHICLE_CONFIG, MAX_SPEED: 1.7, STEER_FALLOFF_SPEED: 3 }
  */
 export const CARS: CarSpec[] = [
   { model: 'vehicle-truck-yellow', name: 'Picape amarela', config: { ...VEHICLE_CONFIG }, bodyHeight: 0.3 },

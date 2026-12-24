@@ -60,8 +60,10 @@ export const VEHICLE_CONFIG = {
   /**
    * Velocidade (u/s) em que o ângulo máximo já caiu pela metade do caminho entre LOW e HIGH.
    * Menor = a direção fica "dura" mais cedo. A transição é suave: 1 / (1 + (v / isto)^POWER).
+   * Com 2,6 o volante todo a 100 km/h pede ~0,8 g, o limite de um carro popular: nas curvas
+   * fechadas é preciso frear.
    */
-  STEER_FALLOFF_SPEED: 4.5,
+  STEER_FALLOFF_SPEED: 2.6,
   /** Quão íngreme é a queda: maior = vira bem até a média e fica bem mais duro em alta. */
   STEER_FALLOFF_POWER: 3,
   /** Velocidade com que o volante vai até a posição pedida (fração do curso por segundo). */
@@ -75,9 +77,9 @@ export const VEHICLE_CONFIG = {
   /**
    * Força lateral máxima dos pneus (u/s²). Curvas que pedem menos que isso não escorregam;
    * acima disso a frente escorrega para fora (sai de frente, nunca de traseira).
-   * Referência: com a direção toda, a curva pede ~9 em velocidade média e ~6 na máxima.
+   * Referência: com a direção toda, a curva pede ~3 em velocidade média e ~2 em alta.
    */
-  MAX_LATERAL_ACCEL: 13,
+  MAX_LATERAL_ACCEL: 4,
   /**
    * Quanto o giro pode passar do que os pneus aguentam (1 = nada). Acima de 1, no limite a frente
    * escorrega um pouco para fora (sai de frente) em vez de o carro girar no lugar.
@@ -93,7 +95,7 @@ export const VEHICLE_CONFIG = {
 
   // -- Visual (não mexe na física) --
   /** Inclinação lateral por unidade de aceleração lateral (rad por u/s²). */
-  BODY_ROLL: 0.008,
+  BODY_ROLL: 0.022,
   /**
    * Inclinação lateral extra pelo volante, proporcional à velocidade (rad com o volante todo na
    * velocidade máxima). Em alta o carro gira pouco, mas a carroceria ainda pende para fora da curva.
