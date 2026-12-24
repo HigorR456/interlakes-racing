@@ -23,8 +23,11 @@ export const VEHICLE_CONFIG = {
   MAX_SPEED: 1.5,
   /** Unidades do mundo por segundo para cada 1 de linearSpeed (MAX_SPEED ≈ 14,5 u/s). */
   SPEED_SCALE: 9.7,
-  /** Força do motor parado. Cai conforme a velocidade sobe (curva 1 - (v/max)²). */
-  ENGINE_ACCEL: 0.23,
+  /**
+   * Força do motor parado. Cai conforme a velocidade sobe (curva 1 - (v/max)²).
+   * Com 0,097 o carro vai de 0 a 100 km/h em 10 s; o tempo é inversamente proporcional a este valor.
+   */
+  ENGINE_ACCEL: 0.097,
   /** Freio: velocidade perdida por segundo com o freio todo. */
   BRAKE_DECEL: 0.4,
   /** Arrasto quando não está acelerando: atrito de rolagem (constante) + ar (cresce com v²). */
