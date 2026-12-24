@@ -46,7 +46,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
-| `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma |
+| `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma. A quantidade (com as moitas) é `TREE_DENSITY`, em `src/Track.ts` |
 | `src/Stands.ts` | Arquibancadas, prédio ao lado delas e placas de publicidade em volta da pista |
 | `src/Props.ts` | Tendas, ambulâncias, tratores, câmeras de TV e placas em cima das barreiras |
 | `src/WallLogo.ts` | Logo do jogo no muro da rampa que sobe para a reta principal (`assets/textures/wall-logo.webp`) |
@@ -60,9 +60,19 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo |
+| `src/Grass.ts` | Grama 3D em volta da câmera, com vento. Altura, densidade e alcance ficam nas constantes do topo |
+| `src/Lawn.ts` | Gramado pintado no chão: manchas de cor e folhas, com as mesmas cores da grama 3D |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
+
+## Grama
+
+A grama (`src/Grass.ts`) nasce sozinha onde o chão tem a cor de gramado: ao carregar, o jogo olha a pista de cima e guarda a altura do chão e onde é grama. Mudar o traçado, as zebras ou as barreiras não pede ajuste. Para deixá-la mais curta ou mais alta, mude `HEIGHT`; se ficar pesada, baixe `DENSITY` (em telas de toque ela já é menor, por `TOUCH_DENSITY`).
+
+De longe quem aparece é o gramado pintado no chão (`src/Lawn.ts`), gerado por código, com as mesmas manchas da grama 3D. As cores das duas ficam em `LIGHT` e `DARK`, e o contraste das folhas pintadas, em `BLADES_CONTRAST`.
+
+A técnica tem como referência o [FluffyGrass](https://github.com/thebenezer/FluffyGrass); o código é próprio.
 
 ## Organização de `assets/`
 
@@ -159,7 +169,7 @@ Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta d
 
 - **Suave:** a pista desce no máximo 15% para frente e 13% de lado, e nenhuma crista é fechada a ponto de tirar o carro do chão na velocidade máxima.
 - **Lagos:** ficam no ponto mais baixo da baixada. A altura da margem é a do chão mais baixo no anel em volta do lago (`SHORE_LOOK`); o chão em volta é rebaixado até essa altura (sem cavar perto da parte alta, e com a quina do barranco arredondada por `SHORE_SOFT`), a margem fica plana até `SHORE_FLAT` e o fundo afunda `LAKE_DIP` dentro do contorno do lago.
-- **Água** (`src/Water.ts`): enche o relevo até `WATER_LEVEL`, um pouco abaixo da margem, e só existe onde o chão fica abaixo dessa cota; por isso não chega na pista, nas barreiras nem nos objetos. É uma cor só (`COLOR`), sem textura, mais transparente na beira (`OPACITY`, `CLARITY`, `SHALLOW`). O reflexo é a cena desenhada de novo por uma câmera espelhada (`REFLECT_MIN`, `REFLECT_MAX`), com metade da resolução da tela (`REFLECTION_SCALE`) e só quando há um lago à vista; ondinhas leves (`RIPPLE`, `DISTORTION`) entortam só o reflexo e o brilho.
+- **Água** (`src/Water.ts`): enche o relevo até `WATER_LEVEL`, um pouco abaixo da margem, e só existe onde o chão fica abaixo dessa cota; por isso não chega na pista, nas barreiras nem nos objetos. É uma cor só (`COLOR`), sem textura, mais transparente na beira (`OPACITY`, `CLARITY`, `SHALLOW`). O reflexo é a cena desenhada de novo por uma câmera espelhada (`REFLECT_MIN`, `REFLECT_MAX`), com um quarto da resolução da tela (`REFLECTION_SCALE`) e só quando há um lago à vista; ondinhas leves (`RIPPLE`, `DISTORTION`) entortam só o reflexo e o brilho.
 - **Visual:** `applyTerrain` (em `src/Terrain.ts`) subdivide as peças que tocam a baixada (arestas de até 1,35 na horizontal; na decoração longe do asfalto, até 5) e sobe ou desce cada vértice, inclinando a normal junto. Os cortes de cada aresta dependem só do comprimento dela, então peças vizinhas não abrem frestas. O chão visual fica 2,5 cm abaixo do asfalto e o chão elevado (`decoration-plateau`) desce `PLATEAU_SINK`, para nenhuma grama aparecer por cima da pista onde o chão é curvo.
 - **Física:** o chão inteiro é uma malha só (`floorMesh`): a grade do relevo e, em volta, um anel plano até a borda do mapa, sem emenda entre os dois. Debaixo do elevado e da grama elevada o chão desce um pouco (`coveredFloor`), para não brotar pelo piso de cima, mas só onde esse piso está a mais de `COVER_MIN` do chão: no pé das rampas os dois ficam rentes, sem beirada onde o carro bata ao sair pelo lado. Cada muro é uma caixa só por trecho, inclinada com o chão, e os pisos do elevado (11 vértices de uma beira à outra) e da grama elevada também somam o relevo.
 - **Som:** a batida toca em todo contato novo com um muro. No chão, só no pouso depois de um pulo de verdade (0,2 s no ar e queda acima de 2,5 m/s), com o volume pela velocidade de queda; desgrudar por um instante no relevo não faz barulho nem corta a direção.

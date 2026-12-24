@@ -1,5 +1,5 @@
-import type { BufferGeometry, Mesh, Object3D, Texture } from 'three';
-import { Box3, Group, Quaternion, Vector3 } from 'three';
+import type { Mesh, Object3D, Texture } from 'three';
+import { Box3, BufferGeometry, Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
 import { BLOCK_HALF, BLOCK_TOP, blockOffset, type BlockRow, buildBlocks } from './Blocks';
@@ -17,6 +17,8 @@ import { buildWallLogo } from './WallLogo';
 
 // Interruptor de teste: false remove as árvores (usado para investigar as sombras).
 const SHOW_TREES = true;
+/** Fração das árvores que fica no mapa (1 = todas). As moitas em volta do pé de cada uma somem com ela. */
+const TREE_DENSITY = 0.5;
 
 const CELL_RAW = 9.99;
 /** Quanto o chão elevado (decoration-plateau) fica abaixo da altura dele, em unidades do modelo. */
@@ -398,9 +400,9 @@ function placeModel(
 
 /**
  * Tira do bloco de decoração as moitas e os montinhos (partes soltas da malha) que ficam inteiros
- * numa clareira. O gramado do bloco, que é plano, fica.
+ * numa clareira, e as moitas para as quais `thinned` diz sim. O gramado do bloco, que é plano, fica.
  */
-function clearBushes(root: Object3D, inClearing: (x: number, z: number) => boolean): void {
+function clearBushes(root: Object3D, inClearing: (x: number, z: number) => boolean, thinned: (x: number, z: number) => boolean): void {
   root.traverse((o) => {
     const mesh = o as Mesh;
     const index = mesh.isMesh ? mesh.geometry.index : null;
@@ -446,13 +448,27 @@ function clearBushes(root: Object3D, inClearing: (x: number, z: number) => boole
         max.y > 0.01 &&
         [min.x, max.x].every((x) => [min.z, max.z].every((z) => inClearing(root.position.x + x, root.position.z + z)));
 
-      if (!cleared) kept.push(...triangles);
+      // os montinhos (mais largos) ficam: há árvores em cima deles
+      const bush = max.y > 0.01 && max.x - min.x < 1;
+
+      if (!cleared && !(bush && thinned((min.x + max.x) / 2, (min.z + max.z) / 2))) kept.push(...triangles);
     }
 
     if (kept.length === index.count) return;
-    mesh.geometry = mesh.geometry.clone();
-    mesh.geometry.setIndex(kept);
+    // os vértices são os mesmos em todos os blocos; só a lista de triângulos muda
+    const geo = new BufferGeometry();
+
+    for (const [name, attribute] of Object.entries(mesh.geometry.attributes)) geo.setAttribute(name, attribute);
+    geo.setIndex(kept);
+    mesh.geometry = geo;
   });
+}
+
+/** Sorteio fixo por lugar: diz se a árvore em (x, z) fica no mapa. */
+function keepsTree(x: number, z: number): boolean {
+  const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+
+  return s - Math.floor(s) < TREE_DENSITY;
 }
 
 /**
@@ -1171,11 +1187,16 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
     // longe do asfalto o relevo pode ser mais grosso (as moitas não precisam ser picadas)
     cellRoot.userData.terrainEdge = 5;
-    clearBushes(cellRoot, inClearing);
+    // cada moita acompanha a árvore mais próxima dela no bloco
+    clearBushes(cellRoot, inClearing, (x, z) => {
+      const [tx, , tz] = scenery.trees[key].reduce((a, b) => (Math.hypot(b[0] - x, b[2] - z) < Math.hypot(a[0] - x, a[2] - z) ? b : a));
+
+      return !keepsTree(px + tx, pz + tz);
+    });
 
     for (const [x, y, z, height] of scenery.trees[key]) {
       if (stands.blocksTree(px + x, pz + z) || propBlocksTree(px + x, pz + z)) continue;
-      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height, skip: inClearing(px + x, pz + z) });
+      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height, skip: !keepsTree(px + x, pz + z) || inClearing(px + x, pz + z) });
     }
   }
 
