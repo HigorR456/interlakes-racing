@@ -21,6 +21,8 @@ import {
   WebGLRenderTarget,
 } from 'three';
 
+import { GRASS_COLOR, LAWN_GLSL, LAWN_SHADE, LAWN_UNIFORMS } from './Lawn';
+
 /**
  * Grama rasteira, de gramado aparado. A ideia (tufos instanciados, vento e cor variando por um ruído)
  * tem como referência o FluffyGrass (github.com/thebenezer/FluffyGrass); o código é próprio.
@@ -30,7 +32,8 @@ import {
  *   barreiras e água ficam de fora sozinhos, e um traçado novo não pede ajuste aqui.
  * - O que é desenhado: só os quadrados (`TILE`) perto da câmera e na tela. Todos usam os mesmos tufos;
  *   a placa de vídeo põe cada um na altura do chão.
- * - De longe os tufos rareiam, encolhem e tomam a cor do chão, até sumir em `RADIUS` sem linha visível.
+ * - De longe os tufos rareiam, encolhem e tomam a cor do chão, até sumir em `RADIUS` sem linha
+ *   visível: dali em diante o gramado é o pintado no chão (Lawn.ts).
  */
 
 /** Altura das folhas (m, no mundo). O carro tem uns 0,5 de altura. */
@@ -49,13 +52,8 @@ const FULL_RADIUS = 4;
 /** Quanto a ponta da folha balança, em relação à altura dela. */
 const WIND = 0.35;
 
-/** Cor (sRGB) do chão de grama: a mesma do chão em racing.example.ts e das peças de decoração. */
-export const GRASS_COLOR = 0x328260;
 /** Quanto o pé da folha é mais escuro que a ponta. */
 const ROOT = 0.6;
-/** Cor da ponta nas manchas claras e nas escuras, em relação à do chão. */
-const TIP_LIGHT = [2.7, 1.75, 1.05];
-const TIP_DARK = [1.0, 1.15, 1.05];
 
 /** Lado dos quadrados (m). */
 const TILE = 4;
@@ -66,7 +64,6 @@ const MAP_SIZE = 2048;
 const LAYER = 1;
 
 const glsl = (n: number): string => n.toFixed(4);
-const vec3 = (c: number[]): string => `vec3(${c.map(glsl).join(', ')})`;
 
 /** Fração dos tufos que existe à distância `d` (a mesma conta do shader). */
 const keepAt = (d: number): number => Math.min(1, FULL_RADIUS / Math.max(d, 0.01));
@@ -353,6 +350,7 @@ export class Grass {
     const material = new MeshStandardMaterial({ color: GRASS_COLOR, roughness: 0.9, metalness: 0, side: DoubleSide });
 
     material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, LAWN_UNIFORMS);
       shader.uniforms.grassTime = this.time;
       shader.uniforms.grassEye = this.eye;
       shader.uniforms.groundMap = { value: map };
@@ -370,6 +368,7 @@ export class Grass {
           attribute vec4 spot;
           attribute float rank;
           varying vec3 vShade;
+          ${LAWN_GLSL}
 
           float grassHash(vec2 p) {
             vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -416,10 +415,10 @@ export class Grass {
           // acompanha a ladeira
           transformed.y -= dot(ground.yz, leaf.xz) / objectNormal.y;
 
-          // manchas claras e escuras, como num gramado de verdade; longe tudo vira a cor do chão
-          float patch_ = 0.65 * grassNoise(root * 0.45) + 0.35 * grassNoise(root * 1.9 + 17.0);
-          vec3 tip = mix(${vec3(TIP_DARK)}, ${vec3(TIP_LIGHT)}, smoothstep(0.2, 0.8, patch_)) * (0.92 + 0.16 * fract(spot.z * 7.0));
-          vShade = mix(mix(tip * ${glsl(ROOT)}, tip, blade), vec3(1.0), smoothstep(${glsl(FULL_RADIUS)}, ${glsl(RADIUS * 0.8)}, away));`,
+          // as mesmas manchas pintadas no chão (Lawn.ts); longe a folha toda vira a cor dele
+          vec3 tint = lawnTint(root, vec2(0.0), vec2(0.0));
+          vec3 tip = tint * (0.92 + 0.16 * fract(spot.z * 7.0));
+          vShade = mix(mix(tip * ${glsl(ROOT)}, tip, blade), tint * ${glsl(LAWN_SHADE)}, smoothstep(${glsl(FULL_RADIUS)}, ${glsl(RADIUS * 0.8)}, away));`,
         );
 
       shader.fragmentShader = shader.fragmentShader

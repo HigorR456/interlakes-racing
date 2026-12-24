@@ -36,8 +36,9 @@ import { ChaseCamera } from './Camera';
 import { CARS } from './Cars';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
-import { Grass, GRASS_COLOR } from './Grass';
+import { Grass } from './Grass';
 import { LapTimer } from './LapTimer';
+import { GRASS_COLOR, paintLawn } from './Lawn';
 import { loadModel, loadTexture, modelNames } from './manifest';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
@@ -231,6 +232,9 @@ const water = new Water(renderer, GROUND_Y);
 scene.add(water.mesh);
 
 // -- Grama rasteira --
+
+// o gramado pintado no chão, que se vê de longe; as folhas de verdade ficam só perto da câmera
+paintLawn(scene);
 
 // antes do carro entrar na cena: a grama olha a pista de cima para saber onde nascer (as copas das árvores não contam)
 const grass = new Grass(renderer, scene, track.bounds, water.mesh.position.y, (o) => o === water.mesh || o.name.startsWith('CommonTree'));
