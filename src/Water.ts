@@ -32,7 +32,7 @@ const REFLECT_MAX = 0.6;
 const RIPPLE = 0.035;
 const DISTORTION = 6;
 /** Tamanho da imagem do reflexo em relação à tela. */
-const REFLECTION_SCALE = 0.5;
+const REFLECTION_SCALE = 0.25;
 
 const glsl = (n: number): string => n.toFixed(4);
 
