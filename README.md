@@ -108,8 +108,8 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 | Categoria | Carros | 0 a 100 | Máxima | Direção |
 |---|---|---|---|---|
 | `HEAVY` | picapes, caminhonetes, caminhão de entrega | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
-| `ROAD` | hatch, sedãs, SUVs, van | 3 s | 200 km/h | ágil |
-| `RACE` | corrida e corrida futurista | 1,5 s | 300 km/h | ágil |
+| `ROAD` | hatch, sedãs, SUVs, van | 7 s | 200 km/h | ágil |
+| `RACE` | corrida e corrida futurista | 3 s (0 a 300 em 12 s) | 300 km/h | um pouco mais ágil que `ROAD` |
 
 `HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...ROAD, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
 

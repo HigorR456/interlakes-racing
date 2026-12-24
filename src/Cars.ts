@@ -32,28 +32,30 @@ const AGILE: Partial<VehicleConfig> = {
 /** Pesados (picapes, caminhonetes e caminhão): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
 const HEAVY: VehicleConfig = { ...VEHICLE_CONFIG };
 
-/** Carros de passeio: direção original, 0 a 100 em 3 s e até 200 km/h. */
+/** Carros de passeio: direção original, 0 a 100 em 7 s e até 200 km/h. */
 const ROAD: VehicleConfig = {
   ...VEHICLE_CONFIG,
   ...AGILE,
   MAX_SPEED: topSpeed(200),
   ...slowZones(topSpeed(200)),
-  ENGINE_ACCEL: 0.36,
-  ENGINE_FADE_SPEED: 1.2,
-  TOP_END_PULL: 0.45,
-  BODY_PITCH: 0.02,
+  ENGINE_ACCEL: 0.1794,
+  ENGINE_FADE_SPEED: 0.8,
+  TOP_END_PULL: 0.1,
 };
 
-/** Corrida: direção original, 0 a 100 em 1,5 s e até 300 km/h. */
+/** Corrida: direção um pouco mais ágil que a original, 0 a 100 em 3 s, 0 a 300 em 12 s. */
 const RACE: VehicleConfig = {
   ...VEHICLE_CONFIG,
   ...AGILE,
+  // um pouco mais ágil que os de passeio: vira ~10 a 17% mais em alta
+  STEER_FALLOFF_SPEED: 4.8,
+  MAX_LATERAL_ACCEL: 15,
   MAX_SPEED: topSpeed(300),
   ...slowZones(topSpeed(300)),
-  ENGINE_ACCEL: 0.6,
-  ENGINE_FADE_SPEED: 4,
-  TOP_END_PULL: 0.6,
-  BODY_PITCH: 0.012,
+  ENGINE_ACCEL: 0.2794,
+  ENGINE_FADE_SPEED: 11.85,
+  TOP_END_PULL: 0.4,
+  BODY_PITCH: 0.02,
 };
 
 /**
