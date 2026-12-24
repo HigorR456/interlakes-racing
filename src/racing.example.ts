@@ -231,7 +231,7 @@ const water = new Water(renderer, GROUND_Y);
 
 scene.add(water.mesh);
 
-// -- Grama rasteira --
+// -- Grama --
 
 // o gramado pintado no chão, que se vê de longe; as folhas de verdade ficam só perto da câmera
 paintLawn(scene);

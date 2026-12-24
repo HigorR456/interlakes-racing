@@ -60,7 +60,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
 | `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo |
-| `src/Grass.ts` | Grama rasteira em volta da câmera, com vento. Altura, densidade e alcance ficam nas constantes do topo |
+| `src/Grass.ts` | Grama 3D em volta da câmera, com vento. Altura, densidade e alcance ficam nas constantes do topo |
 | `src/Lawn.ts` | Gramado pintado no chão: manchas de cor e folhas, com as mesmas cores da grama 3D |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |

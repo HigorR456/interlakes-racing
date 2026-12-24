@@ -24,7 +24,7 @@ import {
 import { GRASS_COLOR, LAWN_GLSL, LAWN_SHADE, LAWN_UNIFORMS } from './Lawn';
 
 /**
- * Grama rasteira, de gramado aparado. A ideia (tufos instanciados, vento e cor variando por um ruído)
+ * Grama em volta da câmera. A ideia (tufos instanciados, vento e cor variando por um ruído)
  * tem como referência o FluffyGrass (github.com/thebenezer/FluffyGrass); o código é próprio.
  *
  * - Onde nasce: ao carregar, a pista é desenhada uma vez, vista de cima, numa textura que guarda a
@@ -37,20 +37,20 @@ import { GRASS_COLOR, LAWN_GLSL, LAWN_SHADE, LAWN_UNIFORMS } from './Lawn';
  */
 
 /** Altura das folhas (m, no mundo). O carro tem uns 0,5 de altura. */
-const HEIGHT = 0.07;
+const HEIGHT = 0.18;
 /** Largura da folha no pé. */
-const WIDTH = 0.017;
+const WIDTH = 0.026;
 /** Tufos por metro quadrado perto da câmera, e a fração deles em telas de toque. */
-const DENSITY = 280;
+const DENSITY = 240;
 const TOUCH_DENSITY = 0.4;
 /** Folhas de cada tufo e o raio dele. */
 const BLADES = 6;
 const TUFT_RADIUS = 0.06;
 /** Até onde há grama, e até onde ela tem a densidade toda. */
-const RADIUS = 22;
+const RADIUS = 30;
 const FULL_RADIUS = 4;
 /** Quanto a ponta da folha balança, em relação à altura dela. */
-const WIND = 0.35;
+const WIND = 0.25;
 
 /** Quanto o pé da folha é mais escuro que a ponta. */
 const ROOT = 0.6;
@@ -95,7 +95,7 @@ function tuftAttributes(rnd: () => number): { position: BufferAttribute; blade: 
     const wx = (Math.cos(face) * WIDTH) / 2;
     const wz = (Math.sin(face) * WIDTH) / 2;
     const h = HEIGHT * (0.65 + 0.35 * rnd());
-    const lean = h * (0.25 + 0.45 * rnd());
+    const lean = h * (0.15 + 0.35 * rnd());
 
     // o pé entra um pouco no chão, para não flutuar nas ladeiras
     position.push(x - wx, -0.01, z - wz, x + wx, -0.01, z + wz, x + Math.cos(out) * lean, h, z + Math.sin(out) * lean);
