@@ -60,8 +60,6 @@ const TILE = 4;
 /** Níveis de densidade: cada quadrado desenha só os tufos que a distância dele pede. */
 const LEVELS = 12;
 const MAP_SIZE = 2048;
-/** Camada só da grama: a câmera do reflexo da água não a vê, e não a desenha de novo. */
-const LAYER = 1;
 
 const glsl = (n: number): string => n.toFixed(4);
 
@@ -299,7 +297,6 @@ export class Grass {
   /** Põe os quadrados em volta da câmera. Chame depois de mover a câmera e antes de desenhar. */
   update(dt: number, camera: PerspectiveCamera): void {
     this.time.value += dt;
-    camera.layers.enable(LAYER);
     camera.updateMatrixWorld();
 
     const { x, y, z } = this.eye.value.setFromMatrixPosition(camera.matrixWorld);
@@ -338,7 +335,6 @@ export class Grass {
 
     mesh.receiveShadow = true;
     mesh.frustumCulled = false; // já conferido em update
-    mesh.layers.set(LAYER);
     this.group.add(mesh);
 
     return mesh;

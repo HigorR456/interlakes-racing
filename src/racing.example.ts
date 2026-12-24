@@ -227,7 +227,7 @@ const groundOuter = {
 
 // -- Água dos lagos --
 
-const water = new Water(renderer, GROUND_Y);
+const water = new Water(GROUND_Y);
 
 scene.add(water.mesh);
 
@@ -410,7 +410,6 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  water.resize(renderer);
 });
 
 // -- Tick --
