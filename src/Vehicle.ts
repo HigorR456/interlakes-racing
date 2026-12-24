@@ -24,10 +24,13 @@ export const VEHICLE_CONFIG = {
   /** Unidades do mundo por segundo para cada 1 de linearSpeed (MAX_SPEED ≈ 14,5 u/s). */
   SPEED_SCALE: 9.7,
   /**
-   * Força do motor parado. Cai conforme a velocidade sobe (curva 1 - (v/max)²).
-   * Com 0,097 o carro vai de 0 a 100 km/h em 10 s; o tempo é inversamente proporcional a este valor.
+   * Força do motor na arrancada. Como num carro de verdade, ela cai conforme a velocidade sobe:
+   * força / (1 + v/ENGINE_FADE_SPEED) · (1 - (v/max)³), ou seja, potência constante menos o ar.
+   * Com estes valores o carro vai de 0 a 100 km/h em 10 s numa reta plana; o tempo é inversamente proporcional à força.
    */
-  ENGINE_ACCEL: 0.097,
+  ENGINE_ACCEL: 0.1565,
+  /** Velocidade em que a força do motor já caiu pela metade. Menor = arranca forte e perde fôlego mais cedo. */
+  ENGINE_FADE_SPEED: 0.48,
   /** Freio: velocidade perdida por segundo com o freio todo. */
   BRAKE_DECEL: 0.4,
   /** Arrasto quando não está acelerando: atrito de rolagem (constante) + ar (cresce com v²). */
@@ -435,7 +438,7 @@ export class Vehicle {
       // Andando para frente: S freia, W acelera.
       if (brake > 0) accel -= C.BRAKE_DECEL * brake;
       else {
-        accel += C.ENGINE_ACCEL * throttle * Math.max(0, 1 - (v / topSpeed) ** 2);
+        accel += (C.ENGINE_ACCEL / (1 + v / C.ENGINE_FADE_SPEED)) * throttle * Math.max(0, 1 - (v / topSpeed) ** 3);
         driving = throttle > 0;
       }
     } else if (v < -C.STOP_EPSILON) {

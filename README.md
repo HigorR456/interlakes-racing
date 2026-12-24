@@ -100,7 +100,7 @@ A esfera do crashcat continua cuidando de colisões, rampas e gravidade; `src/Ve
 
 - **Direção (modelo de bicicleta):** o giro é `velocidade / entre-eixos × tan(ângulo da roda)`. O ângulo máximo da roda cai suavemente com a velocidade, então o carro faz curvas fechadas devagar e abre em alta.
 - **Aderência:** a velocidade acompanha o carro na curva até o limite lateral dos pneus. No limite, a frente escorrega um pouco para fora (sai de frente, nunca de traseira) e volta sozinha.
-- **Peso:** motor que perde força perto da máxima, freio progressivo, arrasto ao soltar o acelerador e inércia de rotação.
+- **Peso:** motor forte na arrancada, que perde fôlego conforme a velocidade sobe (0 a 100 km/h em 10 s), freio progressivo, arrasto ao soltar o acelerador e inércia de rotação.
 - **Visual:** a carroceria inclina nas curvas, agacha ao acelerar e mergulha ao frear; as rodas da frente esterçam. Nada disso afeta a física.
 
 Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com um comentário em cada um. Cada carro tem a própria cópia em `src/Cars.ts`, hoje todas iguais; para mudar um deles, escreva os valores dele ali, por exemplo `{ ...VEHICLE_CONFIG, MAX_SPEED: 1.7 }`.
