@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Interlakes Racing</title>
-<meta name="claude:search" content="A playable 3D browser racing game built with Three.js, with a chase camera behind the car. The player picks one of 15 cars from a menu and drives it round a small track with forest and tents, drift smoke, skid marks and a lap timer, using keyboard, gamepad or touch.">
+<meta name="claude:search" content="A playable 3D browser racing game built with Three.js, with a chase camera behind the car. The player picks one of 14 cars from a menu and drives it round a small track with forest and tents, drift smoke, skid marks and a lap timer, using keyboard, gamepad or touch.">
 <!-- Feito com Three.js (MIT). Começou do exemplo "Racing" do PixiJS 3D (MIT, Copyright (c) 2026 PixiJS), a partir do port three.js de mrdoob (MIT). Modelos e sons: Kenney Starter Kit Racing (CC0); som de derrapagem: Landeplage. -->
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#b4cde0;font:600 16px system-ui,sans-serif;color:#fff}canvas{display:block}
 #loading,#hint{position:fixed;left:0;right:0;text-align:center;pointer-events:none}#loading{top:45%;color:#22303c}
@@ -23,7 +23,7 @@ body.menu-open #hud,body.menu-open #speed,body.menu-open #hint,body.menu-open .t
 #menu button,#menu-button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #menu .cars{flex:1;min-height:0;width:100%;max-width:1200px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:10px}
 #menu .car{min-height:0;display:flex;flex-direction:column;padding:4px;background:#ffffff0f;border:2px solid #ffffff26;border-radius:14px}
-#menu .car:hover{border-color:#ffffff80}#menu .car[aria-pressed=true]{border-color:#ffc83d;background:#ffc83d1f}
+#menu .car.first{grid-column-start:1}#menu .car:hover{border-color:#ffffff80}#menu .car[aria-pressed=true]{border-color:#ffc83d;background:#ffc83d1f}
 #menu .view{flex:1;min-height:0;align-self:stretch}#menu .name{align-self:stretch;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #menu .bottom{width:100%;max-width:1200px;display:flex;flex-direction:column;align-items:center;gap:14px}
 #menu .skies{align-self:stretch;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
@@ -33,8 +33,8 @@ body.menu-open #hud,body.menu-open #speed,body.menu-open #hint,body.menu-open .t
 #menu button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #menu-button{position:fixed;right:12px;top:12px;width:48px;height:48px;display:grid;place-items:center;padding:0;background:#0006;border:2px solid #ffffff59;border-radius:14px}#menu-button[hidden]{display:none}#menu-button:hover{background:#0009}
 #menu-button svg{width:24px;fill:#fff}
-@media (max-aspect-ratio:1/1){#menu .cars{grid-template-columns:repeat(3,minmax(0,1fr))}#menu .name{font-size:11px}#menu .skies{gap:6px}#menu .sky{background-position:top;background-size:auto 190%}#menu .sky .name{padding:2px 0;font-size:10px;line-height:12px;white-space:normal}}
-@media (max-height:480px) and (min-aspect-ratio:1/1){#menu{gap:8px;padding:8px 16px}#menu h1{font-size:18px;line-height:28px}#menu .cars{grid-template-columns:repeat(8,minmax(0,1fr))}#menu .car{padding:2px}#menu .name{font-size:11px;line-height:14px}#menu .start{padding:8px 32px;font-size:16px}#menu .bottom{flex-direction:row;gap:10px}#menu .skies{flex:1}#menu .sky{height:44px}}</style></head><body>
+@media (max-aspect-ratio:1/1){#menu .cars{grid-template-columns:repeat(3,minmax(0,1fr))}#menu .car.first{grid-column-start:auto}#menu .name{font-size:11px}#menu .skies{gap:6px}#menu .sky{background-position:top;background-size:auto 190%}#menu .sky .name{padding:2px 0;font-size:10px;line-height:12px;white-space:normal}}
+@media (max-height:480px) and (min-aspect-ratio:1/1){#menu{gap:8px;padding:8px 16px}#menu h1{font-size:18px;line-height:28px}#menu .cars{grid-template-columns:repeat(7,minmax(0,1fr))}#menu .car.first{grid-column-start:auto}#menu .car{padding:2px}#menu .name{font-size:11px;line-height:14px}#menu .start{padding:8px 32px;font-size:16px}#menu .bottom{flex-direction:row;gap:10px}#menu .skies{flex:1}#menu .sky{height:44px}}</style></head><body>
 <div id="loading">Carregando a pista…</div><div id="hint" hidden><span class="on-keys">Clique na tela e dirija com WASD ou as setas.</span><span class="on-touch">Vire com os botões da esquerda; freie e acelere com os da direita.</span></div>
 <script>addEventListener('unhandledrejection',e=>{var l=document.getElementById('loading');if(l)l.textContent='O jogo não carregou: '+(e.reason&&e.reason.message||e.reason)})</script>
 <script type="module">/*JS*/</script></body></html>

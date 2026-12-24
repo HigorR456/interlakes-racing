@@ -7,6 +7,10 @@ export interface CarSpec {
   model: string;
   /** Nome mostrado no menu. */
   name: string;
+  /** Categoria: no computador, cada uma começa uma linha nova do menu. */
+  category: 'road' | 'heavy' | 'race';
+  /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as picapes). */
+  paint?: string;
   /** Velocidade e dirigibilidade só deste carro. */
   config: VehicleConfig;
   /** Altura da carroceria no modelo, quando deve ser diferente da que vem no arquivo. */
@@ -29,7 +33,7 @@ const AGILE: Partial<VehicleConfig> = {
   BODY_ROLL: 0.008,
 };
 
-/** Pesados (picapes, caminhonetes e caminhão): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
+/** Pesados (picapes, caminhonete e caminhão): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
 const HEAVY: VehicleConfig = { ...VEHICLE_CONFIG };
 
 /** Carros de passeio: direção original, 0 a 100 em 7 s e até 200 km/h. */
@@ -66,19 +70,20 @@ const RACE: VehicleConfig = {
  *   config: { ...ROAD, STEER_FALLOFF_SPEED: 4 }
  */
 export const CARS: CarSpec[] = [
-  { model: 'vehicle-truck-yellow', name: 'Picape amarela', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-green', name: 'Picape verde', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-purple', name: 'Picape roxa', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-red', name: 'Picape vermelha', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'race', name: 'Corrida', config: { ...RACE } },
-  { model: 'race-future', name: 'Corrida futurista', config: { ...RACE } },
-  { model: 'hatchback-sports', name: 'Hatch esportivo', config: { ...ROAD } },
-  { model: 'sedan-sports', name: 'Sedã esportivo', config: { ...ROAD } },
-  { model: 'sedan', name: 'Sedã', config: { ...ROAD } },
-  { model: 'suv', name: 'SUV', config: { ...ROAD } },
-  { model: 'suv-luxury', name: 'SUV de luxo', config: { ...ROAD } },
-  { model: 'van', name: 'Van', config: { ...ROAD } },
-  { model: 'truck', name: 'Caminhonete', config: { ...HEAVY } },
-  { model: 'truck-flat', name: 'Caminhonete aberta', config: { ...HEAVY } },
-  { model: 'delivery-flat', name: 'Caminhão de entrega', config: { ...HEAVY } },
+  { model: 'hatchback-sports', name: 'Hatch esportivo', category: 'road', config: { ...ROAD } },
+  { model: 'sedan-sports', name: 'Sedã esportivo', category: 'road', config: { ...ROAD } },
+  { model: 'sedan', name: 'Sedã', category: 'road', paint: '#8b8f96', config: { ...ROAD } },
+  { model: 'suv', name: 'SUV', category: 'road', paint: '#2f6bd0', config: { ...ROAD } },
+
+  { model: 'vehicle-truck-yellow', name: 'Picape amarela', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'vehicle-truck-green', name: 'Picape verde', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'vehicle-truck-red', name: 'Picape vermelha', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
+  { model: 'truck-flat', name: 'Caminhonete aberta', category: 'heavy', config: { ...HEAVY } },
+  { model: 'delivery-flat', name: 'Caminhão de entrega', category: 'heavy', config: { ...HEAVY } },
+
+  { model: 'race', name: 'Corrida', category: 'race', config: { ...RACE } },
+  { model: 'race-future', name: 'Corrida futurista', category: 'race', config: { ...RACE } },
+  { model: 'race', name: 'Corrida grafite', category: 'race', paint: '#2a2c30', config: { ...RACE } },
+  { model: 'race-future', name: 'Futurista cinza', category: 'race', paint: '#999da3', config: { ...RACE } },
+  { model: 'race', name: 'Corrida azul', category: 'race', paint: '#001344', config: { ...RACE } },
 ];

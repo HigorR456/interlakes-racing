@@ -52,7 +52,9 @@ const SKY=D+'skyboxes/';
 for(const s of fs.readdirSync(SKY,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name))for(const face of ['px','nx','py','ny','pz','nz']){
  const e=['webp','jpg','png'].find(e=>fs.existsSync(`${SKY}${s}/${face}.${e}`));if(!e)throw new Error(`falta a face ${face} (png, jpg ou webp) em ${SKY}${s}/`);
  A[s+'/'+face]={t:T[e],d:fs.readFileSync(`${SKY}${s}/${face}.${e}`).toString('base64')};}
-for(const p of walk(D)){if(p.startsWith(SKY))continue;const f=p.split('/').pop(),e=f.split('.').pop();if(!T[e])continue;if(A[f])throw new Error('nome repetido em assets/: '+f);
+// Carros que não estão na lista de src/Cars.ts ficam guardados em assets/, sem ir para a página.
+const CARS=fs.readFileSync('src/Cars.ts','utf8');const unused=(p,f)=>p.startsWith(D+'models/vehicles/')&&!CARS.includes(`model: '${f.slice(0,-4)}'`);
+for(const p of walk(D)){if(p.startsWith(SKY))continue;const f=p.split('/').pop(),e=f.split('.').pop();if(!T[e]||unused(p,f))continue;if(A[f])throw new Error('nome repetido em assets/: '+f);
  if(p.startsWith(D+'textures/')&&f!=='smoke.png'&&f!=='wall-logo.webp')continue;let b=fs.readFileSync(p);if(e==='glb')b=f.startsWith('CommonTree_')?thinWood(b):embed(b,palette(p,f));A[f]={t:T[e],d:b.toString('base64')};}
 for(const test of [true,false]){
 const r=await build({entryPoints:['src/racing.example.ts'],bundle:true,minify:!process.env.NM,format:'esm',target:'es2022',write:false,charset:'utf8',define:test?{__TEST__:'true'}:{},
