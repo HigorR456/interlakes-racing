@@ -167,7 +167,7 @@ Os dois lagos ficam no fundo de uma baixada: o chão desce aos poucos em volta d
 
 ### Árvores
 
-Cada árvore do mapa é um dos cinco `CommonTree` de `assets/models/nature/`, sorteado em `src/Trees.ts` junto com o giro e o tamanho. As cores do tronco e das folhas ficam em `COLORS`, no mesmo arquivo. O sorteio tem semente fixa (`SEED`), então o mapa é igual em toda partida; troque o número para sortear outra floresta. Os pontos de cada bloco da grade ficam em `trees`, no `src/scenery.json`; os blocos `decoration-forest` e `decoration-empty` só têm a grama, as moitas e os montinhos.
+Cada árvore do mapa é um dos cinco `CommonTree` de `assets/models/nature/`, sorteado em `src/Trees.ts` junto com o giro e o tamanho. As cores do tronco e das folhas ficam em `COLORS`, no mesmo arquivo. O sorteio tem semente fixa (`SEED`), então o mapa é igual em toda partida; troque o número para sortear outra floresta. As áreas sem árvores ficam em `clearings`, no `src/scenery.json` (contornos em unidades do modelo). Os pontos de cada bloco da grade ficam em `trees`, no `src/scenery.json`; os blocos `decoration-forest` e `decoration-empty` só têm a grama, as moitas e os montinhos.
 
 São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pesar, o build embute os troncos com 10% dos triângulos (`WOOD_KEEP`, em `build.mjs`); as folhas e os arquivos em `assets/` ficam como são.
 

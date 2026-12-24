@@ -1093,6 +1093,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
   // 2) decoração: floresta longe da pista; perto dela, grama e poucas árvores
   const treeSpots: TreeSpot[] = [];
+  const clearings = Object.values(scenery.clearings) as [number, number][][];
 
   for (const { gx, gz, dist } of freeCells) {
     const px = (gx + 0.5) * CELL_RAW;
@@ -1113,7 +1114,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
     for (const [x, y, z, height] of scenery.trees[key]) {
       if (stands.blocksTree(px + x, pz + z) || propBlocksTree(px + x, pz + z)) continue;
-      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height });
+      treeSpots.push({ x: px + x, y: cellY + y + terrainHeight(px + x, pz + z), z: pz + z, height, skip: clearings.some((poly) => distToPolygon(px + x, pz + z, poly) === 0) });
     }
   }
 
