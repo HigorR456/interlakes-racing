@@ -44,6 +44,7 @@ import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import type { SkySpec } from './Skies';
 import { applySky, loadSky, SKIES } from './Skies';
+import { Speedometer } from './Speedometer';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
@@ -371,6 +372,10 @@ const lapTimer = new LapTimer(track);
 
 document.body.appendChild(lapTimer.container);
 
+const speedometer = new Speedometer();
+
+document.body.appendChild(speedometer.container);
+
 const controls = new Controls(new TouchButtons(renderer.domElement));
 
 // -- FX --
@@ -449,6 +454,7 @@ function frame(dt: number): void {
   if (hasInput) hint?.classList.add('off');
 
   lapTimer.update(dt, vehicle.container.position, hasInput);
+  speedometer.update(vehicle);
 
   renderer.render(scene, camera);
 }

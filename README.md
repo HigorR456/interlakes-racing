@@ -59,6 +59,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
 | `src/LapTimer.ts` | Cronômetro e checkpoints; o painel é HTML, com o estilo em `shell.html` |
+| `src/Speedometer.ts` | Velocímetro em km/h, no canto inferior direito (HTML, com o estilo em `shell.html`). A conversão usa o tamanho de um carro de verdade (`REAL_WHEELBASE`) |
 | `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo do céu |
 | `src/Grass.ts` | Grama 3D em volta da câmera, com vento. Altura, densidade e alcance ficam nas constantes do topo |
 | `src/Lawn.ts` | Gramado pintado no chão: manchas de cor e folhas, com as mesmas cores da grama 3D |
