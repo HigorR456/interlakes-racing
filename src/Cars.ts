@@ -71,6 +71,7 @@ const RACE: VehicleConfig = {
  */
 export const CARS: CarSpec[] = [
   { model: 'hatchback-sports', name: 'Hatch esportivo', category: 'road', config: { ...ROAD } },
+  { model: 'hatchback-sports', name: 'Hatch branco', category: 'road', paint: '#f4f5f7', config: { ...ROAD } },
   { model: 'sedan-sports', name: 'Sedã esportivo', category: 'road', config: { ...ROAD } },
   { model: 'sedan', name: 'Sedã', category: 'road', paint: '#8b8f96', config: { ...ROAD } },
   { model: 'suv', name: 'SUV', category: 'road', paint: '#2f6bd0', config: { ...ROAD } },
