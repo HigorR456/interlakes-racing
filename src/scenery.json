@@ -11,7 +11,7 @@
     "orange": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#f2c6ad", "glow": 0.28},
     "pink": {"style": "hotel", "width": 24, "depth": 12, "floors": 8, "floorHeight": 4, "color": "#eebdde", "glow": 0.28}
   },
-  "clearingsComment": "Clareiras: contornos [x, z], em unidades do modelo, onde nenhuma árvore é plantada. Lido por src/Track.ts.",
+  "clearingsComment": "Clareiras: contornos [x, z], em unidades do modelo, onde não há árvores, moitas nem montinhos. Lido por src/Track.ts.",
   "clearings": {
     "northwest": [[-18, -21], [-18, -13], [-14, -4], [-13, 13], [-6, 20], [10, 29], [15, 35], [17, 35], [18, 32], [16, 12], [19, 8], [30, 6], [87, 3], [89, 2], [86, 0], [66, -4], [44, -9], [23, -21], [5, -28], [-12, -28], [-16, -25]],
     "west": [[16, 79], [-9, 113], [-16, 158], [-18, 221], [-13, 241], [-7, 244], [8, 246], [45, 245], [53, 241], [58, 236], [54, 217], [23, 76]],
