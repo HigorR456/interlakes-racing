@@ -11,6 +11,8 @@ export interface CarSpec {
   category: 'road' | 'heavy' | 'race';
   /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as picapes). */
   paint?: string;
+  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe` e no `formula`). */
+  accent?: string;
   /** Velocidade e dirigibilidade só deste carro. */
   config: VehicleConfig;
   /** Altura da carroceria no modelo, quando deve ser diferente da que vem no arquivo. */
@@ -64,26 +66,26 @@ const RACE: VehicleConfig = {
 };
 
 /**
- * GT: dirige como os de corrida. As rodas são menores que as dos outros modelos (giram mais depressa) e a
+ * Cupê GT, nos carros de passeio. As rodas são menores que as dos outros modelos (giram mais depressa) e a
  * suspensão é mais dura, para o splitter e as saias, rentes ao chão, não entrarem no asfalto nas freadas e curvas.
  */
-const GT: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.112, BODY_PITCH: 0.004, BODY_ROLL: 0.003, BODY_ROLL_STEER: 0.02, MAX_BODY_ROLL: 0.055 };
+const GT: VehicleConfig = { ...ROAD, WHEEL_RADIUS: 0.112, BODY_PITCH: 0.004, BODY_ROLL: 0.003, BODY_ROLL_STEER: 0.02, MAX_BODY_ROLL: 0.055 };
 
-/** Fórmula: como o GT, com o assoalho e a asa dianteira ainda mais baixos e a carroceria quase sem inclinar. */
+/** Fórmula, nos de corrida: ainda mais rente ao chão que o GT, com a carroceria quase sem inclinar. */
 const FORMULA: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.108, BODY_PITCH: 0.0035, BODY_ROLL: 0.002, BODY_ROLL_STEER: 0.012, MAX_BODY_ROLL: 0.035 };
 
 /**
- * Carros do menu, na ordem em que aparecem. Cada um é de uma
- * categoria (HEAVY, ROAD ou RACE; o GT e o fórmula são RACE com rodas menores e suspensão dura). Para mudar um carro só, ponha os valores dele depois do `...`:
+ * Carros do menu, na ordem em que aparecem. Os de passeio são variações do `gt-coupe` (GT, que é ROAD) e os de
+ * corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
- *   config: { ...ROAD, STEER_FALLOFF_SPEED: 4 }
+ *   config: { ...GT, STEER_FALLOFF_SPEED: 4 }
  */
 export const CARS: CarSpec[] = [
-  { model: 'hatchback-sports', name: 'Hatch esportivo', category: 'road', config: { ...ROAD } },
-  { model: 'hatchback-sports', name: 'Hatch branco', category: 'road', paint: '#f4f5f7', config: { ...ROAD } },
-  { model: 'sedan-sports', name: 'Sedã esportivo', category: 'road', config: { ...ROAD } },
-  { model: 'sedan', name: 'Sedã', category: 'road', paint: '#8b8f96', config: { ...ROAD } },
-  { model: 'suv', name: 'SUV', category: 'road', paint: '#2f6bd0', config: { ...ROAD } },
+  { model: 'gt-coupe', name: 'GT turquesa', category: 'road', config: { ...GT } },
+  { model: 'gt-coupe', name: 'GT branco', category: 'road', paint: '#f4f5f7', accent: '#e0232e', config: { ...GT } },
+  { model: 'gt-coupe', name: 'GT vermelho', category: 'road', paint: '#c8141e', accent: '#f4f5f7', config: { ...GT } },
+  { model: 'gt-coupe', name: 'GT cinza', category: 'road', paint: '#7d828a', accent: '#ff5a00', config: { ...GT } },
+  { model: 'gt-coupe', name: 'GT azul', category: 'road', paint: '#1d4fc0', accent: '#ffd21a', config: { ...GT } },
 
   { model: 'vehicle-truck-yellow', name: 'Picape amarela', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
   { model: 'vehicle-truck-green', name: 'Picape verde', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
@@ -91,11 +93,9 @@ export const CARS: CarSpec[] = [
   { model: 'truck-flat', name: 'Caminhonete aberta', category: 'heavy', config: { ...HEAVY } },
   { model: 'delivery-flat', name: 'Caminhão de entrega', category: 'heavy', config: { ...HEAVY } },
 
-  { model: 'race', name: 'Corrida', category: 'race', config: { ...RACE } },
-  { model: 'race-future', name: 'Corrida futurista', category: 'race', config: { ...RACE } },
-  { model: 'race', name: 'Corrida grafite', category: 'race', paint: '#2a2c30', config: { ...RACE } },
-  { model: 'race-future', name: 'Futurista cinza', category: 'race', paint: '#999da3', config: { ...RACE } },
-  { model: 'race', name: 'Corrida azul', category: 'race', paint: '#001344', config: { ...RACE } },
-  { model: 'gt-coupe', name: 'GT de endurance', category: 'race', config: { ...GT } },
-  { model: 'formula', name: 'Fórmula', category: 'race', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula violeta', category: 'race', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula laranja', category: 'race', paint: '#ff6a0a', accent: '#0fb5a6', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula grafite', category: 'race', paint: '#2a2c30', accent: '#ff4a1c', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula prata', category: 'race', paint: '#b4b9c1', accent: '#7a2be0', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula azul', category: 'race', paint: '#0b2a9c', accent: '#3ef0b0', config: { ...FORMULA } },
 ];

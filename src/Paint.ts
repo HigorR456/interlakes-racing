@@ -1,8 +1,12 @@
 import type { Mesh, MeshStandardMaterial, Object3D } from 'three';
 import { CanvasTexture, Color } from 'three';
 
+import type { CarSpec } from './Cars';
+
 /** Material da lataria nos modelos de cores lisas, sem paleta (`gt-coupe` e `formula`). */
 const PAINT_MATERIAL = 'paint';
+/** O dos detalhes, nos mesmos modelos. */
+const ACCENT_MATERIAL = 'accent';
 
 /** Colunas da paleta (oitavos da largura) com cores de lataria: verde, vermelho e laranja. O branco também é dos aros. */
 const BODY_COLUMNS = [3, 6, 7];
@@ -38,8 +42,8 @@ function paintPalette(palette: CanvasTexture, color: string): CanvasTexture {
   return texture;
 }
 
-/** Cópia do carro com a lataria em outra cor (para os que usam `colormap-cars.png` e os de cores lisas, não as picapes). */
-export function paintCar(source: Object3D, color: string): Object3D {
+/** Cópia do carro com a lataria e os detalhes em outra cor; sem a cor, ficam como no modelo (para os que usam `colormap-cars.png` e os de cores lisas, não as picapes). */
+export function paintCar(source: Object3D, { paint, accent }: Pick<CarSpec, 'paint' | 'accent'>): Object3D {
   const car = source.clone();
   const painted = new Map<MeshStandardMaterial, MeshStandardMaterial>();
 
@@ -53,8 +57,9 @@ export function paintCar(source: Object3D, color: string): Object3D {
 
     if (!material) {
       material = original.clone();
-      if (original.map) material.map = paintPalette(original.map as CanvasTexture, color);
-      else if (original.name === PAINT_MATERIAL) material.color.set(color);
+      if (original.map && paint) material.map = paintPalette(original.map as CanvasTexture, paint);
+      else if (original.name === PAINT_MATERIAL && paint) material.color.set(paint);
+      else if (original.name === ACCENT_MATERIAL && accent) material.color.set(accent);
       painted.set(original, material);
     }
     mesh.material = material;

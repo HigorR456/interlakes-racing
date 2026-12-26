@@ -19,7 +19,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 O jogo abre num menu com os carros girando, uma categoria por linha (passeio, pesados e corrida): clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
-Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). O `gt-coupe` e o `formula` são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`suv-luxury`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). É o caso dos de passeio, variações do `gt-coupe`, e dos de corrida, do `formula`: neles, `accent` troca também a cor dos detalhes. Os dois são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`hatchback-sports`, `sedan`, `sedan-sports`, `suv`, `suv-luxury`, `race`, `race-future`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
 
 ## Céu (skybox)
 
@@ -55,7 +55,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
-| `src/Paint.ts` | Pinta a lataria de um carro com outra cor (`paint`, em `src/Cars.ts`) |
+| `src/Paint.ts` | Pinta a lataria e os detalhes de um carro com outra cor (`paint` e `accent`, em `src/Cars.ts`) |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
@@ -109,10 +109,10 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 | Categoria | Carros | 0 a 100 | Máxima | Direção |
 |---|---|---|---|---|
 | `HEAVY` | picapes, caminhonete, caminhão de entrega | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
-| `ROAD` | hatch, sedãs, SUV | 7 s | 200 km/h | ágil |
-| `RACE` | corrida e corrida futurista, em várias cores, o GT de endurance e o fórmula | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
+| `ROAD` | cupês GT, em várias cores | 7 s | 200 km/h | ágil |
+| `RACE` | fórmulas, em várias cores | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
 
-`HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...ROAD, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
+`HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...GT, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
 
 ## Carros feitos por código
 
@@ -128,7 +128,7 @@ As medidas nos scripts são em metros de um carro de verdade; `SCALE` leva ao ta
 - **GT:** a forma da lataria está em `ROWS` (largura e altura de cada linha do carro em alguns pontos do comprimento), o para-brisa, as janelas e o teto em `cabin`, e asa, saias e retrovisores em `aero`.
 - **Fórmula:** o casco e os sidepods são seções ao longo do carro (`HULL` e `PODS`); cada conjunto tem a sua função (`halo`, `floor`, `front_wing`, `rear_wing`, `suspension`...).
 
-As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes. O número do carro é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros. Os dois andam rentes ao chão: se mudar a altura ou `BODY_PITCH` e `BODY_ROLL` (`GT` e `FORMULA`, em `src/Cars.ts`), confira se nada entra no asfalto.
+As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes (idem, com `accent`). O número do carro é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros. Os dois andam rentes ao chão: se mudar a altura ou `BODY_PITCH` e `BODY_ROLL` (`GT` e `FORMULA`, em `src/Cars.ts`), confira se nada entra no asfalto.
 
 ## Sombras
 
