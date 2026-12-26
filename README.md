@@ -19,7 +19,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 O jogo abre num menu com os carros girando, uma categoria por linha (passeio, pesados e corrida): clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
-Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). O cupê `gt-coupe` é gerado por `tools/make_gt.py` (ver [Cupê GT](#cupê-gt)). Os modelos fora da lista (`suv-luxury`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). O `gt-coupe` e o `formula` são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`suv-luxury`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
 
 ## Céu (skybox)
 
@@ -89,7 +89,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, prédio, fumaça) |
-| `assets/textures/colormap-cars.png` | cores dos carros que não são picapes nem o `gt-coupe`, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
+| `assets/textures/colormap-cars.png` | cores dos carros que não são picapes nem os [feitos por código](#carros-feitos-por-código), em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/textures/colormap-ambulance.png` | as mesmas faixas, com lataria branca e luzes azuis, só para a ambulância |
 | `assets/textures/interlakes_racing_logo.webp` | logo do jogo com fundo transparente, guardado para um futuro menu; ainda não é usado nem embutido no `index.html` |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
@@ -110,19 +110,25 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 |---|---|---|---|---|
 | `HEAVY` | picapes, caminhonete, caminhão de entrega | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
 | `ROAD` | hatch, sedãs, SUV | 7 s | 200 km/h | ágil |
-| `RACE` | corrida e corrida futurista, em várias cores, e o GT de endurance | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
+| `RACE` | corrida e corrida futurista, em várias cores, o GT de endurance e o fórmula | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
 
 `HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...ROAD, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
 
-## Cupê GT
+## Carros feitos por código
 
-`assets/models/vehicles/gt-coupe.glb` é um cupê GT de endurance low-poly de desenho próprio, feito por código:
+Dois carros low-poly de desenho próprio saem de scripts: `gt-coupe.glb`, um cupê GT de endurance, e `formula.glb`, um monoposto moderno com halo.
 
 ```bash
-python3 tools/make_gt.py   # só a biblioteca padrão
+python3 tools/make_gt.py        # só a biblioteca padrão
+python3 tools/make_formula.py
 ```
 
-As medidas no script são em metros de um carro de verdade; `SCALE` leva ao tamanho dos outros carros. A forma da lataria está em `ROWS` (largura e altura de cada linha do carro em alguns pontos do comprimento), o para-brisa, as janelas e o teto em `cabin`, e asa, saias e retrovisores em `aero`. As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes. O número das portas é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros.
+As medidas nos scripts são em metros de um carro de verdade; `SCALE` leva ao tamanho dos outros carros. A malha, as normais e a escrita do `.glb` são comuns aos dois e ficam em `tools/carmesh.py`.
+
+- **GT:** a forma da lataria está em `ROWS` (largura e altura de cada linha do carro em alguns pontos do comprimento), o para-brisa, as janelas e o teto em `cabin`, e asa, saias e retrovisores em `aero`.
+- **Fórmula:** o casco e os sidepods são seções ao longo do carro (`HULL` e `PODS`); cada conjunto tem a sua função (`halo`, `floor`, `front_wing`, `rear_wing`, `suspension`...).
+
+As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes. O número do carro é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros. Os dois andam rentes ao chão: se mudar a altura ou `BODY_PITCH` e `BODY_ROLL` (`GT` e `FORMULA`, em `src/Cars.ts`), confira se nada entra no asfalto.
 
 ## Sombras
 

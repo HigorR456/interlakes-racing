@@ -10,13 +10,12 @@ As cores são materiais lisos, sem textura; o de nome `paint` é o que `paint`, 
 
 Uso: python3 tools/make_gt.py (só a biblioteca padrão)
 """
-import json
 import math
-import struct
+
+from carmesh import Mesh, add, cross, curve, digits, dot, mix, mul, normal, sub, unit, write
 
 PATH = 'assets/models/vehicles/gt-coupe.glb'
 SCALE = 0.62
-SMOOTH = math.cos(math.radians(27))  # quinas mais fechadas que isto ficam vivas
 NUMBER = '27'
 STRIPE = .42  # largura da faixa central, na parte do capô entre as saídas de ar
 
@@ -34,118 +33,6 @@ MATERIALS = {
     'lamp': ('#f4faff', 0.2, 0.9),
     'tail': ('#ff1a1a', 0.3, 0.8),
 }
-
-# ---------------------------------------------------------------- vetores
-
-add = lambda a, b: (a[0] + b[0], a[1] + b[1], a[2] + b[2])  # noqa: E731
-sub = lambda a, b: (a[0] - b[0], a[1] - b[1], a[2] - b[2])  # noqa: E731
-mul = lambda a, k: (a[0] * k, a[1] * k, a[2] * k)  # noqa: E731
-dot = lambda a, b: a[0] * b[0] + a[1] * b[1] + a[2] * b[2]  # noqa: E731
-cross = lambda a, b: (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])  # noqa: E731
-mix = lambda a, b, t: add(mul(a, 1 - t), mul(b, t))  # noqa: E731
-
-
-def unit(a):
-    n = math.sqrt(dot(a, a))
-    return mul(a, 1 / n) if n > 1e-12 else (0, 0, 0)
-
-
-def normal(poly):
-    n = (0, 0, 0)
-    for i in range(1, len(poly) - 1):
-        n = add(n, cross(sub(poly[i], poly[0]), sub(poly[i + 1], poly[0])))
-    return unit(n)
-
-
-def curve(keys, s):
-    """Curva suave (cúbica monótona) pelos pontos (s, valor), sem passar do ponto entre eles."""
-    keys = sorted(keys)
-    if s <= keys[0][0]:
-        return keys[0][1]
-    if s >= keys[-1][0]:
-        return keys[-1][1]
-    d = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(keys, keys[1:])]
-    m = [d[0]] + [0 if a * b <= 0 else 2 * a * b / (a + b) for a, b in zip(d, d[1:])] + [d[-1]]
-    i = next(i for i in range(len(d)) if s <= keys[i + 1][0])
-    h = keys[i + 1][0] - keys[i][0]
-    t = (s - keys[i][0]) / h
-    return ((2 * t**3 - 3 * t**2 + 1) * keys[i][1] + (t**3 - 2 * t**2 + t) * h * m[i]
-            + (3 * t**2 - 2 * t**3) * keys[i + 1][1] + (t**3 - t**2) * h * m[i + 1])
-
-
-# ---------------------------------------------------------------- malha
-
-class Mesh:
-    def __init__(self):
-        self.tris = []  # (material, a, b, c), no sentido anti-horário visto de fora
-
-    def poly(self, mat, *pts):
-        for i in range(1, len(pts) - 1):
-            t = (pts[0], pts[i], pts[i + 1])
-            c = cross(sub(t[1], t[0]), sub(t[2], t[0]))
-            if dot(c, c) > 1e-12:
-                self.tris.append((mat, *t))
-
-    def loft(self, mat, a, b, caps=True, cap_mat=None):
-        """Sólido convexo entre dois contornos de mesmo número de pontos; acerta sozinho o lado de fora."""
-        pts = a + b
-        mid = mul(tuple(sum(p[k] for p in pts) for k in range(3)), 1 / len(pts))
-        faces = [(mat, [a[i], a[(i + 1) % len(a)], b[(i + 1) % len(a)], b[i]]) for i in range(len(a))]
-        if caps:
-            faces += [(cap_mat or mat, list(a)), (cap_mat or mat, list(b))]
-        for m, f in faces:
-            c = mul(tuple(sum(p[k] for p in f) for k in range(3)), 1 / len(f))
-            self.poly(m, *(f if dot(normal(f), sub(c, mid)) >= 0 else f[::-1]))
-
-    def box(self, mat, lo, hi):
-        ring = lambda z: [(lo[0], lo[1], z), (hi[0], lo[1], z), (hi[0], hi[1], z), (lo[0], hi[1], z)]  # noqa: E731
-        self.loft(mat, ring(lo[2]), ring(hi[2]))
-
-    def bar(self, mat, a, b, u, v):
-        """Barra de a até b, com a seção dada pelos vetores u e v (a partir da linha a-b)."""
-        ring = lambda p: [p, add(p, u), add(add(p, u), v), add(p, v)]  # noqa: E731
-        self.loft(mat, ring(a), ring(b))
-
-    def recess(self, pts, depth, wall, floor, skip=(), inward=None):
-        """Abertura funda: paredes para dentro e o fundo. `skip`: lados sem parede (no meio do carro)."""
-        back = inward or mul(normal(pts), -depth)
-        deep = [add(p, back) for p in pts]
-        n = len(pts)
-        for i in range(n):
-            if i not in skip:
-                self.poly(wall, pts[i], pts[(i + 1) % n], deep[(i + 1) % n], deep[i])
-        self.poly(floor, *deep)
-        return deep
-
-    def framed(self, frame, inner, pts, edge, sink=0.008):
-        """Painel com moldura; `edge`: largura dela em cada lado (0-1, 1-2, 2-3, 3-0), em metros."""
-        n = normal(pts)
-        lines = []
-        for i, w in enumerate(edge):
-            a, b = pts[i], pts[(i + 1) % 4]
-            side = unit(cross(n, sub(b, a)))
-            lines.append((add(a, mul(side, w)), unit(sub(b, a)), side))
-        inside = []
-        for i in range(4):  # cruza a linha de cada lado com a do lado anterior
-            (p, d, _), (q, _, s) = lines[i], lines[i - 1]
-            inside.append(sub(add(p, mul(d, dot(sub(q, p), s) / dot(d, s))), mul(n, sink)))
-        for i in range(4):
-            if edge[i] > 0:
-                self.poly(frame, pts[i], pts[(i + 1) % 4], inside[(i + 1) % 4], inside[i])
-        self.poly(inner, *inside)
-        return inside
-
-    def lathe(self, mat, prof, seg, phase=0.0):
-        """Gira o perfil (x, raio) em volta do eixo X. O perfil corre de dentro (-x) para fora (+x)."""
-        ring = [(math.cos(phase + 2 * math.pi * i / seg), math.sin(phase + 2 * math.pi * i / seg)) for i in range(seg + 1)]
-        for (xa, ra), (xb, rb) in zip(prof, prof[1:]):
-            for (c0, s0), (c1, s1) in zip(ring, ring[1:]):
-                self.poly(mat, (xa, ra * c0, ra * s0), (xa, ra * c1, ra * s1), (xb, rb * c1, rb * s1), (xb, rb * c0, rb * s0))
-
-    def mirrored(self):
-        flip = lambda p: (-p[0], p[1], p[2])  # noqa: E731
-        return [(m, flip(a), flip(c), flip(b)) for m, a, b, c in self.tris]
-
 
 # ---------------------------------------------------------------- lataria
 
@@ -549,9 +436,6 @@ def aero(m):
 
 # ---------------------------------------------------------------- números das portas
 
-SEGMENTS = {'0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg'}
-
-
 def door_number(m, side):
     """Placa branca com o número, colada na porta; `side` 1 ou -1. Cada pedaço segue a lateral."""
     zc, y0, y1, w = .09, .335, .635, .225
@@ -568,14 +452,7 @@ def door_number(m, side):
     patch('white', -w, w, 0, y1 - y0, .007)
     h, dw, k = .22, .125, .034
     base = (y1 - y0 - h) / 2
-    for n, ch in enumerate(NUMBER):
-        x = (n - len(NUMBER) / 2) * (dw + .035) + .0175
-        half = h / 2
-        boxes = {'a': (0, dw, h - k, h), 'd': (0, dw, 0, k), 'g': (0, dw, half - k / 2, half + k / 2),
-                 'f': (0, k, half, h), 'b': (dw - k, dw, half, h), 'e': (0, k, 0, half), 'c': (dw - k, dw, 0, half)}
-        for s in SEGMENTS[ch]:
-            a, b, c, d = boxes[s]
-            patch('black', x + a, x + b, base + c, base + d, .012)
+    digits(NUMBER, dw, h, k, lambda u0, u1, v0, v1: patch('black', u0, u1, base + v0, base + v1, .012))
 
 
 # ---------------------------------------------------------------- rodas
@@ -614,87 +491,6 @@ def wheel(width):
     return m
 
 
-# ---------------------------------------------------------------- arquivo
-
-def shaded(tris):
-    """Normais suaves entre faces de ângulo parecido e do mesmo material; quinas vivas no resto."""
-    key = lambda p: tuple(round(c, 4) for c in p)  # noqa: E731
-    faces, near = [], {}
-    for mat, *t in tris:
-        area = cross(sub(t[1], t[0]), sub(t[2], t[0]))
-        faces.append((mat, t, area, unit(area)))
-        for p in t:
-            near.setdefault((mat, key(p)), []).append(len(faces) - 1)
-    out = {}
-    for mat, t, _, n in faces:
-        pos, nor, idx, seen = out.setdefault(mat, ([], [], [], {}))
-        for p in t:
-            total = (0, 0, 0)
-            for f in near[mat, key(p)]:
-                if dot(faces[f][3], n) > SMOOTH:
-                    total = add(total, faces[f][2])
-            v = unit(total)
-            k = key(p) + tuple(round(c, 3) for c in v)
-            if k not in seen:
-                seen[k] = len(pos)
-                pos.append(mul(p, SCALE))
-                nor.append(v)
-            idx.append(seen[k])
-    return {k: v[:3] for k, v in out.items()}
-
-
-def write(nodes):
-    chunks, views, accs, meshes, used = [], [], [], [], []
-    off = 0
-
-    def view(data, target):
-        nonlocal off
-        views.append({'buffer': 0, 'byteOffset': off, 'byteLength': len(data), 'target': target})
-        chunks.append(data + b'\0' * (-len(data) % 4))
-        off += len(chunks[-1])
-        return len(views) - 1
-
-    for name, _, tris in nodes:
-        prims = []
-        for mat, (pos, nor, idx) in shaded(tris).items():
-            if mat not in used:
-                used.append(mat)
-            at = {}
-            for sem, vals in (('POSITION', pos), ('NORMAL', nor)):
-                data = b''.join(struct.pack('<3f', *p) for p in vals)
-                a = {'bufferView': view(data, 34962), 'componentType': 5126, 'count': len(vals), 'type': 'VEC3'}
-                if sem == 'POSITION':
-                    flat = [struct.unpack('<3f', struct.pack('<3f', *p)) for p in vals]
-                    a['min'], a['max'] = ([f(p[k] for p in flat) for k in range(3)] for f in (min, max))
-                accs.append(a)
-                at[sem] = len(accs) - 1
-            accs.append({'bufferView': view(struct.pack(f'<{len(idx)}H', *idx), 34963), 'componentType': 5123, 'count': len(idx), 'type': 'SCALAR'})
-            prims.append({'attributes': at, 'indices': len(accs) - 1, 'material': used.index(mat)})
-        meshes.append({'name': name, 'primitives': prims})
-
-    linear = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055)**2.4  # noqa: E731
-    materials = []
-    for name in used:
-        color, rough, glow = MATERIALS[name]
-        rgb = [round(linear(int(color[i:i + 2], 16) / 255), 5) for i in (1, 3, 5)]
-        mat = {'name': name, 'pbrMetallicRoughness': {'baseColorFactor': rgb + [1], 'metallicFactor': 0, 'roughnessFactor': rough}}
-        if glow:
-            mat['emissiveFactor'] = [round(c * glow, 5) for c in rgb]
-        materials.append(mat)
-    j = {
-        'asset': {'version': '2.0', 'generator': 'tools/make_gt.py'},
-        'scene': 0, 'scenes': [{'name': 'gt-coupe', 'nodes': list(range(len(nodes)))}],
-        'nodes': [{'name': n, 'mesh': i, 'translation': [round(c * SCALE, 5) for c in t]} for i, (n, t, _) in enumerate(nodes)],
-        'meshes': meshes, 'materials': materials, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': off}],
-    }
-    js = json.dumps(j, separators=(',', ':')).encode()
-    js += b' ' * (-len(js) % 4)
-    with open(PATH, 'wb') as f:
-        f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + off) + struct.pack('<II', len(js), 0x4E4F534A) + js
-                + struct.pack('<II', off, 0x004E4942) + b''.join(chunks))
-    print(PATH, {n: len(t) for n, _, t in nodes}, 'total', sum(len(t) for *_, t in nodes), 'triângulos')
-
-
 if __name__ == '__main__':
     body = Mesh()
     points = shell(body)
@@ -718,4 +514,4 @@ if __name__ == '__main__':
         x = out - width / 2
         parts.append((f'wheel-{end}-left', (x, WHEEL_R, axle), w.tris))
         parts.append((f'wheel-{end}-right', (-x, WHEEL_R, axle), w.mirrored()))
-    write(parts)
+    write(PATH, parts, MATERIALS, SCALE, 'tools/make_gt.py')
