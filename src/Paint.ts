@@ -1,6 +1,9 @@
 import type { Mesh, MeshStandardMaterial, Object3D } from 'three';
 import { CanvasTexture, Color } from 'three';
 
+/** Material da lataria nos modelos de cores lisas, sem paleta (o `gt-coupe`). */
+const PAINT_MATERIAL = 'paint';
+
 /** Colunas da paleta (oitavos da largura) com cores de lataria: verde, vermelho e laranja. O branco também é dos aros. */
 const BODY_COLUMNS = [3, 6, 7];
 
@@ -35,7 +38,7 @@ function paintPalette(palette: CanvasTexture, color: string): CanvasTexture {
   return texture;
 }
 
-/** Cópia do carro com a lataria em outra cor (só para os que usam `colormap-cars.png`, não as picapes). */
+/** Cópia do carro com a lataria em outra cor (para os que usam `colormap-cars.png` e o `gt-coupe`, não as picapes). */
 export function paintCar(source: Object3D, color: string): Object3D {
   const car = source.clone();
   const painted = new Map<MeshStandardMaterial, MeshStandardMaterial>();
@@ -51,6 +54,7 @@ export function paintCar(source: Object3D, color: string): Object3D {
     if (!material) {
       material = original.clone();
       if (original.map) material.map = paintPalette(original.map as CanvasTexture, color);
+      else if (original.name === PAINT_MATERIAL) material.color.set(color);
       painted.set(original, material);
     }
     mesh.material = material;

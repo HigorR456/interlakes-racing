@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Interlakes Racing</title>
-<meta name="claude:search" content="A playable 3D browser racing game built with Three.js, with a chase camera behind the car. The player picks one of 15 cars from a menu and drives it round a small track with forest and tents, drift smoke, skid marks and a lap timer, using keyboard, gamepad or touch.">
+<meta name="claude:search" content="A playable 3D browser racing game built with Three.js, with a chase camera behind the car. The player picks one of 16 cars from a menu and drives it round a small track with forest and tents, drift smoke, skid marks and a lap timer, using keyboard, gamepad or touch.">
 <!-- Feito com Three.js (MIT). Começou do exemplo "Racing" do PixiJS 3D (MIT, Copyright (c) 2026 PixiJS), a partir do port three.js de mrdoob (MIT). Modelos e sons: Kenney Starter Kit Racing (CC0); som de derrapagem: Landeplage. -->
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#b4cde0;font:600 16px system-ui,sans-serif;color:#fff}canvas{display:block}
 #loading,#hint{position:fixed;left:0;right:0;text-align:center;pointer-events:none}#loading{top:45%;color:#22303c}
@@ -21,7 +21,7 @@
 body.menu-open #hud,body.menu-open #speed,body.menu-open #hint,body.menu-open .touch-pair{display:none}
 #menu h1{margin:0;font-size:22px;line-height:44px}
 #menu button,#menu-button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#menu .cars{flex:1;min-height:0;width:100%;max-width:1200px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:10px}
+#menu .cars{flex:1;min-height:0;width:100%;max-width:1440px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:10px}
 #menu .car{min-height:0;display:flex;flex-direction:column;padding:4px;background:#ffffff0f;border:2px solid #ffffff26;border-radius:14px}
 #menu .car.first{grid-column-start:1}#menu .car:hover{border-color:#ffffff80}#menu .car[aria-pressed=true]{border-color:#ffc83d;background:#ffc83d1f}
 #menu .view{flex:1;min-height:0;align-self:stretch}#menu .name{align-self:stretch;font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

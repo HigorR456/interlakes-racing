@@ -64,8 +64,14 @@ const RACE: VehicleConfig = {
 };
 
 /**
+ * GT: dirige como os de corrida. As rodas são menores que as dos outros modelos (giram mais depressa) e a
+ * suspensão é mais dura, para o splitter, rente ao chão, não entrar no asfalto nas freadas.
+ */
+const GT: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.112, BODY_PITCH: 0.006 };
+
+/**
  * Carros do menu, na ordem em que aparecem. Cada um é de uma
- * categoria (HEAVY, ROAD ou RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
+ * categoria (HEAVY, ROAD ou RACE; o GT é RACE com rodas menores). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
  *   config: { ...ROAD, STEER_FALLOFF_SPEED: 4 }
  */
@@ -87,4 +93,5 @@ export const CARS: CarSpec[] = [
   { model: 'race', name: 'Corrida grafite', category: 'race', paint: '#2a2c30', config: { ...RACE } },
   { model: 'race-future', name: 'Futurista cinza', category: 'race', paint: '#999da3', config: { ...RACE } },
   { model: 'race', name: 'Corrida azul', category: 'race', paint: '#001344', config: { ...RACE } },
+  { model: 'gt-coupe', name: 'GT de endurance', category: 'race', config: { ...GT } },
 ];
