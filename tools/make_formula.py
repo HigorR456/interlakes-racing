@@ -4,7 +4,7 @@ As medidas são em metros de um carro de verdade (5 x 1,9 x 0,97, entre-eixos 3,
 por SCALE. Frente em +Z, rodas no chão em y = 0. Só a metade x > 0 é desenhada: a outra é o espelho.
 
 O casco e os sidepods são seções ao longo do carro (HULL e PODS), ligadas umas às outras por `skin`. As asas
-usam o mesmo perfil, `foil`. As cores são materiais lisos; `paint` é a lataria, a que `paint` troca em src/Cars.ts.
+usam o mesmo perfil, `foil`. As cores são materiais lisos, que `paint`, `accent` e `detail` trocam em src/Cars.ts (ver src/Paint.ts).
 
 Uso: python3 tools/make_formula.py (só a biblioteca padrão)
 """
@@ -20,7 +20,10 @@ NUMBER = '58'
 MATERIALS = {
     'paint': ('#5a1fa0', 0.32, 0),
     'accent': ('#b8ee12', 0.4, 0),
-    'white': ('#f4f5f7', 0.4, 0),
+    'nose': ('#b8ee12', 0.4, 0),  # ponta do bico
+    'detail': ('#f4f5f7', 0.4, 0),  # segundo detalhe: faixa do bico, um flap, filetes
+    'number': ('#f4f5f7', 0.4, 0),
+    'white': ('#f4f5f7', 0.4, 0),  # piloto
     'carbon': ('#1f2227', 0.5, 0),
     'black': ('#0a0b0d', 0.9, 0),
     'glass': ('#10202c', 0.08, 0),
@@ -111,9 +114,9 @@ OPEN = 7  # índice da primeira seção do cockpit
 def hull(m):
     def color(i, r):
         if i < 2:
-            return 'accent'  # ponta do bico
+            return 'nose'
         if r == 4 and i < OPEN:
-            return 'white'  # faixa no topo do bico
+            return 'detail'  # faixa no topo do bico
         return 'carbon' if r == 0 and i >= 5 else 'paint'
 
     # a abertura do cockpit e a boca da tomada de ar ficam sem pele
@@ -121,7 +124,7 @@ def hull(m):
     for a, b in zip(HULL, HULL[1:]):  # fundo
         m.poly('black', a[0], (0, a[0][1], a[0][2]), (0, b[0][1], b[0][2]), b[0])
     tip = HULL[0]
-    m.poly('accent', (0, tip[0][1], tip[0][2]), *tip)
+    m.poly('nose', (0, tip[0][1], tip[0][2]), *tip)
 
     # parte de dentro do cockpit, estreita, com a borda acolchoada
     rim = [HULL[OPEN + k][3] for k in range(3)]
@@ -151,7 +154,7 @@ def hull(m):
     m.bar('carbon', (0, .785, -.205), (0, .938, -.205), (.008, 0, 0), (0, 0, -.12))
     # barbatana
     plate(m, 'paint', [(0, .93, -.72), (0, .895, -1.55), (0, .60, -1.66), (0, .55, -1.40), (0, .80, -.95)], (.010, 0, 0))
-    m.bar('accent', (0, .93, -.72), (0, .895, -1.55), (.014, 0, 0), (0, -.022, 0))
+    m.bar('detail', (0, .93, -.72), (0, .895, -1.55), (.014, 0, 0), (0, -.022, 0))
     # câmera em cima da tomada de ar
     m.loft('accent', [(0, .985, -.30), (.05, .99, -.30), (.05, 1.012, -.31), (0, 1.018, -.31)],
            [(0, .985, -.44), (.04, .99, -.44), (.04, 1.0, -.44), (0, 1.004, -.44)])
@@ -166,7 +169,7 @@ def halo(m):
            [(0, .872, .505), (.024, .872, .485), (.020, .872, .445), (0, .872, .44)], caps=False)
     for a, b in zip(top[1:4], top[2:5]):  # risca colorida por cima
         side = unit(cross((0, 1, 0), sub(b, a)))
-        m.loft('accent', [add(a, add((0, .022, 0), mul(side, k))) for k in (-.011, .011)] + [add(a, (0, .028, 0))],
+        m.loft('detail', [add(a, add((0, .022, 0), mul(side, k))) for k in (-.011, .011)] + [add(a, (0, .028, 0))],
                [add(b, add((0, .022, 0), mul(side, k))) for k in (-.011, .011)] + [add(b, (0, .028, 0))], caps=False)
 
 
@@ -279,7 +282,7 @@ def front_wing(m):
     size = lambda x: 1 - .16 * x  # noqa: E731
     lift = lambda x: .35 if x < .2 else 1.0 if x < .5 else .92 if x < .8 else .60  # noqa: E731
     # (recuo, altura, corda, inclinação) de cada elemento, a partir do bordo de ataque do primeiro
-    parts = [(0, 0, .235, .05, 'carbon'), (.205, .026, .150, .26, 'paint'), (.325, .074, .130, .44, 'paint'), (.422, .138, .115, .60, 'accent')]
+    parts = [(0, 0, .235, .05, 'carbon'), (.205, .026, .150, .26, 'paint'), (.325, .074, .130, .44, 'detail'), (.422, .138, .115, .60, 'accent')]
     for n, (back, up, chord, tilt, mat) in enumerate(parts):
         xs = span if n < 2 else span[1:]
         wing(m, mat, [foil(x, lead(x) - back * size(x), rise(x) + up * lift(x), chord * size(x), tilt * lift(x), .13) for x in xs])
@@ -310,7 +313,7 @@ def rear_wing(m):
     lower = [(half, .64, -1.98), (half, .62, -2.24), (half - .045, .335, -2.17), (half - .045, .335, -2.02)]
     plate(m, 'paint', upper, (.014, 0, 0))
     plate(m, 'carbon', lower, (.012, 0, 0))
-    m.bar('accent', (half, .965, -1.98), (half, .985, -2.35), (.018, 0, 0), (0, .014, 0))
+    m.bar('detail', (half, .965, -1.98), (half, .985, -2.35), (.018, 0, 0), (0, .014, 0))
     for k in range(3):  # fendas na placa
         m.bar('black', (half + .0145, .70 + .028 * k, -1.92), (half + .0145, .69 + .028 * k, -2.05), (.002, 0, 0), (0, .010, 0))
     # suportes em pescoço de cisne e atuador do flap
@@ -335,7 +338,7 @@ def plate_number(m, side):
     """Número na placa lateral da asa traseira."""
     x = side * .5755
     point = lambda u, v: (x, .755 + v, -2.165 - side * u)  # noqa: E731
-    digits(NUMBER, .085, .145, .024, lambda u0, u1, v0, v1: m.poly('white', point(u0, v0), point(u1, v0), point(u1, v1), point(u0, v1)))
+    digits(NUMBER, .085, .145, .024, lambda u0, u1, v0, v1: m.poly('number', point(u0, v0), point(u1, v0), point(u1, v1), point(u0, v1)))
 
 
 # ---------------------------------------------------------------- suspensão

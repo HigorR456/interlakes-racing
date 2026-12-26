@@ -19,7 +19,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 O jogo abre num menu com os carros girando, uma categoria por linha (passeio, pesados e corrida): clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
-Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). É o caso dos de passeio, variações do `gt-coupe`, e dos de corrida, do `formula`: neles, `accent` troca também a cor dos detalhes. Os dois são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`hatchback-sports`, `sedan`, `sedan-sports`, `suv`, `suv-luxury`, `race`, `race-future`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). É o caso dos de passeio, variações do `gt-coupe`, e dos de corrida, do `formula`: neles, `accent` troca também a cor dos detalhes e, no `formula`, `detail` põe uma terceira cor (faixa do bico, um flap, filetes e número); sem `detail`, o bico inteiro fica na cor da lataria. Os dois são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`hatchback-sports`, `sedan`, `sedan-sports`, `suv`, `suv-luxury`, `race`, `race-future`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
 
 ## Céu (skybox)
 
@@ -55,7 +55,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
-| `src/Paint.ts` | Pinta a lataria e os detalhes de um carro com outra cor (`paint` e `accent`, em `src/Cars.ts`) |
+| `src/Paint.ts` | Pinta a lataria e os detalhes de um carro com outra cor (`paint`, `accent` e `detail`, em `src/Cars.ts`) |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |

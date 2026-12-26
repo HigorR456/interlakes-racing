@@ -290,7 +290,7 @@ window.addEventListener('pointerdown', unlockAudio);
 // -- Vehicle --
 
 // um modelo por carro da lista: os que têm cor própria são cópias pintadas
-const carModels = CARS.map((car) => (car.paint || car.accent ? paintCar(sources[car.model], car) : sources[car.model]));
+const carModels = CARS.map((car) => (car.paint || car.accent || car.detail ? paintCar(sources[car.model], car) : sources[car.model]));
 const vehicle = new Vehicle(carModels[0], CARS[0], physics, track.spawn, track.spawnYaw);
 
 scene.add(vehicle.container);

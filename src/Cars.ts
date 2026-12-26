@@ -13,6 +13,11 @@ export interface CarSpec {
   paint?: string;
   /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe` e no `formula`). */
   accent?: string;
+  /**
+   * Segunda cor de detalhe (só no `formula`): a faixa do bico e alguns filetes. Sem ela o carro fica com duas
+   * cores, e o bico inteiro vai na da lataria.
+   */
+  detail?: string;
   /** Velocidade e dirigibilidade só deste carro. */
   config: VehicleConfig;
   /** Altura da carroceria no modelo, quando deve ser diferente da que vem no arquivo. */
@@ -93,9 +98,9 @@ export const CARS: CarSpec[] = [
   { model: 'truck-flat', name: 'Caminhonete aberta', category: 'heavy', config: { ...HEAVY } },
   { model: 'delivery-flat', name: 'Caminhão de entrega', category: 'heavy', config: { ...HEAVY } },
 
-  { model: 'formula', name: 'Fórmula violeta', category: 'race', config: { ...FORMULA } },
-  { model: 'formula', name: 'Fórmula laranja', category: 'race', paint: '#ff6a0a', accent: '#0fb5a6', config: { ...FORMULA } },
-  { model: 'formula', name: 'Fórmula grafite', category: 'race', paint: '#2a2c30', accent: '#ff4a1c', config: { ...FORMULA } },
-  { model: 'formula', name: 'Fórmula prata', category: 'race', paint: '#b4b9c1', accent: '#7a2be0', config: { ...FORMULA } },
-  { model: 'formula', name: 'Fórmula azul', category: 'race', paint: '#0b2a9c', accent: '#3ef0b0', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula vermelha', category: 'race', paint: '#d0121b', accent: '#f4f5f7', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula azul', category: 'race', paint: '#0a1a5c', accent: '#e3141f', detail: '#ffc800', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula preta', category: 'race', paint: '#121316', accent: '#00c2e0', detail: '#8d939c', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula laranja', category: 'race', paint: '#ff6a0a', accent: '#101114', config: { ...FORMULA } },
+  { model: 'formula', name: 'Fórmula branca', category: 'race', paint: '#f4f5f7', accent: '#dc1420', detail: '#101114', config: { ...FORMULA } },
 ];

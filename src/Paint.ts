@@ -3,10 +3,19 @@ import { CanvasTexture, Color } from 'three';
 
 import type { CarSpec } from './Cars';
 
-/** Material da lataria nos modelos de cores lisas, sem paleta (`gt-coupe` e `formula`). */
-const PAINT_MATERIAL = 'paint';
-/** O dos detalhes, nos mesmos modelos. */
-const ACCENT_MATERIAL = 'accent';
+type Colors = Pick<CarSpec, 'paint' | 'accent' | 'detail'>;
+
+/** Cor de cada material dos modelos de cores lisas, sem paleta (`gt-coupe` e `formula`); os outros não mudam. */
+function materialColors({ paint, accent, detail }: Colors): Record<string, string | undefined> {
+  return {
+    paint,
+    accent,
+    // só com duas cores, o bico do fórmula fica todo na da lataria
+    nose: detail ? accent : paint,
+    detail: detail ?? paint,
+    number: detail ?? accent,
+  };
+}
 
 /** Colunas da paleta (oitavos da largura) com cores de lataria: verde, vermelho e laranja. O branco também é dos aros. */
 const BODY_COLUMNS = [3, 6, 7];
@@ -43,7 +52,9 @@ function paintPalette(palette: CanvasTexture, color: string): CanvasTexture {
 }
 
 /** Cópia do carro com a lataria e os detalhes em outra cor; sem a cor, ficam como no modelo (para os que usam `colormap-cars.png` e os de cores lisas, não as picapes). */
-export function paintCar(source: Object3D, { paint, accent }: Pick<CarSpec, 'paint' | 'accent'>): Object3D {
+export function paintCar(source: Object3D, colors: Colors): Object3D {
+  const { paint } = colors;
+  const flat = materialColors(colors);
   const car = source.clone();
   const painted = new Map<MeshStandardMaterial, MeshStandardMaterial>();
 
@@ -58,8 +69,7 @@ export function paintCar(source: Object3D, { paint, accent }: Pick<CarSpec, 'pai
     if (!material) {
       material = original.clone();
       if (original.map && paint) material.map = paintPalette(original.map as CanvasTexture, paint);
-      else if (original.name === PAINT_MATERIAL && paint) material.color.set(paint);
-      else if (original.name === ACCENT_MATERIAL && accent) material.color.set(accent);
+      else if (flat[original.name]) material.color.set(flat[original.name]!);
       painted.set(original, material);
     }
     mesh.material = material;
