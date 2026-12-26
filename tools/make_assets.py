@@ -277,7 +277,7 @@ def make_finish(m):
     out.quad((-4.1, y, b), (4.1, y, b), (4.1, y, a), (-4.1, y, a), (0.0, 1.0, 0.0), white)
 
     # arco: meio círculo com os pés dentro das barreiras brancas dos dois lados (src/Blocks.ts)
-    r0, r1, base, z = 4.6, 4.9, 0.45, (a + b) / 2
+    r0, r1, base, z = 4.6, 4.9, 0.2, (a + b) / 2
     n, w, e = 48, ARCH_DEPTH / 2, 0.07
     section = [(r0, -w), (r0, w), (r1 - e, w), (r1, w - e), (r1, e - w), (r1 - e, -w)]  # (raio, z)
 

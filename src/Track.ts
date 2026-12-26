@@ -661,6 +661,8 @@ interface BlockRowData {
   extend?: number;
   /** A base de concreto avança por baixo da beira do asfalto (só onde não há grama nem zebra desse lado). */
   lip?: boolean;
+  /** Índice da fileira de onde esta se separa num trecho elevado (a grama fecha o vão). */
+  fill?: number;
 }
 
 /** Trecho do muro da própria pista trocado por barreiras coloridas (distância desde a largada). */
@@ -862,6 +864,10 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
         return a.v + ((b.v - a.v) * (s - a.at)) / (b.at - a.at);
       },
     };
+  });
+
+  (blockData.rows as unknown as BlockRowData[]).forEach(({ fill }, i) => {
+    if (fill !== undefined) rows[i].fill = rows[fill].line;
   });
 
   return { rows, hidden };
@@ -1148,7 +1154,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
   const stands = buildStands(sources, ground, 0.5 - PLATEAU_SINK);
 
   trackGroup.add(stands.group);
-  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed), (x, z) => 0.5 - PLATEAU_SINK + ground(x, z), 0.75));
+  if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed), (x, z) => 0.5 - PLATEAU_SINK + ground(x, z), 0.35));
   // entre a reta e os boxes há pista dos dois lados: a cerca sai do meio da barreira
   if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, pitFencePath(placed), () => 0.5 + ELEV, 0));
   trackGroup.add(buildBlocks(sources, blocks.rows, (x, z) => 0.5 + terrainHeight(x, z)));
