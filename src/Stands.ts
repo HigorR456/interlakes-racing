@@ -20,9 +20,10 @@ interface StandRow {
   pieces: ({ model: string; count: number } | { corner: string; turn: number } | { building: [string, number, number][] })[];
 }
 
-/** Alturas para empilhar: o topo de grandStand e a laje de pitsOffice (unidades do modelo). */
-const STAND_TOP = 8.96;
-const OFFICE_ROOF = 4.6;
+/** Alturas para empilhar: o topo de grandStandTower, o da garagem e a laje de pitsOffice (unidades do modelo, de tools/make_venue.py). */
+const STAND_TOP = 5.846;
+const GARAGE_TOP = 3.189;
+const OFFICE_ROOF = 2.067;
 
 const ROWS: StandRow[] = [
   // coberta, da parte de baixo do mapa até a largada, com a quina no canto; dois módulos com
@@ -34,8 +35,8 @@ const ROWS: StandRow[] = [
       { model: 'grandStandCovered', count: 3 },
       { corner: 'grandStandCoveredRound', turn: 82.83 },
       { model: 'grandStandCovered', count: 11 },
-      { building: [['grandStand', 0, 0], ['pitsOffice', STAND_TOP, 0], ['radarEquipment', STAND_TOP + OFFICE_ROOF, 0]] },
-      { building: [['grandStand', 0, 0], ['pitsOfficeRoof', STAND_TOP, 0]] },
+      { building: [['grandStandTower', 0, 0], ['pitsOffice', STAND_TOP, 0], ['radarEquipment', STAND_TOP + OFFICE_ROOF, 0]] },
+      { building: [['grandStandTower', 0, 0], ['pitsOfficeRoof', STAND_TOP, 0]] },
       { model: 'grandStandAwning', count: 8 },
     ],
   },
@@ -49,7 +50,7 @@ const ROWS: StandRow[] = [
     flat: true,
     pieces: [
       // o canto aberto da garagem fica para fora da fileira, e as janelas de cima, para a pista
-      { building: [['pitsGarageCorner', 0, -90], ['pitsOfficeRoof', 7, 0]] },
+      { building: [['pitsGarageCorner', 0, -90], ['pitsOfficeRoof', GARAGE_TOP, 0]] },
       { corner: 'grandStandRound', turn: 90.02 },
       { model: 'grandStand', count: 18 },
     ],
@@ -65,9 +66,11 @@ const BILLBOARDS: { at: [number, number]; yaw: number }[] = [
   { at: [141.0, 211.0], yaw: 44 },
 ];
 
-/** Escala das arquibancadas (a mesma dos boxes) e das placas. */
+/** Escala das arquibancadas (a mesma dos boxes) e das placas (10 m de largura e de altura, com os pés). */
 const STAND_SCALE = 0.7;
-const BILLBOARD_SCALE = 0.9;
+const BILLBOARD_SCALE = 0.42;
+/** Tamanho, na mesma medida, da área sem árvores em volta das placas: maior que elas, para não ficarem tapadas. */
+const BILLBOARD_CLEAR = 0.9;
 
 /** Medidas dos modelos: largura e fundo do módulo reto e raio da frente da quina. */
 const MODULE = 10;
@@ -278,7 +281,10 @@ export function buildStands(
       m.rotation.y = yaw;
       m.scale.setScalar(S);
       group.add(m);
-      footprints.push(f);
+      const C = BILLBOARD_CLEAR;
+      const [cx, cz] = toWorld(at[0], at[1], yaw, -BILLBOARD_X * C, 0);
+
+      footprints.push({ x: cx, z: cz, yaw, minX: 2 * BILLBOARD_X * C, maxX: 0, minZ: 0, maxZ: BILLBOARD_DEPTH * C });
     }
   }
 

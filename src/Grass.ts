@@ -37,9 +37,9 @@ import { GRASS_COLOR, LAWN_GLSL, LAWN_SHADE, LAWN_UNIFORMS } from './Lawn';
  */
 
 /** Altura das folhas (m, no mundo). O carro tem uns 0,5 de altura. */
-const HEIGHT = 0.18;
+const HEIGHT = 0.11;
 /** Largura da folha no pé. */
-const WIDTH = 0.026;
+const WIDTH = 0.02;
 /** Tufos por metro quadrado perto da câmera, e a fração deles em telas de toque. */
 const DENSITY = 240;
 const TOUCH_DENSITY = 0.4;

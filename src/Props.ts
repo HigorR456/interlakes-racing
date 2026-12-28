@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
  * As posições vêm do print anotado. Ficam todos atrás das barreiras, onde o carro não chega: sem colisão.
  *
  * `spots`: x e z do meio do objeto, para onde a frente dele olha (graus: 0 = +Z, 90 = +X) e, onde o
- * espaço é apertado, uma escala só dele.
+ * espaço é apertado, um `clear` só dele. As escalas seguem o tamanho dos carros (METERS, em Cars.ts).
  */
 interface PropKind {
   model: string;
@@ -15,11 +15,13 @@ interface PropKind {
   center: [number, number];
   half: [number, number];
   scale: number;
+  /** Área sem árvores em volta dele: a do modelo nesta escala, com folga (TREE_MARGIN e TREE_FRONT). */
+  clear: number;
   /** Modelos do racing-kit têm a frente em -Z; os outros, em +Z. */
   frontBack?: boolean;
   /** Veículos inclinam com o chão; os outros ficam retos, com os pés esticados até ele. */
   tilt?: boolean;
-  spots: [x: number, z: number, yaw: number, scale?: number][];
+  spots: [x: number, z: number, yaw: number, clear?: number][];
 }
 
 const PROPS: PropKind[] = [
@@ -27,7 +29,8 @@ const PROPS: PropKind[] = [
     model: 'tentClosedLong',
     center: [-10, 5],
     half: [10, 5],
-    scale: 0.7,
+    scale: 0.34,
+    clear: 0.7,
     frontBack: true,
     spots: [
       [157.2, 45.4, -17],
@@ -39,7 +42,8 @@ const PROPS: PropKind[] = [
     model: 'tentLong',
     center: [-10, 5],
     half: [10, 5],
-    scale: 0.7,
+    scale: 0.34,
+    clear: 0.7,
     frontBack: true,
     spots: [
       [121.3, 13.9, -3],
@@ -52,7 +56,8 @@ const PROPS: PropKind[] = [
     model: 'tent',
     center: [-5, 5],
     half: [5, 5],
-    scale: 0.7,
+    scale: 0.34,
+    clear: 0.7,
     frontBack: true,
     spots: [
       [168.5, 48.1, -17],
@@ -65,7 +70,8 @@ const PROPS: PropKind[] = [
     model: 'ambulance',
     center: [0, 0],
     half: [0.75, 1.62],
-    scale: 0.99,
+    scale: 0.68,
+    clear: 0.99,
     tilt: true,
     spots: [
       [131.0, 14.4, 87],
@@ -80,7 +86,8 @@ const PROPS: PropKind[] = [
     model: 'tractor-shovel',
     center: [0, 0],
     half: [0.73, 1.3],
-    scale: 1.08,
+    scale: 0.7,
+    clear: 1.08,
     tilt: true,
     spots: [
       [136.7, 14.1, -10],
@@ -95,7 +102,8 @@ const PROPS: PropKind[] = [
     model: 'camera_exclusive',
     center: [-0.53, 0.65],
     half: [0.6, 0.9],
-    scale: 0.35,
+    scale: 0.2,
+    clear: 0.35,
     spots: [
       [57.8, 20.1, 30],
       [125.6, 37.9, 167],
@@ -113,15 +121,16 @@ const PROPS: PropKind[] = [
 /** Fileiras de billboardLower em cima das barreiras: meio da fileira, quantas placas e o lado (x, z) para onde olham. */
 const BARRIER_SIGNS: { at: [number, number]; count: number; face: [number, number] }[] = [
   // entre a pista de cima e a do lago da direita: viradas para a direita do mapa
-  { at: [134.2, 58.7], count: 2, face: [1, 0] },
-  { at: [127.0, 68.3], count: 2, face: [1, 0] },
-  { at: [118.5, 77.8], count: 2, face: [1, 0] },
+  { at: [134.2, 58.7], count: 6, face: [1, 0] },
+  { at: [127.0, 68.3], count: 6, face: [1, 0] },
+  { at: [118.5, 77.8], count: 6, face: [1, 0] },
   // entre a saída dos boxes e a curva de baixo: viradas para baixo
-  { at: [126.9, 168.4], count: 3, face: [0, 1] },
-  { at: [113.1, 173.0], count: 3, face: [0, 1] },
-  { at: [97.0, 177.9], count: 3, face: [0, 1] },
+  { at: [126.9, 168.4], count: 8, face: [0, 1] },
+  { at: [113.1, 173.0], count: 8, face: [0, 1] },
+  { at: [97.0, 177.9], count: 8, face: [0, 1] },
 ];
-const SIGN_SCALE = 0.7;
+/** Placas de 3 x 1,5 m, do tamanho das de autódromo. */
+const SIGN_SCALE = 0.25;
 /** Comprimento da placa no modelo. */
 const SIGN_LENGTH = 5;
 /** Fundo da placa no modelo, com as hastes. */
@@ -140,8 +149,8 @@ export type BarrierTop = (x: number, z: number) => { x: number; y: number; z: nu
 
 /** Verdadeiro onde uma árvore atravessaria ou taparia um destes objetos. */
 export function propBlocksTree(x: number, z: number): boolean {
-  return PROPS.some(({ half, scale, spots }) =>
-    spots.some(([px, pz, yaw, own = scale]) => {
+  return PROPS.some(({ half, clear, spots }) =>
+    spots.some(([px, pz, yaw, own = clear]) => {
       const s = Math.sin(yaw * DEG);
       const c = Math.cos(yaw * DEG);
       const ahead = (x - px) * s + (z - pz) * c;
@@ -207,11 +216,11 @@ export function buildProps(sources: Record<string, Object3D>, ground: (x: number
   };
 
   for (const { model, center, half, scale, frontBack, tilt, spots } of PROPS) {
-    for (const [x, z, yaw, own = scale] of spots) {
+    for (const [x, z, yaw] of spots) {
       const s = Math.sin(yaw * DEG);
       const c = Math.cos(yaw * DEG);
-      const w = half[0] * own;
-      const d = half[1] * own;
+      const w = half[0] * scale;
+      const d = half[1] * scale;
       /** Altura do chão num ponto do objeto: `a` para o lado e `b` para a frente. */
       const at = (a: number, b: number): number => ground(x + a * c + b * s, z - a * s + b * c);
       let y: number;
@@ -237,7 +246,7 @@ export function buildProps(sources: Record<string, Object3D>, ground: (x: number
       const place = new Matrix4()
         .makeBasis(side, up, front)
         .setPosition(x, y, z)
-        .multiply(new Matrix4().makeScale(own, own, own))
+        .multiply(new Matrix4().makeScale(scale, scale, scale))
         .multiply(new Matrix4().makeTranslation(-center[0], 0, -center[1]));
 
       add(model, place, !tilt);

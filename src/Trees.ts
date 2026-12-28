@@ -2,12 +2,24 @@ import type { Mesh, Object3D } from 'three';
 import { BufferAttribute, Color, DoubleSide, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/** Modelos sorteados para cada árvore (assets/models/nature/). */
-const TREE_MODELS = ['CommonTree_1', 'CommonTree_2', 'CommonTree_3', 'CommonTree_4', 'CommonTree_5'];
-/** Altura do modelo mais alto (CommonTree_3): ele fica com a altura do ponto, e os outros, na proporção. */
-const TALLEST = 3.4;
-/** Variação sorteada do tamanho: de 1 - SIZE_VARIATION a 1 + SIZE_VARIATION. */
-const SIZE_VARIATION = 0.12;
+/** Modelos sorteados para cada árvore (assets/models/nature/): altura do modelo e altura típica dela, em metros. */
+const TREE_MODELS: Record<string, { model: number; meters: number }> = {
+  CommonTree_1: { model: 2.44, meters: 9 },
+  CommonTree_2: { model: 3.07, meters: 12 },
+  CommonTree_3: { model: 3.38, meters: 15 },
+  CommonTree_4: { model: 2.68, meters: 10 },
+  CommonTree_5: { model: 2.48, meters: 11 },
+};
+/** Um metro em unidades do modelo da pista, no tamanho dos carros (METERS, em Cars.ts, / GRID_SCALE, em Track.ts). */
+const METER = 0.31 / 0.75;
+/** Altura média dos pontos em src/scenery.json: os mais altos que ela dão árvores maiores que a típica. */
+const MEAN_HEIGHT = 4.4;
+/** Variação sorteada do tamanho e da largura da copa: de 1 - variação a 1 + variação. */
+const SIZE_VARIATION = 0.18;
+const WIDTH_VARIATION = 0.1;
+/** Quanto o tronco afina (unidades do modelo da árvore), até a altura em que abrem os galhos. */
+const TRUNK_TRIM = 0.032;
+const TRUNK_TOP = 1.3;
 /** Quanto a árvore entra no chão (unidades do modelo), para a raiz não flutuar nas ladeiras. */
 const SINK = 0.05;
 /** Lado dos lotes de árvores (unidades do modelo): cada lote fora da tela não é desenhado. */
@@ -54,6 +66,17 @@ function treeGeometry(source: Object3D) {
     const geo = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
     const original = mesh.material as MeshStandardMaterial;
     const { r, g, b } = COLORS[original.name] ? new Color(COLORS[original.name]) : original.color;
+
+    // o tronco dos modelos é grosso demais para a altura: recolhe a casca, cada vez menos até os galhos
+    if (original.name === 'Wood') {
+      const { position: pos, normal: nor } = geo.attributes;
+
+      for (let i = 0; i < pos.count; i++) {
+        const trim = TRUNK_TRIM * Math.min(1, Math.max(0, (TRUNK_TOP - pos.getY(i)) / 0.6));
+
+        pos.setXYZ(i, pos.getX(i) - nor.getX(i) * trim, pos.getY(i), pos.getZ(i) - nor.getZ(i) * trim);
+      }
+    }
     const colors = new Float32Array(geo.attributes.position.count * 3);
 
     for (let i = 0; i < colors.length; i += 3) colors.set([r, g, b], i);
@@ -66,7 +89,7 @@ function treeGeometry(source: Object3D) {
 
 /** Planta uma árvore em cada ponto, com modelo, giro e tamanho sorteados. */
 export function plantTrees(parent: Object3D, sources: Record<string, Object3D>, spots: TreeSpot[]): void {
-  const models = TREE_MODELS.filter((name) => {
+  const models = Object.keys(TREE_MODELS).filter((name) => {
     if (!sources[name]) console.warn(`Modelo de árvore ausente: ${name}`);
 
     return sources[name];
@@ -75,6 +98,8 @@ export function plantTrees(parent: Object3D, sources: Record<string, Object3D>, 
   if (!models.length) return;
 
   const rnd = random(SEED);
+  // sorteio à parte, para não mudar o modelo e o giro das árvores
+  const rndWidth = random(SEED + 1);
   const up = new Vector3(0, 1, 0);
   // lote e modelo -> posição de cada árvore
   const groups = new Map<string, { model: string; matrices: Matrix4[] }>();
@@ -82,13 +107,15 @@ export function plantTrees(parent: Object3D, sources: Record<string, Object3D>, 
   for (const s of spots) {
     const model = models[Math.floor(rnd() * models.length)];
     const turn = new Quaternion().setFromAxisAngle(up, rnd() * Math.PI * 2);
-    const scale = (s.height / TALLEST) * (1 + (rnd() * 2 - 1) * SIZE_VARIATION);
+    const { model: tall, meters } = TREE_MODELS[model];
+    const scale = ((meters * METER) / tall) * (s.height / MEAN_HEIGHT) * (1 + (rnd() * 2 - 1) * SIZE_VARIATION);
+    const wide = scale * (1 + (rndWidth() * 2 - 1) * WIDTH_VARIATION);
 
     if (s.skip) continue;
     const key = `${model},${Math.floor(s.x / CHUNK)},${Math.floor(s.z / CHUNK)}`;
 
     if (!groups.has(key)) groups.set(key, { model, matrices: [] });
-    groups.get(key)!.matrices.push(new Matrix4().compose(new Vector3(s.x, s.y - SINK, s.z), turn, new Vector3(scale, scale, scale)));
+    groups.get(key)!.matrices.push(new Matrix4().compose(new Vector3(s.x, s.y - SINK, s.z), turn, new Vector3(wide, scale, wide)));
   }
 
   // os materiais dos arquivos vêm com transparência total (alpha 0), que esconderia a árvore: este os substitui
