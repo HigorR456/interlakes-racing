@@ -365,11 +365,12 @@ PROFILE = [
     (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
 ]
 GRAY = (140, 450)
-FINISH_LINE = (3.5, 3.9)  # linha de largada na peça, logo à frente do grid (FINISH_LINE em src/Track.ts é o meio dela)
+FINISH_LINE = (3.62, 3.78)  # linha de largada na peça, logo à frente do grid (FINISH_LINE em src/Track.ts é o meio dela)
 PIT_LINE = 8.0  # quanto as linhas de entrada e saída dos boxes seguem pela pista principal
 ARCH_DEPTH = 0.7  # comprimento do arco da largada ao longo da pista (1,7 m)
 ARCH_TOP = 3.1  # altura do alto do arco (7,5 m)
 # Zebras (make_kerbs): as listras se repetem nesta ordem (branca, amarela, verde)
+FAINT = (272, 448)  # cinza liso só da tinta apagada do grid: o shader (track, em src/Surfaces.ts) a deixa translúcida
 KERB_COLORS = [WHITE, (208, 320), (368, 371)]
 KERB_STRIPE = 1.25  # comprimento de cada listra, medido no meio da zebra (quase: cabe um número inteiro)
 KERB_STEP = 0.25  # passo ao longo da pista (curvas e afinamento redondos)
@@ -860,7 +861,7 @@ def make_marks(track_png):
     import sys
     sys.path.insert(0, 'tools')
     import numpy as np
-    from design_pit import GRID_SLOT, HALF, MAIN_EDGE, Pit, left
+    from design_pit import GRID_CAR, GRID_LINE, GRID_SLOT, GRID_SOLID, HALF, MAIN_EDGE, Pit, left
     pit = Pit(json.load(open('src/track.json')))
     out = Mesh()
     white = (WHITE[0] / 512, WHITE[1] / 512)
@@ -873,10 +874,14 @@ def make_marks(track_png):
     def paint(a, b, c, d, y=0.014, uv=white):
         out.quad(*((float(p[0]), on_main(p) + y, float(p[1])) for p in (a, b, c, d)), (0.0, 1.0, 0.0), uv)
 
-    w, n, t = GRID_SLOT[0] / 2, GRID_SLOT[1] / 2, 0.3
+    w, n, t = GRID_SLOT[0] / 2, GRID_CAR / 2, GRID_LINE
+    back, solid = n - GRID_SLOT[1], n - GRID_SLOT[1] * GRID_SOLID
+    faint = (FAINT[0] / 512, FAINT[1] / 512)
+    q = t / 4
     for c in pit.grid():
-        for l0, l1, d0, d1 in ((-w, w, n - t, n), (-w, t - w, -n, n - t), (w - t, w, -n, n - t)):
-            paint(*(c + pit.l * lat + pit.f * d for lat, d in ((l0, d0), (l0, d1), (l1, d1), (l1, d0))))
+        for l0, l1, d0, d1, uv in ((-w, w, n - t, n, white), (-w, t - w, solid, n - t, white), (w - t, w, solid, n - t, white),
+                                   (q - w, t - q - w, back, solid, faint), (w - t + q, w - q, back, solid, faint)):
+            paint(*(c + pit.l * lat + pit.f * d for lat, d in ((l0, d0), (l0, d1), (l1, d1), (l1, d0))), uv=uv)
 
     inner, outer = (-HALF + d for d in PIT_SIDE_LINE)
     lat = MAIN_EDGE - HALF

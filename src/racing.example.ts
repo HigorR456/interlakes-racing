@@ -43,9 +43,11 @@ import { loadModel, loadTexture, modelNames } from './manifest';
 import { paintCar } from './Paint';
 import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
+import { layRubber } from './Rubber';
 import type { SkySpec } from './Skies';
 import { applySky, loadSky, SKIES } from './Skies';
 import { Speedometer } from './Speedometer';
+import { dressModels, paintSurfaces, reflectSky } from './Surfaces';
 import { TouchButtons } from './TouchButtons';
 import { aroundTerrain, floorMesh, terrainGrid } from './Terrain';
 import { buildTrack } from './Track';
@@ -86,6 +88,9 @@ modelNames.forEach((key, i) => {
   sources[key] = source;
 });
 
+// do que é feito cada material (concreto, metal, vidro...), antes de a pista juntar as malhas
+dressModels(sources);
+
 const scene = new Scene();
 
 // Luz do céu e do chão. As cores das luzes vêm do céu escolhido (applySky, em Skies.ts).
@@ -116,6 +121,7 @@ const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
 
 // Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
 applySky(scene, SKIES[0], skyTexture, SUN_DIR, sun, ambient);
+reflectSky(skyTexture, scene.backgroundRotation);
 
 let wantedSky = SKIES[0];
 
@@ -133,6 +139,7 @@ async function changeSky(sky: SkySpec): Promise<void> {
   const previous = scene.background as CubeTexture;
 
   applySky(scene, sky, texture, SUN_DIR, sun, ambient);
+  reflectSky(texture, scene.backgroundRotation);
   previous.dispose();
 }
 
@@ -237,6 +244,12 @@ scene.add(water.mesh);
 
 // o gramado pintado no chão, que se vê de longe; as folhas de verdade ficam só perto da câmera
 paintLawn(scene);
+
+// -- Superfícies --
+
+// o traçado e as freadas, nos vértices do asfalto, das linhas e das zebras; depois, o acabamento de tudo
+layRubber(scene, track.path, track.roadHalfWidth, (mesh) => ['track', 'kerb'].includes((mesh.material as MeshStandardMaterial).userData.surface));
+paintSurfaces(scene);
 
 // antes do carro entrar na cena: a grama olha a pista de cima para saber onde nascer (as copas das árvores não contam)
 const grass = new Grass(renderer, scene, track.bounds, water.mesh.position.y, (o) => o === water.mesh || o.name.startsWith('CommonTree'));
