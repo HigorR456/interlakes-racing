@@ -11,11 +11,11 @@ export interface CarSpec {
   category: 'road' | 'heavy' | 'race';
   /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as picapes). */
   paint?: string;
-  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan` e no `formula`). */
+  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan`, no `light-sport` e no `formula`). */
   accent?: string;
   /**
    * Segunda cor de detalhe. No `formula`, a faixa do bico e alguns filetes; no `touring-sedan`, a faixa larga do
-   * meio e a da porta. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
+   * meio e a da porta; no `light-sport`, a faixa do meio, as soleiras e as placas da asa. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
    */
   detail?: string;
   /** Velocidade e dirigibilidade só deste carro. */
@@ -79,17 +79,20 @@ const GT: VehicleConfig = { ...ROAD, WHEEL_RADIUS: 0.112, BODY_PITCH: 0.004, BOD
 /** Sedã de turismo, nos carros de passeio: anda como o GT, com rodas um pouco menores. */
 const SEDAN: VehicleConfig = { ...GT, WHEEL_RADIUS: 0.1085 };
 
+/** Esportivo leve, nos carros de passeio: anda como o GT, com rodas menores. */
+const SPORT: VehicleConfig = { ...GT, WHEEL_RADIUS: 0.1039 };
+
 /** Fórmula, nos de corrida: ainda mais rente ao chão que o GT, com a carroceria quase sem inclinar. */
 const FORMULA: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.108, BODY_PITCH: 0.0035, BODY_ROLL: 0.002, BODY_ROLL_STEER: 0.012, MAX_BODY_ROLL: 0.035 };
 
 /**
- * Carros do menu, na ordem em que aparecem. Os de passeio são variações do `gt-coupe` e do `touring-sedan` (GT e
- * SEDAN, que são ROAD) e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
+ * Carros do menu, na ordem em que aparecem. Os de passeio são o `light-sport` e variações do `gt-coupe` e do
+ * `touring-sedan` (SPORT, GT e SEDAN, que são ROAD) e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
  *   config: { ...GT, STEER_FALLOFF_SPEED: 4 }
  */
 export const CARS: CarSpec[] = [
-  { model: 'gt-coupe', name: 'GT turquesa', category: 'road', config: { ...GT } },
+  { model: 'light-sport', name: 'Esportivo cinza', category: 'road', config: { ...SPORT } },
   { model: 'gt-coupe', name: 'GT branco', category: 'road', paint: '#f4f5f7', accent: '#e0232e', config: { ...GT } },
   { model: 'gt-coupe', name: 'GT vermelho', category: 'road', paint: '#c8141e', accent: '#f4f5f7', config: { ...GT } },
   { model: 'touring-sedan', name: 'Sedã verde', category: 'road', config: { ...SEDAN } },

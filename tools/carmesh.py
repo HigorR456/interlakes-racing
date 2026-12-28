@@ -1,4 +1,4 @@
-"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_formula.py): vetores, malha e escrita do .glb.
+"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_sport.py, make_formula.py): vetores, malha e escrita do .glb.
 
 Os carros são desenhados em metros, com a frente em +Z e o chão em y = 0, só com a biblioteca padrão.
 """
@@ -167,7 +167,7 @@ def shaded(tris, scale):
 
 
 def write(path, nodes, palette, scale, generator):
-    """`nodes`: (nome, posição, triângulos); `palette`: material -> (cor sRGB, aspereza, brilho próprio)."""
+    """`nodes`: (nome, posição, triângulos); `palette`: material -> (cor sRGB, aspereza, brilho próprio e, se quiser, quanto é metálico)."""
     title = path.split('/')[-1][:-4]
     chunks, views, accs, meshes, used = [], [], [], [], []
     off = 0
@@ -200,9 +200,9 @@ def write(path, nodes, palette, scale, generator):
     linear = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055)**2.4  # noqa: E731
     materials = []
     for name in used:
-        color, rough, glow = palette[name]
+        color, rough, glow, *metal = palette[name]
         rgb = [round(linear(int(color[i:i + 2], 16) / 255), 5) for i in (1, 3, 5)]
-        mat = {'name': name, 'pbrMetallicRoughness': {'baseColorFactor': rgb + [1], 'metallicFactor': 0, 'roughnessFactor': rough}}
+        mat = {'name': name, 'pbrMetallicRoughness': {'baseColorFactor': rgb + [1], 'metallicFactor': metal[0] if metal else 0, 'roughnessFactor': rough}}
         if glow:
             mat['emissiveFactor'] = [round(c * glow, 5) for c in rgb]
         materials.append(mat)
