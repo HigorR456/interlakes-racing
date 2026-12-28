@@ -1,5 +1,5 @@
 import type { Object3D } from 'three';
-import { Group, Quaternion, Vector3 } from 'three';
+import { Box3, Group, Quaternion, Vector3 } from 'three';
 import { rigidBody } from 'crashcat';
 
 import type { CarSpec } from './Cars';
@@ -128,6 +128,17 @@ export const VEHICLE_CONFIG = {
 
 export type VehicleConfig = typeof VEHICLE_CONFIG;
 
+/** Escala dos modelos no jogo, menos os que têm a própria (`scale`, em Cars.ts). */
+export const CAR_SCALE = 0.5;
+
+/** Mola e amortecedor de uma roda: o pé fica parado e o topo acompanha a carroceria. */
+interface Spring {
+  node: Object3D;
+  /** Onde o topo se prende na carroceria. */
+  top: Vector3;
+  length: number;
+}
+
 const SPHERE_RADIUS = 0.5;
 
 const _up = new Vector3(0, 1, 0);
@@ -140,6 +151,7 @@ const _qPitch = new Quaternion();
 const _qRoll = new Quaternion();
 const _qBodyTmp = new Quaternion();
 const _qGround = new Quaternion();
+const _springTop = new Vector3();
 
 /** Fração de suavização exponencial, independente do FPS. */
 function smoothing(rate: number, dt: number): number {
@@ -161,6 +173,7 @@ export class Vehicle {
   public wheelFR: Object3D | null = null;
   public wheelBL: Object3D | null = null;
   public wheelBR: Object3D | null = null;
+  private _springs: Spring[] = [];
 
   private readonly _wheelSpinAngle: number[] = [0, 0, 0, 0];
   private _bodyPitch = 0;
@@ -230,7 +243,16 @@ export class Vehicle {
 
     const root = source.clone();
 
-    root.scale.set(0.5, 0.5, 0.5);
+    // os modelos com suspensão à vista têm nós `spring-*`, com o pivô no pé da mola
+    this._springs = root.children
+      .filter((node) => node.name.startsWith('spring-'))
+      .map((node) => {
+        const length = new Box3().setFromObject(node).max.y - node.position.y;
+
+        return { node, length, top: node.position.clone().setY(node.position.y + length) };
+      });
+
+    root.scale.setScalar(car.scale ?? CAR_SCALE);
     this.container.add(root);
     this._root = root;
 
@@ -536,6 +558,12 @@ export class Vehicle {
     this.bodyNode.quaternion.copy(_qBodyTmp);
 
     this.bodyNode.position.y = lerp(this.bodyNode.position.y, this._bodyHeight, smoothing(5, dt));
+
+    for (const { node, top, length } of this._springs) {
+      const y = _springTop.copy(top).applyQuaternion(_qBodyTmp).y + this.bodyNode.position.y;
+
+      node.scale.y = Math.max(0.2, (y - node.position.y) / length);
+    }
   }
 
   /** Rodas: giram conforme a velocidade e as da frente mostram o ângulo da direção. */

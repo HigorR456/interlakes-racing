@@ -7,16 +7,16 @@ import { clamp } from './MathUtils';
 import type { WallSpec } from './Physics';
 
 // Ajuste aqui a sensação da câmera.
-const DISTANCE = 2.9; // distância atrás do carro, parado
+const DISTANCE = 2.5; // distância atrás do carro, parado
 const DISTANCE_FAST = 0.5; // quanto ela recua a mais em velocidade máxima
-const HEIGHT = 1.45; // altura acima do carro
+const HEIGHT = 1.05; // altura acima do carro
 const LOOK_AHEAD = 2.2; // ponto à frente do carro para onde ela olha
 const LOOK_HEIGHT = 0.45;
 const FOV = 58; // campo de visão parado
 const FOV_FAST = 14; // abertura extra em velocidade máxima
 const TURN_RATE = 4.5; // rapidez com que ela gira para trás do carro (menor = mais solta)
-const MIN_DISTANCE = 1.7; // o mais perto que ela chega do carro
-const WALL_MARGIN = 0.35; // quanto pode passar por cima do muro (menos que a cerca, que fica logo atrás dele)
+const MIN_DISTANCE = 1.6; // o mais perto que ela chega do carro
+const WALL_MARGIN = 0.1; // quanto pode passar por cima do muro (menos que a cerca, que fica logo atrás dele)
 const TOP_SPEED = 13; // velocidade (unidades/s) em que o efeito é máximo
 
 const _look = new Vector3();

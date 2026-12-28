@@ -4,6 +4,7 @@ import { DirectionalLight, HemisphereLight, PerspectiveCamera, Scene } from 'thr
 import type { CarSpec } from './Cars';
 import { skyboxFaceUrl } from './manifest';
 import type { SkySpec } from './Skies';
+import { CAR_SCALE } from './Vehicle';
 
 const BACKGROUND = 0x22303c;
 const SPIN_SPEED = 0.9; // giro dos carros (rad/s)
@@ -76,6 +77,7 @@ export class CarMenu {
       const model = models[i].clone();
 
       if (car.bodyHeight !== undefined) model.getObjectByName('body')!.position.y = car.bodyHeight;
+      model.scale.setScalar((car.scale ?? CAR_SCALE) / CAR_SCALE);
       model.visible = false;
       this._scene.add(model);
 

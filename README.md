@@ -19,7 +19,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 O jogo abre num menu com os carros girando, uma categoria por linha (passeio, pesados e corrida): clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
-Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). Os modelos fora da lista (`suv-luxury`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos nas `vehicle-truck-*`). É o caso dos de passeio (o `light-sport` e variações do `gt-coupe` e do `touring-sedan`) e dos de corrida, variações do `formula`: neles, `accent` troca também a cor dos detalhes e, no `formula`, `detail` põe uma terceira cor (faixa do bico, um flap, filetes e número); sem `detail`, o bico inteiro fica na cor da lataria (no sedã, `detail` é a faixa larga do meio e a da porta de trás; no esportivo, a faixa do meio, as soleiras e as placas da asa). Os pesados são cinco carros de rua, um modelo para cada. Todos os da lista são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`hatchback-sports`, `sedan`, `sedan-sports`, `suv`, `suv-luxury`, `race`, `race-future`, `van`, `truck`, `truck-flat`, `delivery-flat`, `race-truck`, `vehicle-truck-*`) continuam na pasta, mas não vão para o `index.html`.
 
 ## Céu (skybox)
 
@@ -55,7 +55,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
-| `src/Paint.ts` | Pinta a lataria de um carro com outra cor (`paint`, em `src/Cars.ts`) |
+| `src/Paint.ts` | Pinta a lataria e os detalhes de um carro com outra cor (`paint`, `accent` e `detail`, em `src/Cars.ts`) |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
@@ -89,7 +89,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 | `assets/models/nature/` | árvores, arbustos, gramas e pedras (cores sólidas, sem textura) |
 | `assets/models/racing-kit/` | arquibancadas, boxes, tendas, placas, barreiras, cercas, postes e bandeiras (texturas embutidas; o vermelho original virou azul, inclusive em `barrierRed` e `bannerTowerRed`). Na pista, por enquanto, o prédio dos [boxes](#boxes), as [arquibancadas](#arquibancadas-e-placas), a cerca `fenceStraight` e as placas `billboard` |
 | `assets/textures/` | paletas e texturas (`colormap*.png`, prédio, fumaça) |
-| `assets/textures/colormap-cars.png` | cores dos carros que não são picapes, em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
+| `assets/textures/colormap-cars.png` | cores dos carros que não são picapes nem os [feitos por código](#carros-feitos-por-código), em faixas: lataria (verde, branco, vermelho, laranja, azul), pneu, para-choque, aro, vidro, farol e lanterna |
 | `assets/textures/colormap-ambulance.png` | as mesmas faixas, com lataria branca e luzes azuis, só para a ambulância |
 | `assets/textures/interlakes_racing_logo.webp` | logo do jogo com fundo transparente, guardado para um futuro menu; ainda não é usado nem embutido no `index.html` |
 | `assets/skyboxes/` | céus, uma pasta para cada, com as seis faces do cubo |
@@ -108,11 +108,35 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 
 | Categoria | Carros | 0 a 100 | Máxima | Direção |
 |---|---|---|---|---|
-| `HEAVY` | picapes, caminhonete, caminhão de entrega | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
-| `ROAD` | hatch, sedãs, SUV | 7 s | 200 km/h | ágil |
-| `RACE` | corrida e corrida futurista, em várias cores | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
+| `HEAVY` | hatch, sedã, picape, jipe e SUV | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
+| `ROAD` | cupês GT, em várias cores | 7 s | 200 km/h | ágil |
+| `RACE` | fórmulas, em várias cores | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
 
-`HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...ROAD, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
+`HEAVY` são os próprios valores de base. Mude a categoria para mudar todos os carros dela, ou escreva os valores de um carro só na linha dele, por exemplo `{ ...GT, STEER_FALLOFF_SPEED: 4 }`. Grama e boxes freiam todos até a mesma velocidade.
+
+## Carros feitos por código
+
+Dez carros low-poly de desenho próprio saem de scripts: `gt-coupe.glb`, um cupê GT de endurance, `touring-sedan.glb`, um sedã de turismo de quatro portas, `light-sport.glb`, um esportivo leve de motor central, `race-truck.glb`, um caminhão de corrida bicudo, `formula.glb`, um monoposto moderno com halo, e cinco carros de rua: `city-hatch.glb`, `family-sedan.glb`, `double-cab.glb`, `trail-jeep.glb` e `urban-suv.glb`. O caminhão não está na lista do jogo hoje.
+
+```bash
+python3 tools/make_gt.py        # só a biblioteca padrão
+python3 tools/make_sedan.py
+python3 tools/make_sport.py
+python3 tools/make_truck.py
+python3 tools/make_street.py       # os cinco de rua, ou só os que forem pedidos: make_street.py trail-jeep
+python3 tools/make_formula.py
+```
+
+As medidas nos scripts são em metros de um carro de verdade; `SCALE` leva ao tamanho dos outros carros. Os de rua ficam em metros também no `.glb`, e quem os reduz é `scale`, em `src/Cars.ts`. A malha, as normais e a escrita do `.glb` são comuns a todos e ficam em `tools/carmesh.py`.
+
+- **GT:** a forma da lataria está em `ROWS` (largura e altura de cada linha do carro em alguns pontos do comprimento), o para-brisa, as janelas e o teto em `cabin`, e asa, saias e retrovisores em `aero`.
+- **Sedã:** montado como o GT, com os recortes das portas em `doors` e as faixas inclinadas da porta de trás em `SLASH`.
+- **Esportivo:** lataria montada como a do GT; a cabine em bolha, com vidros curvos, e os arcos que descem do teto estão em `canopy`.
+- **Caminhão:** cada conjunto mecânico tem a sua função e é um nó separado do modelo, filho de `body` (que é a cabine): `hood`, `grille`, `bumper`, `lights`, `front-fenders`, `roof-fairing`, `exhaust`, `side-skirts`, `rear-fairings` e `chassis`. O capô é definido por `HOOD_Z`, `HOOD_W` e `HOOD_Y`; a grade, por `GRILLE` e pela inclinação em `slope`.
+- **De rua:** a forma de cada um está em `SPECS` (largura, ombro, capô, teto, perfil da frente e da traseira) e as peças próprias, como faróis, grade, caçamba e estepe, na função com o nome dele. As rodas, os braços da suspensão (`suspension-*`) e as molas (`spring-*`) são nós separados da carroceria (`body`); no jogo, as molas esticam e encolhem com o balanço dela (`_updateBody`, em `src/Vehicle.ts`).
+- **Fórmula:** o casco e os sidepods são seções ao longo do carro (`HULL` e `PODS`); cada conjunto tem a sua função (`halo`, `floor`, `front_wing`, `rear_wing`, `suspension`...).
+
+As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes (idem, com `accent`). O número do carro é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros. Os de corrida e os de passeio andam rentes ao chão: se mudar a altura ou `BODY_PITCH` e `BODY_ROLL` (`GT`, `SEDAN`, `SPORT` e `FORMULA`, em `src/Cars.ts`), confira se nada entra no asfalto.
 
 ## Sombras
 
@@ -136,7 +160,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é uma torre de concreto de 20 andares, com o corpo central mais alto e uma ala recuada de cada lado; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
 | `decoration-tents` | barracas; eram os boxes antigos, hoje fora da pista |
 
-No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,1 a 4,4 do eixo, junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
+No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,25 a 4,4 do eixo (`SIDE_LINE` no `make_assets.py`; nos boxes, `PIT_SIDE_LINE`), junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
 
 As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
 
@@ -157,7 +181,7 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 
 ### Zebras
 
-As zebras (listras branca, amarela e verde, nessa ordem, em `KERB_COLORS`, todas com cerca de 1,25 de comprimento, medido ao longo da própria zebra, também nas curvas) ficam do lado de fora do asfalto, nos trechos riscados de vermelho no print `tools/kerb_sketch.webp`: cada risco só diz o lado, o começo e o fim. Onde havia muro da pista, ele sai e uma barreira toma o lugar dele. Essa barreira, e qualquer barreira antiga perto demais, se afasta para dar lugar à zebra: começa a abrir 8 unidades antes do trecho riscado (`KERB_LEAD`), em curva suave, e volta do mesmo jeito depois. A zebra acompanha a barreira em todo esse caminho: nasce fina onde a barreira começa a abrir, cresce na mesma curva até 1,2 de largura a partir da beira do asfalto e diminui do mesmo jeito no fim (`taperIn`/`taperOut`). Se o muro que fica (elevado, largada) não deixa ao menos 6 unidades para a transição (`KERB_LEAD_MIN`), o trecho riscado encolhe. Duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só. Ao lado das rampas ela fica na altura da grama elevada. A zebra é rente ao piso: o carro passa por cima sem degrau e anda nela como no asfalto (`surfaceAt` em `src/racing.example.ts` conta a largura da zebra de cada lado, que vem em `track.path`). A barreira afastada é alisada (sem facetas), fica a 0,45 da zebra (`KERB_GAP`, espaço para a base de concreto) e, ao lado das rampas, na altura do piso da zebra.
+As zebras (listras branca, amarela e verde, nessa ordem, em `KERB_COLORS`, todas com cerca de 1,25 de comprimento, medido ao longo da própria zebra, também nas curvas) ficam do lado de fora do asfalto, nos trechos riscados de vermelho no print `tools/kerb_sketch.webp`: cada risco só diz o lado, o começo e o fim. Onde havia muro da pista, ele sai e uma barreira toma o lugar dele. Essa barreira, e qualquer barreira antiga perto demais, se afasta para dar lugar à zebra: começa a abrir 8 unidades antes do trecho riscado (`KERB_LEAD`), em curva suave, e volta do mesmo jeito depois. A zebra acompanha a barreira em todo esse caminho: nasce fina onde a barreira começa a abrir, cresce na mesma curva até 0,6 de largura (`KERB_W`) a partir da beira do asfalto e diminui do mesmo jeito no fim (`taperIn`/`taperOut`). Se o muro que fica (elevado, largada) não deixa ao menos 6 unidades para a transição (`KERB_LEAD_MIN`), o trecho riscado encolhe. Duas zebras do mesmo lado tão perto que as transições se cruzariam viram uma só. Ao lado das rampas ela fica na altura da grama elevada. A zebra é rente ao piso: o carro passa por cima sem degrau e anda nela como no asfalto (`surfaceAt` em `src/racing.example.ts` conta a largura da zebra de cada lado em cada ponto, afinando nas pontas, que vem em `track.path`). A barreira afastada é alisada (sem facetas), deixa ao lado da zebra uma faixa de grama de 0,6 (`KERB_LAWN`), onde o carro já anda na velocidade da grama, mais 0,45 (`KERB_GAP`, espaço para a base de concreto) e, ao lado das rampas, na altura do piso da zebra.
 
 As peças sem muro usam os modelos `track-straight-open-{l,r,lr}` e `track-curve-r{raio}-{l,r}-open-{l,r,lr}`.
 
@@ -203,7 +227,7 @@ Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posi�
 
 ### Barreiras coloridas
 
-Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo, sem passar para cima da zebra nem da grama (só a fileira com `lip` avança por baixo da beira do asfalto). Ao lado das áreas de escape os blocos descem até a grama (`restOnGrass` em `src/Track.ts`). O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
+Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. A altura e a espessura são controladas por `CROSS`, em `src/Blocks.ts` (metade da escala do comprimento, `SCALE`); ao mudá-las, confira a distância da cerca (`buildFence`, em `src/Track.ts`) e os pés do arco da largada (`make_finish`). Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo, sem passar para cima da zebra nem da grama (só a fileira com `lip` avança por baixo da beira do asfalto). Ao lado das áreas de escape os blocos descem até a grama (`restOnGrass` em `src/Track.ts`). O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
 
 ### Ferramentas
 

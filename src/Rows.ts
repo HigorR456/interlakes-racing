@@ -35,6 +35,8 @@ function resample(line: Point[]): { at: Point[]; left: Point[] } {
 export interface RowOptions {
   /** Distância do meio da linha até o meio das peças, para a esquerda (negativa: direita). Do lado de lá fica o "fora". */
   offset: (p: Point) => number;
+  /** Lado de fora (positivo: esquerda), quando não é o de `offset`; 0 = nenhum. */
+  side?: (p: Point) => number;
   /** Comprimento das peças, da maior para a menor. A maior só entra onde a linha é reta. */
   lengths: number[];
   /** Desvio máximo da linha para ela contar como reta. */
@@ -46,15 +48,16 @@ export interface RowOptions {
  * curva por dentro; ali as pontas se afastam para fora só o bastante para o meio da peça não
  * passar da distância `offset` para o lado da pista.
  */
-export function layoutRow(line: Point[], { offset, lengths, straight = 0.06 }: RowOptions): Point[] {
+export function layoutRow(line: Point[], { offset, side = offset, lengths, straight = 0.06 }: RowOptions): Point[] {
   const { at, left } = resample(line);
   const base = at.map((p) => offset(p));
+  const out = at.map((p) => Math.sign(side(p)));
   const extra = new Float64Array(at.length);
   /** Ponto da fileira na posição `u` (índice fracionário) da linha. */
   const point = (u: number): Point => {
     const i = Math.min(at.length - 2, Math.floor(u));
     const t = u - i;
-    const p = (k: number, c: 0 | 1): number => at[k][c] + left[k][c] * (base[k] + Math.sign(base[k]) * extra[k]);
+    const p = (k: number, c: 0 | 1): number => at[k][c] + left[k][c] * (base[k] + out[k] * extra[k]);
 
     return [p(i, 0) * (1 - t) + p(i + 1, 0) * t, p(i, 1) * (1 - t) + p(i + 1, 1) * t];
   };
@@ -118,9 +121,9 @@ export function layoutRow(line: Point[], { offset, lengths, straight = 0.06 }: R
       let lack = 0;
 
       for (let k = Math.ceil(us[i - 1]); k <= us[i]; k++) {
-        const out = -((at[k][0] - ax) * nx + (at[k][1] - az) * nz) * Math.sign(base[k]);
+        const reach = -((at[k][0] - ax) * nx + (at[k][1] - az) * nz) * out[k];
 
-        lack = Math.max(lack, Math.abs(base[k]) - out);
+        lack = Math.max(lack, base[k] * out[k] - reach);
       }
       if (lack < 0.02) continue;
       ok = false;

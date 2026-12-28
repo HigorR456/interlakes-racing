@@ -273,11 +273,11 @@ def make_finish(m):
         if not arch and not marks:
             keep.idx += tri
     out.add_mesh(vars(keep), lift(0))
-    y, (a, b) = 0.012, FINISH_LINE
-    out.quad((-4.1, y, b), (4.1, y, b), (4.1, y, a), (-4.1, y, a), (0.0, 1.0, 0.0), white)
+    y, (a, b), x = 0.012, FINISH_LINE, SIDE_LINE[0]
+    out.quad((-x, y, b), (x, y, b), (x, y, a), (-x, y, a), (0.0, 1.0, 0.0), white)
 
     # arco: meio círculo com os pés dentro das barreiras brancas dos dois lados (src/Blocks.ts)
-    r0, r1, base, z = 4.6, 4.9, 0.45, (a + b) / 2
+    r0, r1, base, z = 4.6, 4.9, 0.2, (a + b) / 2
     n, w, e = 48, ARCH_DEPTH / 2, 0.07
     section = [(r0, -w), (r0, w), (r1 - e, w), (r1, w - e), (r1, e - w), (r1 - e, -w)]  # (raio, z)
 
@@ -338,11 +338,13 @@ def make_track_pieces(track_png):
 ASPHALT = (112, 499)
 WHITE = (336, 448)  # branco liso da paleta (255, 255, 255, opaco)
 ROAD_EDGE = 4.5  # beira do asfalto
+SIDE_LINE = (4.25, 4.4)  # linha lateral: distâncias do eixo
+PIT_SIDE_LINE = (0.1, 0.225)  # a da pista dos boxes: distâncias da beira dela
 PROFILE = [
     (0.0, 0.0, 3.0, 0.0, ASPHALT, ASPHALT, (0, 1)),
-    (3.0, 0.0, 4.1, 0.0, ASPHALT, ASPHALT, (0, 1)),
-    (4.1, 0.0, 4.4, 0.0, WHITE, WHITE, (0, 1)),                         # linha lateral, junto da beira
-    (4.4, 0.0, 4.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (3.0, 0.0, SIDE_LINE[0], 0.0, ASPHALT, ASPHALT, (0, 1)),
+    (SIDE_LINE[0], 0.0, SIDE_LINE[1], 0.0, WHITE, WHITE, (0, 1)),  # linha lateral, junto da beira
+    (SIDE_LINE[1], 0.0, 4.5, 0.0, ASPHALT, ASPHALT, (0, 1)),
     (4.5, 0.0, 4.6, 0.75, (304, 499), (304, 397), (-0.85, 0.5)),      # muro
     (4.6, 0.75, 4.9, 0.75, (304, 397), (304, 397), (0, 1)),
     (4.9, 0.75, 5.0, 0.0, (304, 397), (304, 499), (0.99, 0.13)),
@@ -805,19 +807,20 @@ def make_pit(track_png):
     # na entrada, o asfalto também fecha a fresta até a pista principal, até o muro separar as duas
     gap = [abs(pit.main_lat(np.array(pit.side(s, -HALF)))[0]) - 4.49 if s < 45 else 0 for s in steps]
     strip([[(*pit.side(s, -HALF - max(0.0, g)), s), (*pit.side(s, -HALF), s)] for s, g in zip(steps, gap) if s < 45], ASPHALT)
-    band(-HALF, -HALF + 0.1, ASPHALT, 1)
+    band(-HALF, -HALF + PIT_SIDE_LINE[0], ASPHALT, 1)
     # perto das bocas quem pinta as linhas é make_marks: ali estas faixas ficam da cor do asfalto
-    lone = [abs(pit.main_lat(np.array(pit.side(s, -HALF + 0.1)))[0]) >= 4.6 for s in steps]
+    lone = [abs(pit.main_lat(np.array(pit.side(s, -HALF + PIT_SIDE_LINE[0])))[0]) >= 4.6 for s in steps]
     first, last = lone.index(True), len(lone) - 1 - lone[::-1].index(True)
 
     def line(a, b):
         for i, j, color in ((0, first, ASPHALT), (first, last, WHITE), (last, len(steps) - 1, ASPHALT)):
             band(a, b, color, 1, slice(i, j + 1))
 
-    line(-HALF + 0.1, -HALF + 0.35)
-    band(-HALF + 0.35, HALF - 0.35, ASPHALT, 6)
-    line(HALF - 0.35, HALF - 0.1)
-    band(HALF - 0.1, HALF, ASPHALT, 1)
+    l0, l1 = PIT_SIDE_LINE
+    line(-HALF + l0, -HALF + l1)
+    band(-HALF + l1, HALF - l1, ASPHALT, 6)
+    line(HALF - l1, HALF - l0)
+    band(HALF - l0, HALF, ASPHALT, 1)
     # pátio: do asfalto até a barreira, com as bocas arredondadas como ela
     d0, d1, near, back = pit.yard
     lats = [pit.lat + HALF + 0.0] + [near + 3.0 * j / 8 for j in range(9)] + [back]
@@ -859,7 +862,7 @@ def make_marks(track_png):
         for l0, l1, d0, d1 in ((-w, w, n - t, n), (-w, t - w, -n, n - t), (w - t, w, -n, n - t)):
             paint(*(c + pit.l * lat + pit.f * d for lat, d in ((l0, d0), (l0, d1), (l1, d1), (l1, d0))))
 
-    inner, outer = -HALF + 0.1, -HALF + 0.35  # como em make_pit
+    inner, outer = (-HALF + d for d in PIT_SIDE_LINE)
     lat = MAIN_EDGE - HALF
 
     def beside(s, off, lat=lat):
@@ -883,6 +886,8 @@ def make_marks(track_png):
     def sides(s, v0, v1):
         return np.array(pit.side(s, v0)), np.array(pit.side(s, v1))
 
+    # quanto a linha da principal é mais larga que a dos boxes
+    wider = (SIDE_LINE[1] - SIDE_LINE[0]) - (PIT_SIDE_LINE[1] - PIT_SIDE_LINE[0])
     ds, ext = 0.2, np.arange(0, PIT_LINE + 0.01, 0.5)
     near = [s for s in np.linspace(0, pit.length, math.ceil(pit.length / ds) + 1)
             if abs(pit.main_lat(np.array(pit.side(s, inner)))[0]) < 5.0]
@@ -893,7 +898,7 @@ def make_marks(track_png):
         # a linha esquerda dos boxes vai até se fundir com a da principal, que é um pouco mais larga
         far = ss[-1] if ss[0] < pit.length / 2 else ss[0]
         end = ss[0] if ss[0] < pit.length / 2 else ss[-1]
-        edge = [-outer - 0.05 * (far - s) / (far - end) for s in ss]
+        edge = [-outer - wider * (far - s) / (far - end) for s in ss]
         strip([sides(s, *across(s, outer, e, 4.05, 5.1)) for s, e in zip(ss, edge)], y=0.007, uv=asphalt)
         strip([sides(s, e, -inner) for s, e in zip(ss, edge)])
         right = [sides(s, inner, outer) for s in ss]

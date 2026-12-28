@@ -81,8 +81,9 @@ SKETCHES = [
 # Zebras: print com riscos vermelhos ao lado da pista (só dizem o lado, o começo e o fim de cada uma)
 KERB_SKETCH = 'tools/kerb_sketch.webp'
 KERB_EDGE = 4.5  # beira do asfalto (onde começava o muro da pista)
-KERB_W = 1.2  # largura da zebra, para fora da beira do asfalto
-KERB_GAP = 0.45  # folga entre a zebra e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
+KERB_W = 0.6  # largura da zebra, para fora da beira do asfalto
+KERB_LAWN = 0.6  # faixa de grama ao lado dela
+KERB_GAP = 0.45  # folga entre essa faixa e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
 KERB_LEAD = 8.0  # a barreira começa a se afastar este tanto antes da zebra (e volta depois dela)
 KERB_LEAD_MIN = 6.0  # se o muro que fica não deixa tanto, a zebra começa (ou termina) mais para dentro
 
@@ -1153,7 +1154,7 @@ def main():
                 t = 1.0
             t = max(0.0, min(1.0, t))
             bump = max(bump, t * t * (3 - 2 * t))
-        return WALL_X + (KERB_W + KERB_GAP) * bump
+        return WALL_X + (KERB_W + KERB_LAWN + KERB_GAP) * bump
 
     for kb in kerbs:
         side, a, b = kb['side'], kb['from'] - KERB_LEAD, kb['to'] + KERB_LEAD

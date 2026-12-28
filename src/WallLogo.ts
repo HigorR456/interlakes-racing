@@ -1,7 +1,7 @@
 import type { Texture } from 'three';
 import { BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial } from 'three';
 
-import { BLOCK_HALF, blockOffset, type BlockRow } from './Blocks';
+import { BASE_OUT, type BlockRow } from './Blocks';
 
 /**
  * Logo do jogo pintado no muro de concreto da rampa que sobe para a reta principal, do lado do "W".
@@ -57,7 +57,7 @@ export function buildWallLogo(
 
     return { x: line[at][0], z: line[at][1], dx: 1, dz: 0 };
   };
-  const off = blockOffset(1) + BLOCK_HALF + GAP;
+  const off = BASE_OUT + GAP;
   /** Seção do muro a `d` do meio do logo: o ponto da face e as alturas do logo ali, embaixo e em cima. */
   const cut = (d: number): { x: number; z: number; low: number; high: number } => {
     const { x, z, dx, dz } = walk(d);
