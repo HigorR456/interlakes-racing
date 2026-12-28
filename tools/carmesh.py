@@ -1,4 +1,4 @@
-"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_sport.py, make_truck.py, make_formula.py): vetores, malha e escrita do .glb.
+"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_sport.py, make_truck.py, make_street.py, make_formula.py): vetores, malha e escrita do .glb.
 
 Os carros são desenhados em metros, com a frente em +Z e o chão em y = 0, só com a biblioteca padrão.
 """
@@ -118,6 +118,30 @@ class Mesh:
     def mirrored(self):
         flip = lambda p: (-p[0], p[1], p[2])  # noqa: E731
         return [(m, flip(a), flip(c), flip(b)) for m, a, b, c in self.tris]
+
+
+def facing(m, mat, center, *q):
+    """Face virada para longe de `center`."""
+    c = mul(tuple(sum(p[k] for p in q) for k in range(3)), 1 / len(q))
+    m.poly(mat, *(q if dot(normal(q), sub(c, center)) >= 0 else q[::-1]))
+
+
+def tube(m, mat, path, r, seg=8, caps=True):
+    """Cano pelos pontos de `path`; `r`: o raio, ou um por ponto."""
+    radii = r if isinstance(r, (list, tuple)) else [r] * len(path)
+    u, rings = None, []
+    for i, (p, rad) in enumerate(zip(path, radii)):
+        d = unit(sub(path[min(i + 1, len(path) - 1)], path[max(i - 1, 0)]))
+        u = u or ((0, 1, 0) if abs(d[1]) < .8 else (1, 0, 0))
+        u = unit(sub(u, mul(d, dot(u, d))))
+        v = cross(d, u)
+        rings.append([add(p, add(mul(u, rad * math.cos(2 * math.pi * k / seg)), mul(v, rad * math.sin(2 * math.pi * k / seg)))) for k in range(seg)])
+    for i, (a, b) in enumerate(zip(rings, rings[1:])):
+        m.loft(mat, a, b, caps=False)
+    if caps:
+        for ring, other in ((rings[0], path[1]), (rings[-1], path[-2])):
+            facing(m, mat, other, *ring)
+    return rings
 
 
 # ---------------------------------------------------------------- números

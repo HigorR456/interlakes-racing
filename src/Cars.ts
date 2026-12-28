@@ -9,18 +9,19 @@ export interface CarSpec {
   name: string;
   /** Categoria: no computador, cada uma começa uma linha nova do menu. */
   category: 'road' | 'heavy' | 'race';
-  /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as picapes). */
+  /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as `vehicle-truck-*`). */
   paint?: string;
-  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan`, no `light-sport`, no `race-truck` e no `formula`). */
+  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan`, no `light-sport` e no `formula`). */
   accent?: string;
   /**
    * Segunda cor de detalhe. No `formula`, a faixa do bico e alguns filetes; no `touring-sedan`, a faixa larga do
-   * meio e a da porta; no `light-sport`, a faixa do meio, as soleiras e as placas da asa; no
-   * `race-truck`, a faixa do capô e do teto e a parte de baixo da cabine. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
+   * meio e a da porta; no `light-sport`, a faixa do meio, as soleiras e as placas da asa. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
    */
   detail?: string;
   /** Velocidade e dirigibilidade só deste carro. */
   config: VehicleConfig;
+  /** Escala do modelo no jogo (padrão 0.5). Os que estão em metros de verdade usam `METERS`. */
+  scale?: number;
   /** Altura da carroceria no modelo, quando deve ser diferente da que vem no arquivo. */
   bodyHeight?: number;
 }
@@ -41,19 +42,25 @@ const AGILE: Partial<VehicleConfig> = {
   BODY_ROLL: 0.008,
 };
 
-/** Pesados (picapes e caminhões de corrida): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
+/** Pesados (carros de rua, em que é preciso frear cedo): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
 const HEAVY: VehicleConfig = { ...VEHICLE_CONFIG };
 
-/** Caminhão de corrida, nos pesados: anda como as picapes, com suspensão dura, porque o para-choque e as saias são rentes ao chão. */
-const TRUCK: VehicleConfig = {
+/** Escala dos modelos em metros, os de `tools/make_street.py`: ficam do tamanho dos outros carros. */
+const METERS = 0.31;
+
+/**
+ * Carro de rua, nos pesados: suspensão macia, que balança à vista, até onde os pneus cabem nas caixas de roda.
+ * `radius` é o raio da roda, em metros; `lean`, quanto ele pode inclinar (rad).
+ */
+const street = (radius: number, lean: number): VehicleConfig => ({
   ...HEAVY,
-  WHEEL_RADIUS: 0.1275,
-  BODY_PITCH: 0.008,
-  BODY_ROLL: 0.005,
-  BODY_ROLL_STEER: 0.025,
-  MAX_BODY_ROLL: 0.05,
-  MAX_BODY_PITCH: 0.025,
-};
+  WHEEL_RADIUS: radius * METERS,
+  BODY_PITCH: 0.012,
+  BODY_ROLL: 0.01,
+  BODY_ROLL_STEER: 0.035,
+  MAX_BODY_ROLL: lean,
+  MAX_BODY_PITCH: lean * 0.7,
+});
 
 /** Carros de passeio: direção original, 0 a 100 em 7 s e até 200 km/h. */
 const ROAD: VehicleConfig = {
@@ -99,7 +106,7 @@ const FORMULA: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.108, BODY_PITCH: 0.003
 
 /**
  * Carros do menu, na ordem em que aparecem. Os de passeio são o `light-sport` e variações do `gt-coupe` e do
- * `touring-sedan` (SPORT, GT e SEDAN, que são ROAD), dois dos pesados, do `race-truck` (TRUCK, que é HEAVY), e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
+ * `touring-sedan` (SPORT, GT e SEDAN, que são ROAD), os pesados são cinco carros de rua (`street`, que é HEAVY) e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
  *   config: { ...GT, STEER_FALLOFF_SPEED: 4 }
  */
@@ -110,11 +117,11 @@ export const CARS: CarSpec[] = [
   { model: 'touring-sedan', name: 'Sedã verde', category: 'road', config: { ...SEDAN } },
   { model: 'touring-sedan', name: 'Sedã azul', category: 'road', paint: '#1d4fc0', accent: '#ffd21a', config: { ...SEDAN } },
 
-  { model: 'vehicle-truck-yellow', name: 'Picape amarela', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-green', name: 'Picape verde', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'vehicle-truck-red', name: 'Picape vermelha', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'race-truck', name: 'Caminhão azul', category: 'heavy', config: { ...TRUCK } },
-  { model: 'race-truck', name: 'Caminhão vermelho', category: 'heavy', paint: '#c4161c', accent: '#ffc21a', detail: '#24272d', config: { ...TRUCK } },
+  { model: 'city-hatch', name: 'Hatch amarelo', category: 'heavy', scale: METERS, config: street(0.318, 0.036) },
+  { model: 'family-sedan', name: 'Sedã prata', category: 'heavy', scale: METERS, config: street(0.336, 0.036) },
+  { model: 'double-cab', name: 'Picape vermelha', category: 'heavy', scale: METERS, config: street(0.392, 0.05) },
+  { model: 'trail-jeep', name: 'Jipe verde', category: 'heavy', scale: METERS, config: street(0.425, 0.055) },
+  { model: 'urban-suv', name: 'SUV azul', category: 'heavy', scale: METERS, config: street(0.368, 0.042) },
 
   { model: 'formula', name: 'Fórmula vermelha', category: 'race', paint: '#d0121b', accent: '#f4f5f7', config: { ...FORMULA } },
   { model: 'formula', name: 'Fórmula azul', category: 'race', paint: '#0a1a5c', accent: '#e3141f', detail: '#ffc800', config: { ...FORMULA } },

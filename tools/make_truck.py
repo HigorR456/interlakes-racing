@@ -13,7 +13,7 @@ Uso: python3 tools/make_truck.py (só a biblioteca padrão)
 """
 import math
 
-from carmesh import Mesh, add, cross, curve, digits, dot, mix, mul, normal, sub, unit, write
+from carmesh import Mesh, add, curve, digits, dot, facing, mix, mul, normal, sub, tube, unit, write
 
 PATH = 'assets/models/vehicles/race-truck.glb'
 SCALE = 0.51
@@ -40,30 +40,6 @@ MATERIALS = {
 FRONT_AXLE, REAR_AXLE = 1.95, -1.98
 WHEEL_R = 0.50
 ARCH = 0.60  # raio das caixas de roda
-
-
-def facing(m, mat, center, *q):
-    """Face virada para longe de `center`."""
-    c = mul(tuple(sum(p[k] for p in q) for k in range(3)), 1 / len(q))
-    m.poly(mat, *(q if dot(normal(q), sub(c, center)) >= 0 else q[::-1]))
-
-
-def tube(m, mat, path, r, seg=8, caps=True):
-    """Cano pelos pontos de `path`; `r`: o raio, ou um por ponto."""
-    radii = r if isinstance(r, (list, tuple)) else [r] * len(path)
-    u, rings = None, []
-    for i, (p, rad) in enumerate(zip(path, radii)):
-        d = unit(sub(path[min(i + 1, len(path) - 1)], path[max(i - 1, 0)]))
-        u = u or ((0, 1, 0) if abs(d[1]) < .8 else (1, 0, 0))
-        u = unit(sub(u, mul(d, dot(u, d))))
-        v = cross(d, u)
-        rings.append([add(p, add(mul(u, rad * math.cos(2 * math.pi * k / seg)), mul(v, rad * math.sin(2 * math.pi * k / seg)))) for k in range(seg)])
-    for i, (a, b) in enumerate(zip(rings, rings[1:])):
-        m.loft(mat, a, b, caps=False)
-    if caps:
-        for ring, other in ((rings[0], path[1]), (rings[-1], path[-2])):
-            facing(m, mat, other, *ring)
-    return rings
 
 
 def outlet(m, a, b, r):
