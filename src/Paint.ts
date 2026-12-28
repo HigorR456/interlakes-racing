@@ -5,7 +5,7 @@ import type { CarSpec } from './Cars';
 
 type Colors = Pick<CarSpec, 'paint' | 'accent' | 'detail'>;
 
-/** Cor de cada material dos modelos de cores lisas, sem paleta (`gt-coupe` e `formula`); os outros não mudam. */
+/** Cor de cada material dos modelos de cores lisas, sem paleta (`gt-coupe`, `touring-sedan` e `formula`); os outros não mudam. */
 function materialColors({ paint, accent, detail }: Colors): Record<string, string | undefined> {
   return {
     paint,

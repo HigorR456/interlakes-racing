@@ -11,11 +11,11 @@ export interface CarSpec {
   category: 'road' | 'heavy' | 'race';
   /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as picapes). */
   paint?: string;
-  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe` e no `formula`). */
+  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan` e no `formula`). */
   accent?: string;
   /**
-   * Segunda cor de detalhe (só no `formula`): a faixa do bico e alguns filetes. Sem ela o carro fica com duas
-   * cores, e o bico inteiro vai na da lataria.
+   * Segunda cor de detalhe. No `formula`, a faixa do bico e alguns filetes; no `touring-sedan`, a faixa larga do
+   * meio e a da porta. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
    */
   detail?: string;
   /** Velocidade e dirigibilidade só deste carro. */
@@ -76,12 +76,15 @@ const RACE: VehicleConfig = {
  */
 const GT: VehicleConfig = { ...ROAD, WHEEL_RADIUS: 0.112, BODY_PITCH: 0.004, BODY_ROLL: 0.003, BODY_ROLL_STEER: 0.02, MAX_BODY_ROLL: 0.055 };
 
+/** Sedã de turismo, nos carros de passeio: anda como o GT, com rodas um pouco menores. */
+const SEDAN: VehicleConfig = { ...GT, WHEEL_RADIUS: 0.1085 };
+
 /** Fórmula, nos de corrida: ainda mais rente ao chão que o GT, com a carroceria quase sem inclinar. */
 const FORMULA: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.108, BODY_PITCH: 0.0035, BODY_ROLL: 0.002, BODY_ROLL_STEER: 0.012, MAX_BODY_ROLL: 0.035 };
 
 /**
- * Carros do menu, na ordem em que aparecem. Os de passeio são variações do `gt-coupe` (GT, que é ROAD) e os de
- * corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
+ * Carros do menu, na ordem em que aparecem. Os de passeio são variações do `gt-coupe` e do `touring-sedan` (GT e
+ * SEDAN, que são ROAD) e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
  *   config: { ...GT, STEER_FALLOFF_SPEED: 4 }
  */
@@ -89,8 +92,8 @@ export const CARS: CarSpec[] = [
   { model: 'gt-coupe', name: 'GT turquesa', category: 'road', config: { ...GT } },
   { model: 'gt-coupe', name: 'GT branco', category: 'road', paint: '#f4f5f7', accent: '#e0232e', config: { ...GT } },
   { model: 'gt-coupe', name: 'GT vermelho', category: 'road', paint: '#c8141e', accent: '#f4f5f7', config: { ...GT } },
-  { model: 'gt-coupe', name: 'GT cinza', category: 'road', paint: '#7d828a', accent: '#ff5a00', config: { ...GT } },
-  { model: 'gt-coupe', name: 'GT azul', category: 'road', paint: '#1d4fc0', accent: '#ffd21a', config: { ...GT } },
+  { model: 'touring-sedan', name: 'Sedã verde', category: 'road', config: { ...SEDAN } },
+  { model: 'touring-sedan', name: 'Sedã azul', category: 'road', paint: '#1d4fc0', accent: '#ffd21a', config: { ...SEDAN } },
 
   { model: 'vehicle-truck-yellow', name: 'Picape amarela', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
   { model: 'vehicle-truck-green', name: 'Picape verde', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },

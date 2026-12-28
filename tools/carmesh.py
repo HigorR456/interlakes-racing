@@ -1,4 +1,4 @@
-"""Peças comuns dos carros feitos por código (make_gt.py, make_formula.py): vetores, malha e escrita do .glb.
+"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_formula.py): vetores, malha e escrita do .glb.
 
 Os carros são desenhados em metros, com a frente em +Z e o chão em y = 0, só com a biblioteca padrão.
 """
