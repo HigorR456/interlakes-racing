@@ -86,13 +86,18 @@ const TRACK_PIECES = trackData.pieces as TrackPiece[];
  *               visual (modelo decoration-plateau); as árvores sobem com ele
  */
 const OPEN_SIDES = barriers.open as { side: number; from: number; to: number }[];
-const KERBS = (barriers.kerbs ?? []) as { side: number; from: number; to: number; width: number }[];
+const KERBS = (barriers.kerbs ?? []) as { side: number; from: number; to: number; width: number; taperIn: number; taperOut: number }[];
 
-/** Largura da zebra (unidades do modelo) do lado `side` no ponto `s` da pista; 0 sem zebra. */
+/** Largura da zebra (unidades do modelo) do lado `side` no ponto `s` da pista; 0 sem zebra. Afina nas pontas como o modelo (make_kerbs). */
 function kerbWidth(side: number, s: number): number {
   let w = 0;
 
-  for (const k of KERBS) if (k.side === side && k.from <= s && s <= k.to) w = Math.max(w, k.width);
+  for (const k of KERBS) {
+    if (k.side !== side || s < k.from || s > k.to) continue;
+    const t = Math.min(1, (s - k.from) / k.taperIn, (k.to - s) / k.taperOut);
+
+    w = Math.max(w, k.width * t * t * (3 - 2 * t));
+  }
 
   return w;
 }
