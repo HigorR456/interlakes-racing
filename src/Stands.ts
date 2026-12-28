@@ -207,6 +207,8 @@ export function buildStands(
     const lowest = Math.min(...spots.map((s) => s.hi));
 
     for (const { f, lo, hi, turn, models, building } of spots) {
+      // sorteio do módulo, para os tons de Surfaces.ts não se repetirem de um para o outro
+      const lot = Math.round(Math.abs(f.x * 13.7 + f.z * 7.3)) % 64;
       const level = row.flat ? lowest : Math.ceil((hi - 0.05) / LEVEL_STEP) * LEVEL_STEP;
       const drop = Math.max(0, level - lo + SINK) / S;
       const place = new Matrix4().makeRotationY(f.yaw).scale(new Vector3(S, S, S)).setPosition(f.x, base + level, f.z);
@@ -235,13 +237,19 @@ export function buildStands(
           const flat = src.index ? src.toNonIndexed() : src;
           const geo = new BufferGeometry();
 
-          // os materiais são cores sólidas: bastam posição e normal
+          // os materiais são cores sólidas: bastam posição, normal e o lugar no módulo (`local`, de Surfaces.ts)
           for (const attr of ['position', 'normal']) {
             const a = flat.attributes[attr];
             const data = new Float32Array(a.count * 3);
 
             for (let i = 0; i < a.count; i++) data.set([a.getX(i), a.getY(i), a.getZ(i)], i * 3);
             geo.setAttribute(attr, new BufferAttribute(data, 3));
+          }
+          const local = flat.attributes.local?.clone();
+
+          if (local) {
+            for (let i = 0; i < local.count; i++) local.setW(i, lot);
+            geo.setAttribute('local', local);
           }
           if (turn) bendCorner(geo, turn);
           const pos = geo.attributes.position;

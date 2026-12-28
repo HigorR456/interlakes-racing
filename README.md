@@ -64,6 +64,8 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Water.ts` | Água dos lagos: cor sólida, translúcida, com reflexo do céu |
 | `src/Grass.ts` | Grama 3D em volta da câmera, com vento. Altura, densidade e alcance ficam nas constantes do topo |
 | `src/Lawn.ts` | Gramado pintado no chão: manchas de cor e folhas, com as mesmas cores da grama 3D |
+| `src/Surfaces.ts` | Acabamento das superfícies: asfalto, concreto, metal, vidro, assentos, lona e folhas |
+| `src/Rubber.ts` | Traçado, freadas e curvas, para a borracha no asfalto |
 | `src/DriftMarks.ts`, `src/Particles.ts` | Marcas de pneu e fumaça da derrapagem |
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
@@ -91,6 +93,18 @@ A grama (`src/Grass.ts`) nasce sozinha onde o chão tem a cor de gramado: ao car
 De longe quem aparece é o gramado pintado no chão (`src/Lawn.ts`), gerado por código, com as mesmas manchas da grama 3D. As cores das duas ficam em `LIGHT` e `DARK`, e o contraste das folhas pintadas, em `BLADES_CONTRAST`.
 
 A técnica tem como referência o [FluffyGrass](https://github.com/thebenezer/FluffyGrass); o código é próprio.
+
+## Superfícies
+
+O acabamento das peças (`src/Surfaces.ts`) é desenhado no shader dos materiais, como o gramado, sem malhas nem imagens a mais: uma textura de 512 x 512 feita ao carregar traz, um por canal, o grão do asfalto, as manchas do concreto, os escorridos e os raspões, e o resto (emendas, chapas, assentos, vidros) sai da posição de cada ponto. De longe tudo volta à cor lisa, para não cintilar.
+
+- `MODELS` diz do que é feito cada material de cada modelo, pelo nome (`grey`, `blue`, ...). Um modelo novo fica liso até entrar ali.
+- `FINISH` tem a aspereza, o metal e o reflexo do céu de cada superfície, e `PAINT`, o desenho dela. Para mais ou menos textura, mude os números que multiplicam `surfTone` (manchas) e `surfLine` (emendas).
+- Metal e vidro refletem o céu escolhido no menu.
+- A borracha segue o traçado que `src/Rubber.ts` calcula a partir do eixo da pista: mais forte nas curvas e nas freadas. Mudar o traçado da pista não pede ajuste.
+- O verde das árvores varia por face, por altura na copa e por árvore (`SHADE`, `SUNLIT`, `LEAF`, `DRY`, `COOL` e `GLOW`, em `src/Trees.ts`).
+
+As arquibancadas e os boxes usam as medidas de `tools/make_venue.py`: se elas mudarem lá, mude também as do começo de `src/Surfaces.ts`.
 
 ## Organização de `assets/`
 
@@ -207,7 +221,7 @@ Ao lado esquerdo da reta da largada corre a pista dos boxes, com 4 de largura (a
 
 O prédio dos boxes é uma fileira de módulos do racing-kit, na ordem em que o carro passa: `pitsGarageClosed` com `pitsOfficeRoof` em cima, cinco `pitsGarage` com `pitsOffice`, e `pitsGarageCorner` com `pitsOffice` e o radar (`radarEquipment`) na laje. Atrás do 2º, do 4º e do 6º box há uma placa `billboard` virada para fora (`BILLBOARDS`). A ordem fica em `FIRST`, `MIDDLE` e `LAST` no `design_pit.py`, e as paredes que o carro não atravessa, em `SOLID`; nas garagens abertas dá para entrar.
 
-Uma linha branca marca a entrada e outra a saída: continuam a linha da pista dos boxes por dentro da principal (`PIT_LINE` no `make_assets.py`). O grid tem 8 vagas alternadas atrás da linha de largada (`GRID`, `GRID_STEP` e `GRID_LAT` no `design_pit.py`), e o carro nasce na primeira. Essa pintura toda vai em `track-marks.glb`.
+Uma linha branca marca a entrada e outra a saída: continuam a linha da pista dos boxes por dentro da principal (`PIT_LINE` no `make_assets.py`). O grid tem 8 vagas alternadas atrás da linha de largada (`GRID`, `GRID_STEP` e `GRID_LAT` no `design_pit.py`), com a pintura (`GRID_SLOT`, de linhas com `GRID_LINE`) da largura do maior carro e 2/3 do comprimento de um médio (as laterais são brancas só no primeiro quarto, `GRID_SOLID`; o resto é uma linha fina e translúcida), e o carro nasce na primeira. Essa pintura toda vai em `track-marks.glb`.
 
 Tudo sai de `tools/design_pit.py`, que grava `src/pit.json`: larguras, raios, posição dos boxes (`BOX_AT`, `BOXES`, `CELL`) e a barreira que os separa da área de escape do W (`DIVIDER_Z`) são constantes no começo dele. Os outros scripts usam a mesma geometria: o `design_track.py` corta as retas onde os boxes entram e saem, e o `design_barriers.py` tira de lá as barreiras antigas.
 

@@ -62,7 +62,10 @@ SOLID = {
 HILL = 14.0  # em quanto a grama desce até o chão, onde há espaço
 # Grid da largada: vagas alternadas dos dois lados da reta, a primeira do lado oposto aos boxes
 GRID, GRID_FRONT, GRID_STEP, GRID_LAT = 8, 2.8, 5.6, 2.0  # quantas, frente da 1ª (do meio da peça da largada), passo e lado
-GRID_SLOT = (2.0, 2.7)  # largura e comprimento de cada vaga
+GRID_CAR = 2.4  # espaço do carro na vaga, a partir da linha da frente: o maior (double-cab, 0,93 x 2,24) com uma folga
+GRID_SLOT = (1.2, 1.3)  # largura e comprimento da pintura, por fora das linhas: 2/3 de um carro médio (1,95), que sobra para trás
+GRID_LINE = 0.08  # espessura das linhas da vaga
+GRID_SOLID = 1 / 4  # parte do comprimento com as laterais brancas; o resto é uma linha apagada, com metade da espessura
 DIVIDER_Z = (114.3, 112.3)  # altura (z) da reta do divisor nas pontas esquerda e direita
 G = 0.5
 
@@ -181,8 +184,8 @@ class Pit:
         return (1 + np.cos(math.pi * t)) / 2
 
     def grid(self):
-        """Centro de cada vaga do grid, da primeira para a última."""
-        d = self.finish + GRID_FRONT - GRID_SLOT[1] / 2
+        """Centro do carro em cada vaga do grid, da primeira para a última."""
+        d = self.finish + GRID_FRONT - GRID_CAR / 2
         return [self.at(d - GRID_STEP * i, GRID_LAT * (1 if i % 2 else -1)) for i in range(GRID)]
 
     def _walk(self, p):
@@ -440,7 +443,7 @@ def main():
     grass = np.minimum(signed(X, Z, inner), signed(X, Z, pocket)) < 0.05
     data = {
         'comment': 'Gerado por tools/design_pit.py. Lido por src/Track.ts e tools/make_assets.py. lane: eixo da pista dos '
-                   'boxes (x, z). grid: centro de cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
+                   'boxes (x, z). grid: centro do carro em cada vaga da largada, a primeira é a do jogador. yard: pátio pavimentado (polígono). walls: barreiras (x, z, altura do piso acima do '
                    'chão). boxes: o prédio, com o giro e a escala dos modelos; em row, a origem de cada box, os modelos '
                    'empilhados nele (nome, altura da base) e o que o carro não atravessa (x0, x1, z0, z1, no modelo). billboards: placas atrás dele (x, z, altura do chão mais baixo sob os pés). gate: portão no fim dos boxes; skip: trecho da '
                    'pista principal que eles pulam. reach: até onde a linha de chegada vai para a esquerda. '

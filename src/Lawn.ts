@@ -28,7 +28,7 @@ export const LAWN_SHADE = 0.86;
 const glsl = (n: number): string => n.toFixed(4);
 const vec3 = (c: number[]): string => `vec3(${c.map(glsl).join(', ')})`;
 
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let s = seed;
 
   return () => {
@@ -38,34 +38,41 @@ function random(seed: number): () => number {
   };
 }
 
-/** Manchas: ruído suave em várias escalas, que se repete sem emenda. */
-function patchTexture(): DataTexture {
-  const N = 256;
-  const rnd = random(11);
+/** Soma de ruídos suaves (0 a 1) que se repete sem emenda. `layers`: células na horizontal e na vertical e peso de cada um. */
+export function tileNoise(N: number, rnd: () => number, layers: [cellsX: number, cellsY: number, weight: number][]): Float32Array {
   const sum = new Float32Array(N * N);
+  const smooth = (t: number): number => t * t * (3 - 2 * t);
 
-  for (const [cells, weight] of [[8, 0.35], [16, 0.35], [40, 0.18], [80, 0.12]]) {
-    const grid = Float32Array.from({ length: cells * cells }, rnd);
-    const smooth = (t: number): number => t * t * (3 - 2 * t);
+  for (const [cx, cy, weight] of layers) {
+    const grid = Float32Array.from({ length: cx * cy }, rnd);
+    // as colunas são as mesmas em toda linha
+    const x0 = Int32Array.from({ length: N }, (_, x) => Math.floor((x / N) * cx));
+    const x1 = x0.map((x) => (x + 1) % cx);
+    const u = Float64Array.from({ length: N }, (_, x) => smooth((x / N) * cx - x0[x]));
 
     for (let y = 0; y < N; y++) {
+      const fy = (y / N) * cy;
+      const y0 = Math.floor(fy);
+      const v = smooth(fy - y0);
+      const above = y0 * cx;
+      const below = ((y0 + 1) % cy) * cx;
+
       for (let x = 0; x < N; x++) {
-        const fx = (x / N) * cells;
-        const fy = (y / N) * cells;
-        const x0 = Math.floor(fx);
-        const y0 = Math.floor(fy);
-        const x1 = (x0 + 1) % cells;
-        const y1 = (y0 + 1) % cells;
-        const u = smooth(fx - x0);
-        const v = smooth(fy - y0);
-        const top = grid[y0 * cells + x0] * (1 - u) + grid[y0 * cells + x1] * u;
-        const bottom = grid[y1 * cells + x0] * (1 - u) + grid[y1 * cells + x1] * u;
+        const top = grid[above + x0[x]] * (1 - u[x]) + grid[above + x1[x]] * u[x];
+        const bottom = grid[below + x0[x]] * (1 - u[x]) + grid[below + x1[x]] * u[x];
 
         sum[y * N + x] += (top * (1 - v) + bottom * v) * weight;
       }
     }
   }
 
+  return sum;
+}
+
+/** Manchas: ruído suave em várias escalas, que se repete sem emenda. */
+function patchTexture(): DataTexture {
+  const N = 256;
+  const sum = tileNoise(N, random(11), [[8, 8, 0.35], [16, 16, 0.35], [40, 40, 0.18], [80, 80, 0.12]]);
   const data = new Uint8Array(N * N * 4);
 
   sum.forEach((s, i) => data.fill(Math.round(s * 255), 4 * i, 4 * i + 4));
