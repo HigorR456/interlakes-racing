@@ -19,7 +19,7 @@ Gera também `test.html`, que expõe `window.__g` (renderizador, cena, veículo,
 
 O jogo abre num menu com os carros girando, uma categoria por linha (passeio, pesados e corrida): clique em um (ou use as setas), escolha o céu nas miniaturas de baixo e aperte **START**. **Esc** ou o botão de menu, no canto superior direito, para a corrida e abre o menu de novo; ali, Esc ou o mesmo botão volta para a corrida parada, e START começa uma corrida nova com o carro escolhido.
 
-Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). É o caso dos de passeio (o `light-sport` e variações do `gt-coupe` e do `touring-sedan`) e dos de corrida, variações do `formula`: neles, `accent` troca também a cor dos detalhes e, no `formula`, `detail` põe uma terceira cor (faixa do bico, um flap, filetes e número); sem `detail`, o bico inteiro fica na cor da lataria (no sedã, `detail` é a faixa larga do meio e a da porta de trás; no esportivo, a faixa do meio, as soleiras e as placas da asa). Os quatro são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`hatchback-sports`, `sedan`, `sedan-sports`, `suv`, `suv-luxury`, `race`, `race-future`, `van`, `truck`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
+Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, coloque o `.glb` na pasta e acrescente uma linha na lista. O mesmo modelo pode aparecer mais de uma vez com outra cor de lataria: `paint: '#001344'` (menos as picapes). É o caso dos de passeio (o `light-sport` e variações do `gt-coupe` e do `touring-sedan`) dos dois caminhões (`race-truck`) e dos de corrida, variações do `formula`: neles, `accent` troca também a cor dos detalhes e, no `formula`, `detail` põe uma terceira cor (faixa do bico, um flap, filetes e número); sem `detail`, o bico inteiro fica na cor da lataria (no sedã, `detail` é a faixa larga do meio e a da porta de trás; no esportivo, a faixa do meio, as soleiras e as placas da asa; no caminhão, a faixa do capô e do teto e a parte de baixo da cabine). Os cinco são feitos por código (ver [Carros feitos por código](#carros-feitos-por-código)). Os modelos fora da lista (`hatchback-sports`, `sedan`, `sedan-sports`, `suv`, `suv-luxury`, `race`, `race-future`, `van`, `truck`, `truck-flat`, `delivery-flat`, `vehicle-truck-purple`) continuam na pasta, mas não vão para o `index.html`.
 
 ## Céu (skybox)
 
@@ -108,7 +108,7 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 
 | Categoria | Carros | 0 a 100 | Máxima | Direção |
 |---|---|---|---|---|
-| `HEAVY` | picapes, caminhonete, caminhão de entrega | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
+| `HEAVY` | picapes, caminhões de corrida | 10 s | 186 km/h | dura em alta: precisa frear para as curvas fechadas |
 | `ROAD` | cupês GT, em várias cores | 7 s | 200 km/h | ágil |
 | `RACE` | fórmulas, em várias cores | 3 s (0 a 300 em 12 s) | 300 km/h | mais ágil que `ROAD`, com freio 25% mais forte |
 
@@ -116,23 +116,25 @@ Os valores de base ficam em `VEHICLE_CONFIG`, no topo de `src/Vehicle.ts`, com u
 
 ## Carros feitos por código
 
-Quatro carros low-poly de desenho próprio saem de scripts: `gt-coupe.glb`, um cupê GT de endurance, `touring-sedan.glb`, um sedã de turismo de quatro portas, `light-sport.glb`, um esportivo leve de motor central, e `formula.glb`, um monoposto moderno com halo.
+Cinco carros low-poly de desenho próprio saem de scripts: `gt-coupe.glb`, um cupê GT de endurance, `touring-sedan.glb`, um sedã de turismo de quatro portas, `light-sport.glb`, um esportivo leve de motor central, `race-truck.glb`, um caminhão de corrida bicudo, e `formula.glb`, um monoposto moderno com halo.
 
 ```bash
 python3 tools/make_gt.py        # só a biblioteca padrão
 python3 tools/make_sedan.py
 python3 tools/make_sport.py
+python3 tools/make_truck.py
 python3 tools/make_formula.py
 ```
 
-As medidas nos scripts são em metros de um carro de verdade; `SCALE` leva ao tamanho dos outros carros. A malha, as normais e a escrita do `.glb` são comuns aos quatro e ficam em `tools/carmesh.py`.
+As medidas nos scripts são em metros de um carro de verdade; `SCALE` leva ao tamanho dos outros carros. A malha, as normais e a escrita do `.glb` são comuns aos cinco e ficam em `tools/carmesh.py`.
 
 - **GT:** a forma da lataria está em `ROWS` (largura e altura de cada linha do carro em alguns pontos do comprimento), o para-brisa, as janelas e o teto em `cabin`, e asa, saias e retrovisores em `aero`.
 - **Sedã:** montado como o GT, com os recortes das portas em `doors` e as faixas inclinadas da porta de trás em `SLASH`.
 - **Esportivo:** lataria montada como a do GT; a cabine em bolha, com vidros curvos, e os arcos que descem do teto estão em `canopy`.
+- **Caminhão:** cada conjunto mecânico tem a sua função e é um nó separado do modelo, filho de `body` (que é a cabine): `hood`, `grille`, `bumper`, `lights`, `front-fenders`, `roof-fairing`, `exhaust`, `side-skirts`, `rear-fairings` e `chassis`. O capô é definido por `HOOD_Z`, `HOOD_W` e `HOOD_Y`; a grade, por `GRILLE` e pela inclinação em `slope`.
 - **Fórmula:** o casco e os sidepods são seções ao longo do carro (`HULL` e `PODS`); cada conjunto tem a sua função (`halo`, `floor`, `front_wing`, `rear_wing`, `suspension`...).
 
-As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes (idem, com `accent`). O número do carro é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros. Os quatro andam rentes ao chão: se mudar a altura ou `BODY_PITCH` e `BODY_ROLL` (`GT`, `SEDAN`, `SPORT` e `FORMULA`, em `src/Cars.ts`), confira se nada entra no asfalto.
+As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria (a que a opção `paint` de `src/Cars.ts` troca) e `accent` a cor dos detalhes (idem, com `accent`). O número do carro é `NUMBER`. As rodas são quatro nós separados, com os mesmos nomes dos outros carros. Os cinco andam rentes ao chão: se mudar a altura ou `BODY_PITCH` e `BODY_ROLL` (`GT`, `SEDAN`, `SPORT`, `TRUCK` e `FORMULA`, em `src/Cars.ts`), confira se nada entra no asfalto.
 
 ## Sombras
 

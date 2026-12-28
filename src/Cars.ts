@@ -11,11 +11,12 @@ export interface CarSpec {
   category: 'road' | 'heavy' | 'race';
   /** Cor da lataria, quando deve ser diferente da do modelo (não vale para as picapes). */
   paint?: string;
-  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan`, no `light-sport` e no `formula`). */
+  /** Cor dos detalhes, quando deve ser diferente da do modelo (só no `gt-coupe`, no `touring-sedan`, no `light-sport`, no `race-truck` e no `formula`). */
   accent?: string;
   /**
    * Segunda cor de detalhe. No `formula`, a faixa do bico e alguns filetes; no `touring-sedan`, a faixa larga do
-   * meio e a da porta; no `light-sport`, a faixa do meio, as soleiras e as placas da asa. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
+   * meio e a da porta; no `light-sport`, a faixa do meio, as soleiras e as placas da asa; no
+   * `race-truck`, a faixa do capô e do teto e a parte de baixo da cabine. Sem ela o carro fica com duas cores (no fórmula, com o bico inteiro na da lataria).
    */
   detail?: string;
   /** Velocidade e dirigibilidade só deste carro. */
@@ -40,8 +41,19 @@ const AGILE: Partial<VehicleConfig> = {
   BODY_ROLL: 0.008,
 };
 
-/** Pesados (picapes, caminhonete e caminhão): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
+/** Pesados (picapes e caminhões de corrida): 0 a 100 em 10 s, e é preciso frear para as curvas fechadas. */
 const HEAVY: VehicleConfig = { ...VEHICLE_CONFIG };
+
+/** Caminhão de corrida, nos pesados: anda como as picapes, com suspensão dura, porque o para-choque e as saias são rentes ao chão. */
+const TRUCK: VehicleConfig = {
+  ...HEAVY,
+  WHEEL_RADIUS: 0.1275,
+  BODY_PITCH: 0.008,
+  BODY_ROLL: 0.005,
+  BODY_ROLL_STEER: 0.025,
+  MAX_BODY_ROLL: 0.05,
+  MAX_BODY_PITCH: 0.025,
+};
 
 /** Carros de passeio: direção original, 0 a 100 em 7 s e até 200 km/h. */
 const ROAD: VehicleConfig = {
@@ -87,7 +99,7 @@ const FORMULA: VehicleConfig = { ...RACE, WHEEL_RADIUS: 0.108, BODY_PITCH: 0.003
 
 /**
  * Carros do menu, na ordem em que aparecem. Os de passeio são o `light-sport` e variações do `gt-coupe` e do
- * `touring-sedan` (SPORT, GT e SEDAN, que são ROAD) e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
+ * `touring-sedan` (SPORT, GT e SEDAN, que são ROAD), dois dos pesados, do `race-truck` (TRUCK, que é HEAVY), e os de corrida, do `formula` (FORMULA, que é RACE). Para mudar um carro só, ponha os valores dele depois do `...`:
  *
  *   config: { ...GT, STEER_FALLOFF_SPEED: 4 }
  */
@@ -101,8 +113,8 @@ export const CARS: CarSpec[] = [
   { model: 'vehicle-truck-yellow', name: 'Picape amarela', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
   { model: 'vehicle-truck-green', name: 'Picape verde', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
   { model: 'vehicle-truck-red', name: 'Picape vermelha', category: 'heavy', config: { ...HEAVY }, bodyHeight: 0.3 },
-  { model: 'truck-flat', name: 'Caminhonete aberta', category: 'heavy', config: { ...HEAVY } },
-  { model: 'delivery-flat', name: 'Caminhão de entrega', category: 'heavy', config: { ...HEAVY } },
+  { model: 'race-truck', name: 'Caminhão azul', category: 'heavy', config: { ...TRUCK } },
+  { model: 'race-truck', name: 'Caminhão vermelho', category: 'heavy', paint: '#c4161c', accent: '#ffc21a', detail: '#24272d', config: { ...TRUCK } },
 
   { model: 'formula', name: 'Fórmula vermelha', category: 'race', paint: '#d0121b', accent: '#f4f5f7', config: { ...FORMULA } },
   { model: 'formula', name: 'Fórmula azul', category: 'race', paint: '#0a1a5c', accent: '#e3141f', detail: '#ffc800', config: { ...FORMULA } },

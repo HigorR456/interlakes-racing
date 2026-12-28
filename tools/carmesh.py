@@ -1,4 +1,4 @@
-"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_sport.py, make_formula.py): vetores, malha e escrita do .glb.
+"""Peças comuns dos carros feitos por código (make_gt.py, make_sedan.py, make_sport.py, make_truck.py, make_formula.py): vetores, malha e escrita do .glb.
 
 Os carros são desenhados em metros, com a frente em +Z e o chão em y = 0, só com a biblioteca padrão.
 """
@@ -167,7 +167,7 @@ def shaded(tris, scale):
 
 
 def write(path, nodes, palette, scale, generator):
-    """`nodes`: (nome, posição, triângulos); `palette`: material -> (cor sRGB, aspereza, brilho próprio e, se quiser, quanto é metálico)."""
+    """`nodes`: (nome, posição, triângulos e, se quiser, o nome do nó de que é filho); `palette`: material -> (cor sRGB, aspereza, brilho próprio e, se quiser, quanto é metálico)."""
     title = path.split('/')[-1][:-4]
     chunks, views, accs, meshes, used = [], [], [], [], []
     off = 0
@@ -179,7 +179,7 @@ def write(path, nodes, palette, scale, generator):
         off += len(chunks[-1])
         return len(views) - 1
 
-    for name, _, tris in nodes:
+    for name, _, tris, *_ in nodes:
         prims = []
         for mat, (pos, nor, idx) in shaded(tris, scale).items():
             if mat not in used:
@@ -206,10 +206,13 @@ def write(path, nodes, palette, scale, generator):
         if glow:
             mat['emissiveFactor'] = [round(c * glow, 5) for c in rgb]
         materials.append(mat)
+    names = [n[0] for n in nodes]
+    children = {n: [i for i, k in enumerate(nodes) if k[3:] == (n,)] for n in names}
     j = {
         'asset': {'version': '2.0', 'generator': generator},
-        'scene': 0, 'scenes': [{'name': title, 'nodes': list(range(len(nodes)))}],
-        'nodes': [{'name': n, 'mesh': i, 'translation': [round(c * scale, 5) for c in t]} for i, (n, t, _) in enumerate(nodes)],
+        'scene': 0, 'scenes': [{'name': title, 'nodes': [i for i, n in enumerate(nodes) if len(n) < 4]}],
+        'nodes': [{'name': n, 'mesh': i, 'translation': [round(c * scale, 5) for c in t],
+                   **({'children': children[n]} if children[n] else {})} for i, (n, t, *_) in enumerate(nodes)],
         'meshes': meshes, 'materials': materials, 'accessors': accs, 'bufferViews': views, 'buffers': [{'byteLength': off}],
     }
     js = json.dumps(j, separators=(',', ':')).encode()
@@ -217,4 +220,4 @@ def write(path, nodes, palette, scale, generator):
     with open(path, 'wb') as f:
         f.write(struct.pack('<III', 0x46546C67, 2, 28 + len(js) + off) + struct.pack('<II', len(js), 0x4E4F534A) + js
                 + struct.pack('<II', off, 0x004E4942) + b''.join(chunks))
-    print(path, {n: len(t) for n, _, t in nodes}, 'total', sum(len(t) for *_, t in nodes), 'triângulos')
+    print(path, {n[0]: len(n[2]) for n in nodes}, 'total', sum(len(n[2]) for n in nodes), 'triângulos')
