@@ -68,6 +68,22 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/manifest.ts` | Entrega os arquivos de `assets/` embutidos no HTML (`loadModel`, `loadTexture`, `loadSkybox`, `sound`) |
 | `build.mjs` | Empacota tudo com esbuild |
 
+## Escala do cenário
+
+A referência de tamanho são os carros: 1 m vale 0,31 no mundo (`METERS`, em `src/Cars.ts`), ou 0,413 em unidades do modelo da pista (que é reduzida por `GRID_SCALE`, 0,75). Numa peça do racing-kit em escala 0,7, uma unidade do kit vale 1,69 m (`UNIT`, em `tools/make_venue.py`). Confira por aqui o tamanho de qualquer objeto novo:
+
+| Objeto | Medida |
+|---|---|
+| Arquibancada | 14 fileiras de 0,80 m de fundo e 0,42 m de subida, assento a 0,40 m, escadas de 1,2 m; 9,9 m de altura, cobertura a 11,3 a 11,9 m |
+| Prédio dos boxes | garagem de 5,4 m com portas de 4 m; escritório com 3,5 m por andar e janelas de 1,6 m |
+| Cerca | 4 m de altura, hastes de 14 cm a cada 4,2 m, malha de 30 cm (maior que a de verdade, para se ver) |
+| Barreiras | 1,1 m de altura, blocos de 4,2 m |
+| Árvores | 9 a 15 m, conforme o modelo, com variação de 18% na altura e 10% na largura |
+| Placas | 10 m de altura e de largura; em cima das barreiras, 3 x 1,5 m |
+| Arco da largada | 7,5 m de altura |
+| Tendas, ambulâncias, tratores, câmeras | 5,8 m, 3 m, 2,6 m e 2 m de altura |
+| Prédios de fora do mapa | 3,1 m por andar (28 andares na torre, 14 nos hotéis) |
+
 ## Grama
 
 A grama (`src/Grass.ts`) nasce sozinha onde o chão tem a cor de gramado: ao carregar, o jogo olha a pista de cima e guarda a altura do chão e onde é grama. Mudar o traçado, as zebras ou as barreiras não pede ajuste. Para deixá-la mais curta ou mais alta, mude `HEIGHT`; se ficar pesada, baixe `DENSITY` (em telas de toque ela já é menor, por `TOUCH_DENSITY`).
@@ -157,7 +173,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 | `finish` | largada: linha branca (`FINISH_LINE`) e arco, montados por `make_finish` no `make_assets.py` |
 | `slope: "up"` / `"down"` | peças de rampa. Peças seguidas com o mesmo `slope` formam uma rampa só, longa e de perfil arredondado (começa e termina na horizontal), que pode incluir curvas. Cada rampa tem seu modelo (`track-ramp-up`, `track-ramp-down`) |
 | `high: true` | a mesma peça elevada 3 unidades, com base de concreto (modelos `-high`) |
-| `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é uma torre de concreto de 20 andares, com o corpo central mais alto e uma ala recuada de cada lado; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
+| `decoration-building-{white,yellow,orange,pink}` | prédios fora do mapa: `white` é uma torre de concreto de 28 andares, com o corpo central mais alto e uma ala recuada de cada lado; os outros, um hotel com sacadas. Estilo, tamanho, andares, cor, posição e giro ficam em `src/scenery.json` |
 | `decoration-tents` | barracas; eram os boxes antigos, hoje fora da pista |
 
 No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,25 a 4,4 do eixo (`SIDE_LINE` no `make_assets.py`; nos boxes, `PIT_SIDE_LINE`), junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
@@ -217,13 +233,13 @@ São cerca de 2000 árvores, desenhadas em lotes (`InstancedMesh`). Para não pe
 
 ### Arquibancadas e placas
 
-Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. `building` põe um prédio (modelos empilhados) no lugar de um módulo. Com `flat`, a fileira toda fica na altura do módulo que está no chão mais baixo; sem ele, sobe em degraus com o terreno. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
+Ficam em `ROWS` e `BILLBOARDS`, em `src/Stands.ts`. Cada fileira tem um ponto de partida, um giro e uma lista de peças: módulos retos (`grandStand` aberta, `grandStandCovered` coberta, `grandStandAwning` com toldo, `grandStandTower` com colunas para um prédio em cima) e quinas (`grandStandRound`, `grandStandCoveredRound`), que viram a fileira no ângulo `turn`. `building` põe um prédio (modelos empilhados) no lugar de um módulo. Com `flat`, a fileira toda fica na altura do módulo que está no chão mais baixo; sem ele, sobe em degraus com o terreno. A base de cada módulo é esticada até o chão, e as árvores que ficariam em cima ou na frente são retiradas. Não têm colisão: ficam atrás dos muros, onde o carro não chega.
 
 A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras: a linha que ela acompanha sai de `fencePath`, em `src/Track.ts`. Todos os painéis são inteiros, também nas curvas; ali os postes se afastam um pouco da barreira, para o meio do painel não passar por cima dela. A exceção é a cerca em frente aos boxes, que sai do meio da barreira e começa logo depois da ponta dela (`PIT_FENCE`). Ela é só visual: quem segura o carro é o muro.
 
 ### Tendas, veículos parados, câmeras e placas nas barreiras
 
-Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posição do meio, para onde a frente olha (graus, 0 = +Z, 90 = +X) e, onde o espaço é apertado, uma escala menor. Tendas e câmeras ficam retas, com os pés esticados até o chão; ambulâncias e tratores inclinam com o relevo. As árvores em cima e na frente deles são retiradas. Estão todos atrás das barreiras, onde o carro não chega, e não têm colisão. As fileiras de `billboardLower` se encaixam na barreira mais perto do ponto dado, viradas para o lado `face`: as de cima para a direita do mapa, as de baixo para baixo.
+Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posição do meio, para onde a frente olha (graus, 0 = +Z, 90 = +X) e, onde o espaço é apertado, uma área sem árvores menor (`clear`). Tendas e câmeras ficam retas, com os pés esticados até o chão; ambulâncias e tratores inclinam com o relevo. As árvores em cima e na frente deles são retiradas. Estão todos atrás das barreiras, onde o carro não chega, e não têm colisão. As fileiras de `billboardLower` se encaixam na barreira mais perto do ponto dado, viradas para o lado `face`: as de cima para a direita do mapa, as de baixo para baixo.
 
 ### Barreiras coloridas
 
@@ -236,6 +252,7 @@ Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (pa
 - `python3 tools/make_assets.py` (precisa do Pillow) gera os modelos novos: curvas, peças elevadas, rampas (a partir de `src/track.json`, então rode depois do `design_track.py`), peças sem muro, barreiras, a grama elevada e o chão elevado (a partir de `src/barriers.json`) e prédios. O tamanho, a cor, a posição e o giro dos prédios ficam em `src/scenery.json`, lido também pelo jogo (o contorno dos lagos, no mesmo arquivo, é usado pelo `design_terrain.py`).
 
 - `python3 tools/make_blocks.py` (precisa do Pillow) gera os `barrierWall*` e `barrierBlock*` coloridos, com os padrões de `PATTERNS` e os gradientes de `COLORS`.
+- `python3 tools/make_venue.py` (precisa do NumPy) gera as arquibancadas e o prédio dos boxes (`grandStand*`, `pitsGarage*`, `pitsOffice` e `pitsOfficeRoof`), com as medidas em metros no começo do script, e acerta o tamanho do radar.
 - `python3 tools/make_fence.py` (precisa do Pillow) refaz o `fenceStraight.glb`: hastes quadradas de lado `POST`, com o gradiente de cinza das barreiras. A imagem da rede é a do modelo original.
 
 - `python3 tools/design_terrain.py [print.png]` (precisa do Pillow e do NumPy) grava `src/terrain.json` a partir do print `tools/terrain_sketch.png`: o jogo visto de cima com a topografia pintada (azul: baixada rasa; roxo: baixada funda; transparente: os lagos; vermelho, laranja e amarelo, a parte alta, são ignorados). O desenho só serve de referência: as manchas viram profundidades (`DEPTH`), são borradas (`SIGMA`), a inclinação é limitada (`MAX_SLOPE`) e os lagos ficam planos. Mostra a inclinação máxima ao longo da pista e grava `tools/terrain_overlay.png` (o relevo visto de cima, com o eixo da pista e uma linha a cada 0,5 de profundidade). Rode depois do `design_barriers.py`.

@@ -1,7 +1,8 @@
 """Refaz assets/models/racing-kit/fenceStraight.glb: hastes quadradas, mais finas que as originais, com o
 gradiente de cinza das barreiras, e a rede no meio delas. A imagem da rede é a do próprio arquivo.
 
-O painel vai de x = 0 a x = -10 (centro de uma haste ao centro da outra), com z = 0 no meio.
+As medidas são de uma cerca de autódromo, em metros, e saem em unidades do kit. O painel vai de x = 0 a
+x = -LENGTH (centro de uma haste ao centro da outra), com z = 0 no meio.
 Uso: python3 tools/make_fence.py (precisa do Pillow)
 """
 import io
@@ -11,10 +12,12 @@ import struct
 from PIL import Image
 
 PATH = 'assets/models/racing-kit/fenceStraight.glb'
-LENGTH, HEIGHT = 10.0, 5.0
-POST = 0.26  # lado da haste (eram 0,345, e as de dois painéis vizinhos somavam 0,69 x 0,345)
-# repetições da rede por unidade, como no modelo original
-NET_U, NET_V = 3.95 / 9.31, 2.12 / 5.0
+METER = 0.31 / (0.75 * 0.7)  # um metro em unidades do kit (ver UNIT em tools/make_venue.py)
+LENGTH = 2.5  # painel de 4,2 m: igual a PANEL em src/Fences.ts
+HEIGHT = 4.0 * METER
+POST = 0.14 * METER  # lado da haste
+# a imagem da rede tem 4 malhas de lado, cada uma com 0,3 m
+NET_U = NET_V = 1 / (4 * 0.3 * METER)
 # gradiente do muro em colormap-track.png (o do muro da pista)
 GRAD_X, GRAD_TOP, GRAD_BOTTOM = 304, 397, 499
 

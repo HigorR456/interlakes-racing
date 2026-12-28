@@ -58,6 +58,16 @@ def png_bytes(im):
     return buf.getvalue()
 
 
+# recortes da textura dos prédios: x, y, largura e altura de cada janela
+BUILDING_TILES = {
+    'three': (8, 8, 240, 112),      # janela larga de três folhas
+    'two': (264, 8, 180, 112),      # janela de duas folhas
+    'small': (8, 136, 96, 104),     # janela pequena
+    'door': (120, 136, 200, 176),   # porta de vidro da sacada
+}
+BUILDING_SOLIDS = {'wall': (64, 448), 'band': (192, 448), 'roof': (320, 448), 'dark': (448, 448)}
+
+
 def make_building_texture(name, color, frame='#ecece8'):
     """512x512. Em cima, as janelas (BUILDING_TILES); embaixo, amostras lisas (BUILDING_SOLIDS)."""
     wall, frame = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (color, frame))
@@ -276,9 +286,10 @@ def make_finish(m):
     y, (a, b), x = 0.012, FINISH_LINE, SIDE_LINE[0]
     out.quad((-x, y, b), (x, y, b), (x, y, a), (-x, y, a), (0.0, 1.0, 0.0), white)
 
-    # arco: meio círculo com os pés dentro das barreiras brancas dos dois lados (src/Blocks.ts)
+    # arco: meia elipse com os pés dentro das barreiras brancas dos dois lados (src/Blocks.ts)
     r0, r1, base, z = 4.6, 4.9, 0.2, (a + b) / 2
     n, w, e = 48, ARCH_DEPTH / 2, 0.07
+    flat = (ARCH_TOP - base) / r1  # achatamento
     section = [(r0, -w), (r0, w), (r1 - e, w), (r1, w - e), (r1, e - w), (r1 - e, -w)]  # (raio, z)
 
     def color(t):
@@ -301,8 +312,12 @@ def make_finish(m):
                 nr, nz = -1.0, 0.0
             start = len(out.pos)
             for t, r, zz in ((ta, ra, za), (tb, ra, za), (tb, rb, zb), (ta, rb, zb)):
-                out.pos.append((r * math.cos(t), base + r * math.sin(t), z + zz))
-                out.nor.append((nr * math.cos(t), nr * math.sin(t), nz))
+                # normal da elipse: a espessura do tubo é a mesma em toda a volta
+                nx, ny = math.cos(t) * flat, math.sin(t)
+                k = math.hypot(nx, ny)
+                nx, ny = nx / k, ny / k
+                out.pos.append((r1 * math.cos(t) + (r - r1) * nx, base + r1 * flat * math.sin(t) + (r - r1) * ny, z + zz))
+                out.nor.append((nr * nx, nr * ny, nz))
                 out.uv.append(uv)
             # sentido do triângulo conforme a normal
             p, q, s = (out.pos[start + j] for j in range(3))
@@ -352,7 +367,8 @@ PROFILE = [
 GRAY = (140, 450)
 FINISH_LINE = (3.5, 3.9)  # linha de largada na peça, logo à frente do grid (FINISH_LINE em src/Track.ts é o meio dela)
 PIT_LINE = 8.0  # quanto as linhas de entrada e saída dos boxes seguem pela pista principal
-ARCH_DEPTH = 1.4  # comprimento do arco da largada ao longo da pista
+ARCH_DEPTH = 0.7  # comprimento do arco da largada ao longo da pista (1,7 m)
+ARCH_TOP = 3.1  # altura do alto do arco (7,5 m)
 # Zebras (make_kerbs): as listras se repetem nesta ordem (branca, amarela, verde)
 KERB_COLORS = [WHITE, (208, 320), (368, 371)]
 KERB_STRIPE = 1.25  # comprimento de cada listra, medido no meio da zebra (quase: cabe um número inteiro)

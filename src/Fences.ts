@@ -4,15 +4,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { layoutRow, type Point } from './Rows';
 
-/** Escala da cerca (a mesma das arquibancadas) e comprimento do modelo fenceStraight (tools/make_fence.py). */
+/** Escala da cerca (a mesma das arquibancadas) e comprimento do modelo fenceStraight (LENGTH em tools/make_fence.py): 4,2 m entre hastes. */
 const SCALE = 0.7;
-const PANEL = 10;
+const PANEL = 2.5;
 /** Comprimento de cada painel no mapa: todos inteiros, também nas curvas. */
 const LENGTH = PANEL * SCALE;
 /** Quanto o pé da cerca entra no chão. */
-const SINK = 0.12;
+const SINK = 0.06;
 /** Painéis por malha: cada malha fora da tela não é desenhada. */
-const CHUNK = 8;
+const CHUNK = 32;
 /**
  * Cerca (fenceStraight) no chão, encostada do lado de fora de uma linha de barreiras. `line` é o
  * meio dela, em unidades do modelo, com o lado de fora à esquerda de quem a percorre; `ground` dá a
