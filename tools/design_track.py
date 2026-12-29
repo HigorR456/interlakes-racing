@@ -59,7 +59,9 @@ FINISH_AT = (240, 630)
 RAMP_UP = ((340, 105), (165, 410))
 RAMP_DOWN = ((270, 740), (630, 785))
 # Alargamento: a parte de baixo (vértices `move`) desce `dy` pixels; `radius` troca raios de curva.
-STRETCH = {'move': (2, 3, 4), 'dy': 112.6, 'radius': {4: 118}}
+# `ahead`: as duas primeiras curvas vão mais para a frente, na direção da reta da largada, para a primeira
+# continuar começando no mesmo lugar com o raio maior (a largada e os boxes não mudam).
+STRETCH = {'move': (2, 3, 4), 'dy': 112.6, 'radius': {2: 54.5, 3: 54.5, 4: 118}, 'ahead': ((2, 3), 28.5)}
 # Largada de hoje (a de cima é a dos prints anotados): mais à frente, na altura dos boxes.
 FINISH_NOW = (263, 731)
 
@@ -106,9 +108,14 @@ def solve(stretch=True):
     if stretch:
         want_r.update(STRETCH['radius'])
         v = [(x, z + STRETCH['dy'] * SCALE * (i in STRETCH['move'])) for i, (x, z) in enumerate(v)]
+        ahead, by = STRETCH['ahead']
+        k = ahead[0]
+        ux, uz = v[k][0] - v[k - 1][0], v[k][1] - v[k - 1][1]
+        by *= SCALE / math.hypot(ux, uz)
+        v = [(x + ux * by * (i in ahead), z + uz * by * (i in ahead)) for i, (x, z) in enumerate(v)]
         for i in range(n):
             j = (i + 1) % n
-            if (i in STRETCH['move']) != (j in STRETCH['move']):
+            if (i in STRETCH['move']) != (j in STRETCH['move']) or (i in ahead) != (j in ahead):
                 dx, dz = v[j][0] - v[i][0], v[j][1] - v[i][1]
                 yaw[i] = math.degrees(math.atan2(dx, dz))
                 L[i] = math.hypot(dx, dz)

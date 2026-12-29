@@ -29,12 +29,12 @@ const ROWS: StandRow[] = [
   // coberta, da parte de baixo do mapa até a largada, com a quina no canto; dois módulos com
   // escritórios em cima; e a coberta com toldo, depois da largada
   {
-    start: [84.77, 219.99],
+    start: [86.3, 226.82],
     yaw: 5.41,
     pieces: [
       { model: 'grandStandCovered', count: 3 },
       { corner: 'grandStandCoveredRound', turn: 82.83 },
-      { model: 'grandStandCovered', count: 11 },
+      { model: 'grandStandCovered', count: 12 },
       { building: [['grandStandTower', 0, 0], ['pitsOffice', STAND_TOP, 0], ['radarEquipment', STAND_TOP + OFFICE_ROOF, 0]] },
       { building: [['grandStandTower', 0, 0], ['pitsOfficeRoof', STAND_TOP, 0]] },
       { model: 'grandStandAwning', count: 8 },
