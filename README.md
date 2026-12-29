@@ -133,7 +133,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 
 A esfera do crashcat continua cuidando de colisões, rampas e gravidade; `src/Vehicle.ts` define a dirigibilidade em cima dela, a cada passo:
 
-- **Direção (modelo de bicicleta):** o giro é `velocidade / entre-eixos × tan(ângulo da roda)`. O ângulo máximo da roda cai suavemente com a velocidade, então o carro faz curvas fechadas devagar e abre em alta (`STEER_FALLOFF_SPEED`). Nos pesados cai mais cedo: acima de uns 90 km/h é preciso frear para as curvas fechadas.
+- **Direção (modelo de bicicleta):** o giro é `velocidade / entre-eixos × tan(ângulo da roda)`. O ângulo máximo da roda cai suavemente com a velocidade, então o carro faz curvas fechadas devagar e abre em alta (`STEER_FALLOFF_SPEED`). Ao segurar o botão, as rodas viram aos poucos, sempre no mesmo ângulo por segundo (`STEER_SPEED`: 2,5 s até o fim com o carro parado), e voltam rápido ao centro ao soltar (`STEER_RETURN_SPEED`). Nos pesados cai mais cedo: acima de uns 90 km/h é preciso frear para as curvas fechadas.
 - **Aderência:** a velocidade acompanha o carro na curva até o limite lateral dos pneus. No limite, a frente escorrega um pouco para fora (sai de frente, nunca de traseira) e volta sozinha.
 - **Peso:** motor forte na arrancada, que perde fôlego conforme a velocidade sobe, freio progressivo, arrasto ao soltar o acelerador e inércia de rotação.
 - **Visual:** a carroceria inclina nas curvas, agacha ao acelerar e mergulha ao frear; as rodas da frente esterçam. Nada disso afeta a física.

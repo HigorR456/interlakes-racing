@@ -7,9 +7,9 @@ import { clamp } from './MathUtils';
 import type { WallSpec } from './Physics';
 
 // Ajuste aqui a sensação da câmera.
-const DISTANCE = 2.5; // distância atrás do carro, parado
+const DISTANCE = 2.1; // distância atrás do carro, parado
 const DISTANCE_FAST = 0.5; // quanto ela recua a mais em velocidade máxima
-const HEIGHT = 1.05; // altura acima do carro
+const HEIGHT = 0.88; // altura acima do carro
 const LOOK_AHEAD = 2.2; // ponto à frente do carro para onde ela olha
 const LOOK_HEIGHT = 0.45;
 const FOV = 58; // campo de visão parado

@@ -72,9 +72,16 @@ export const VEHICLE_CONFIG = {
   STEER_FALLOFF_SPEED: 2.6,
   /** Quão íngreme é a queda: maior = vira bem até a média e fica bem mais duro em alta. */
   STEER_FALLOFF_POWER: 3,
-  /** Velocidade com que o volante vai até a posição pedida (fração do curso por segundo). */
-  STEER_SPEED: 8,
-  /** Velocidade com que o volante volta ao centro ao soltar (mais rápido que virar). */
+  /**
+   * Velocidade com que as rodas da frente viram ao segurar o botão (rad/s; menor = mais lento). É um
+   * ângulo por segundo, igual em qualquer velocidade do carro: 14°/s levam 2,5 s até os 35° com o carro
+   * parado, e menos tempo em alta, onde o ângulo máximo é menor.
+   */
+  STEER_SPEED: 14 * DEG,
+  /**
+   * Velocidade com que elas voltam ao centro, ao soltar ou ao virar para o outro lado
+   * (fração do ângulo máximo do momento, por segundo).
+   */
   STEER_RETURN_SPEED: 12,
   /** Inércia de rotação: quão rápido o giro real alcança o giro pedido pela direção (1/s). */
   YAW_RESPONSE: 14,
@@ -117,7 +124,10 @@ export const VEHICLE_CONFIG = {
   /** Suspensão: frequência da mola (rad/s; menor = mais mole) e amortecimento (1 = sem balanço). */
   SUSPENSION_FREQUENCY: 9,
   SUSPENSION_DAMPING: 0.45,
-  /** Exagero do esterçamento das rodas da frente no desenho (em alta o ângulo real é pequeno). */
+  /**
+   * Exagero do esterçamento das rodas da frente no desenho (em alta o ângulo real é pequeno). Diminui aos
+   * poucos, e o desenho só chega a MAX_VISUAL_STEER com as rodas em MAX_STEER_LOW.
+   */
   VISUAL_STEER_GAIN: 1.6,
   MAX_VISUAL_STEER: 0.6,
   /** Raio das rodas no desenho (para o giro casar com a velocidade). */
@@ -208,7 +218,7 @@ export class Vehicle {
 
   public inputX = 0;
   public inputZ = 0;
-  /** Volante suavizado (-1 a 1, positivo à direita, como inputX). */
+  /** Ângulo da direção como fração do máximo do momento (-1 a 1, positivo à direita, como inputX). */
   private _steer = 0;
   public driftIntensity = 0;
   /** O carro está na grama, fora do asfalto (definido pelo laço do jogo antes de update). */
@@ -303,17 +313,20 @@ export class Vehicle {
       this.inputZ = 1;
     }
 
-    // -- Direção: volante suavizado → ângulo da roda → giro (modelo de bicicleta) --
-    const steerRate = Math.abs(this.inputX) > Math.abs(this._steer) ? C.STEER_SPEED : C.STEER_RETURN_SPEED;
-    const steerStep = steerRate * dt;
-
-    this._steer += clamp(this.inputX - this._steer, -steerStep, steerStep);
-
+    // -- Direção: botão → ângulo da roda, aos poucos → giro (modelo de bicicleta) --
     const speedAbs = Math.abs(vLongBefore);
     const falloff = 1 / (1 + (speedAbs / C.STEER_FALLOFF_SPEED) ** C.STEER_FALLOFF_POWER);
     const maxSteer = lerp(C.MAX_STEER_HIGH, C.MAX_STEER_LOW, falloff);
 
-    this.steerAngle = -this._steer * maxSteer;
+    // O ângulo máximo cai com a velocidade: as rodas nunca ficam além dele.
+    const angle = clamp(-this.steerAngle, -maxSteer, maxSteer);
+    // Pedido para o lado oposto: primeiro volta ao centro, rápido, e só então vira para o outro lado.
+    const angleTarget = this.inputX * angle < 0 ? 0 : this.inputX * maxSteer;
+    const turning = Math.abs(angleTarget) > Math.abs(angle);
+    const steerStep = (turning ? C.STEER_SPEED : C.STEER_RETURN_SPEED * maxSteer) * dt;
+
+    this.steerAngle = -(angle + clamp(angleTarget - angle, -steerStep, steerStep));
+    this._steer = -this.steerAngle / maxSteer;
 
     // Giro pedido: v / L · tan(δ). Com v = 0 o carro não gira; de ré o sentido inverte sozinho.
     // Limitado pela aderência (a·v): em alta, os pneus não deixam girar mais do que aguentam.
@@ -580,7 +593,8 @@ export class Vehicle {
       this._wheelSpinAngle[i] = (this._wheelSpinAngle[i] + spin) % (Math.PI * 2);
     }
 
-    const steer = clamp(this.steerAngle * C.VISUAL_STEER_GAIN, -C.MAX_VISUAL_STEER, C.MAX_VISUAL_STEER);
+    const flatten = C.VISUAL_STEER_GAIN / C.MAX_VISUAL_STEER - 1 / C.MAX_STEER_LOW;
+    const steer = (this.steerAngle * C.VISUAL_STEER_GAIN) / (1 + flatten * Math.abs(this.steerAngle));
 
     if (this.wheelFL) this._applyWheelTransform(this.wheelFL, this._wheelSpinAngle[0], steer);
     if (this.wheelFR) this._applyWheelTransform(this.wheelFR, this._wheelSpinAngle[1], steer);
