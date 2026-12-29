@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import { Box3, Group, Quaternion, Vector3 } from 'three';
 import { rigidBody } from 'crashcat';
 
+import { ownContactShadow } from './CarFinish';
 import type { CarSpec } from './Cars';
 import type { ControlsState } from './Controls';
 import { clamp, lerp } from './MathUtils';
@@ -174,6 +175,8 @@ export class Vehicle {
   public wheelBL: Object3D | null = null;
   public wheelBR: Object3D | null = null;
   private _springs: Spring[] = [];
+  /** Força da sombra de contato no chão: some quando o carro sai dele. */
+  private _contact = { value: 1 };
 
   private readonly _wheelSpinAngle: number[] = [0, 0, 0, 0];
   private _bodyPitch = 0;
@@ -255,6 +258,7 @@ export class Vehicle {
     root.scale.setScalar(car.scale ?? CAR_SCALE);
     this.container.add(root);
     this._root = root;
+    this._contact = ownContactShadow(root);
 
     this.bodyNode = root.getObjectByName('body') ?? null;
 
@@ -410,6 +414,7 @@ export class Vehicle {
 
     this._updateBody(dt);
     this._updateWheels(dt);
+    this._contact.value = lerp(this._contact.value, this.grounded ? 1 : 0, smoothing(12, dt));
     // As marcas de pneu e a fumaça leem a posição das rodas logo depois deste passo.
     this.container.updateMatrixWorld(true);
 
