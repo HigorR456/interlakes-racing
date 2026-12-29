@@ -1384,30 +1384,68 @@ function nearestAxis(axis: CenterSample[], x: number, z: number): { d: number; y
   return { d: Math.sqrt(best), y };
 }
 
+/** Grama a menos disto da beira do piso da pista vai para a beira (senão sobravam triângulos finíssimos). */
+const SEAM = 0.25;
+
 /**
- * Acrescenta a `m` a parte do triângulo que fica fora do piso da pista (a mais de `half` do eixo). Os
- * pontos do corte ficam na altura da pista, para o carro passar do asfalto à grama sem degrau.
+ * Acrescenta ao piso da pista (`m`) a parte do triângulo de grama `tri` (vértices de `m`) que fica fora
+ * dele, a mais de `half` do eixo. Os pontos do corte são os próprios vértices da beira do piso (`edges`,
+ * uma fila de cada lado): asfalto e grama viram uma superfície só, sem degrau, fresta nem emenda.
  */
-function clipToDeck(m: DeckMesh, tri: [number, number, number], axis: CenterSample[], half: number): void {
+function sewToDeck(m: DeckMesh, tri: [number, number, number], edges: number[][], axis: CenterSample[], half: number): void {
   const S = GRID_SCALE;
   const p = m.positions;
   const out = tri.map((i) => nearestAxis(axis, p[3 * i] / S, p[3 * i + 2] / S).d - half);
   const poly: number[] = [];
+  /** Pontos do corte: a fila da beira e a posição nela. */
+  const cuts: { edge: number[]; at: number; k: number }[] = [];
+  const face = (a: number, b: number, c: number): void => {
+    const up = (p[3 * b + 2] - p[3 * a + 2]) * (p[3 * c] - p[3 * a]) - (p[3 * b] - p[3 * a]) * (p[3 * c + 2] - p[3 * a + 2]);
+
+    if (up > 1e-7) m.indices.push(a, b, c);
+  };
 
   for (let k = 0; k < 3; k++) {
     const n = (k + 1) % 3;
     const [i, j] = [tri[k], tri[n]];
 
-    if (out[k] >= 0) poly.push(i);
-    if (out[k] >= 0 === out[n] >= 0) continue;
-    const t = out[k] / (out[k] - out[n]);
-    const x = (p[3 * i] + (p[3 * j] - p[3 * i]) * t) / S;
-    const z = (p[3 * i + 2] + (p[3 * j + 2] - p[3 * i + 2]) * t) / S;
+    if (out[k] >= SEAM) poly.push(i);
+    if (out[k] >= SEAM === out[n] >= SEAM) continue;
+    const t = Math.max(0, Math.min(1, out[k] / (out[k] - out[n])));
+    // o de dentro pode estar um pouco para fora da beira: aí o corte é nele mesmo
+    const u = out[k] < SEAM && out[k] > 0 ? 0 : out[n] < SEAM && out[n] > 0 ? 1 : t;
+    const x = p[3 * i] + (p[3 * j] - p[3 * i]) * u;
+    const z = p[3 * i + 2] + (p[3 * j + 2] - p[3 * i + 2]) * u;
+    let best = Infinity;
+    let cut = { edge: edges[0], at: 0, k: 0 };
 
-    poly.push(p.length / 3);
-    p.push(x * S, GROUND_TOP + (nearestAxis(axis, x, z).y + terrainHeight(x, z)) * S, z * S);
+    for (const edge of edges) {
+      edge.forEach((v, at) => {
+        const d2 = (p[3 * v] - x) ** 2 + (p[3 * v + 2] - z) ** 2;
+
+        if (d2 < best) {
+          best = d2;
+          cut = { edge, at, k: poly.length };
+        }
+      });
+    }
+    cuts.push(cut);
+    poly.push(cut.edge[cut.at]);
   }
-  for (let k = 2; k < poly.length; k++) m.indices.push(poly[0], poly[k - 1], poly[k]);
+
+  // entre os dois pontos do corte entram os vértices da beira que ficam no meio do caminho
+  if (cuts.length === 2 && cuts[0].edge === cuts[1].edge) {
+    const [c0, c1] = cuts[1].k === cuts[0].k + 1 ? cuts : [cuts[1], cuts[0]];
+    const step = Math.sign(c1.at - c0.at);
+    const between: number[] = [];
+
+    for (let at = c0.at + step; step && at !== c1.at; at += step) between.push(c0.edge[at]);
+    poly.splice(c0.k + 1, 0, ...between);
+  }
+  // leque a partir de um vértice da grama, para nenhum triângulo ficar deitado na beira
+  const first = Math.max(0, poly.findIndex((v) => tri.includes(v)));
+
+  for (let k = 2; k < poly.length; k++) face(poly[first], poly[(first + k - 1) % poly.length], poly[(first + k) % poly.length]);
 }
 
 /**
@@ -1617,11 +1655,15 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
 
   // Grama elevada das áreas de escape e piso dos boxes: mais dois pisos, em malha de triângulos.
   // A grama das áreas de escape é desenhada também por baixo da beira do asfalto. No piso físico ela
-  // é recortada na beira do piso da pista: com uma malha quase encostada na outra, a esfera tocava as
+  // é costurada na beira do piso da pista: com uma malha quase encostada na outra, a esfera tocava as
   // duas ao mesmo tempo e o carro pulava ao passar rápido por ali.
   const axis = sampleCenterline(placed.filter((p) => p.ramp || p.high), 0.25);
   for (const t of [ESCAPE_TERRAIN, PIT.terrain]) {
-    const terrain: DeckMesh = { positions: [], indices: [] };
+    // a grama entra na malha da pista (o trecho elevado com as rampas é um só)
+    const sewn = t === ESCAPE_TERRAIN && decks.length > 0;
+    const terrain: DeckMesh = sewn ? decks[0] : { positions: [], indices: [] };
+    const rows = sewn ? terrain.positions.length / 3 / (ACROSS + 1) : 0;
+    const edges = [0, ACROSS].map((k) => Array.from({ length: rows }, (_, r) => r * (ACROSS + 1) + k));
     const index = new Map<string, number>();
     const height = new Map<string, number>();
 
@@ -1647,14 +1689,14 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
         const [a, b, c, d] = keys.map((k) => index.get(k)!);
 
         // face para cima
-        if (t === ESCAPE_TERRAIN) {
-          clipToDeck(terrain, [a, d, c], axis, DECK_HALF_W);
-          clipToDeck(terrain, [a, c, b], axis, DECK_HALF_W);
+        if (sewn) {
+          sewToDeck(terrain, [a, d, c], edges, axis, DECK_HALF_W);
+          sewToDeck(terrain, [a, c, b], edges, axis, DECK_HALF_W);
         } else terrain.indices.push(a, d, c, a, c, b);
       }
     }
 
-    if (terrain.indices.length) decks.push(terrain);
+    if (!sewn && terrain.indices.length) decks.push(terrain);
   }
 
   return { walls, decks };
