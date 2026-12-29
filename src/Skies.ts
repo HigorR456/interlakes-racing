@@ -47,9 +47,9 @@ export interface SkySpec {
  */
 export const SKIES: SkySpec[] = [
   { folder: 'sky_37', name: 'Sol entre nuvens', thumb: 'pz', fogColor: 0x66959e, fogNear: 30, fogFar: 130, lightColor: 0xffeab2, sunHeight: 50, sunPower: 1, sun: { face: 'pz', x: 0.775 } },
-  { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xdf9936, fogNear: 30, fogFar: 130, lightColor: 0xffbe6a, sunHeight: 17, sunPower: 1.45, sun: { face: 'nz', x: 0.67 } },
-  { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xcd7229, fogNear: 30, fogFar: 130, lightColor: 0xffe3a5, sunHeight: 21, sunPower: 1.4, sun: { face: 'nx', x: 0.68 } },
-  { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xa8665d, fogNear: 30, fogFar: 130, lightColor: 0xffae86, sunHeight: 24, sunPower: 1.35 },
+  { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xdf9936, fogNear: 30, fogFar: 130, lightColor: 0xffbe6a, sunHeight: 8, sunPower: 1.45, sun: { face: 'nz', x: 0.67 } },
+  { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xcd7229, fogNear: 30, fogFar: 130, lightColor: 0xffe3a5, sunHeight: 10, sunPower: 1.4, sun: { face: 'nx', x: 0.68 } },
+  { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xa8665d, fogNear: 30, fogFar: 130, lightColor: 0xffae86, sunHeight: 12, sunPower: 1.35 },
 ];
 
 /** Ângulo (em torno de Y, a partir de +Z) do centro de cada face. O Three.js mostra a face px em -X. */
