@@ -13,7 +13,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PMREMGenerator,
-  RedFormat,
+  RGFormat,
   Scene,
   ShaderMaterial,
   SphereGeometry,
@@ -231,13 +231,18 @@ export function reflectOnCars(renderer: WebGLRenderer, sky: CubeTexture, rotatio
 // -- Sombra de contato --
 
 const CONTACT = 'contact-shadow';
-const MAP_W = 64;
-const MAP_H = 128;
-const MARGIN = 0.32; // sobra em volta do carro, em relação à largura dele
+const MAP_W = 112;
+const MAP_H = 184;
+const MARGIN = 0.9; // sobra em volta do carro, em relação à largura dele
+const WIDE = 11; // desfoque da mancha larga, em pixels do mapa
+const WIDE_DARK = 0.75; // e o escuro dela, no céu mais fechado (`carShade`, em Skies.ts)
 const CHASSIS_DARK = 0.5; // escuro embaixo da carroceria (0 a 1)
 const TIRE_DARK = 0.6; // e onde os pneus tocam o chão
 const TOUCH = 0.05; // até que altura uma peça conta como encostada no chão, em relação à do carro
 const LIFT = 0.07; // quanto a sombra passa por cima do chão que sobe um pouco (rampas), em unidades do mundo
+
+/** Força da mancha larga em volta de todos os carros, de 0 a 1: muda com o céu. */
+export const carShade = { value: 0 };
 
 /** Desfoque de caixa, três vezes em cada eixo (quase um gaussiano). */
 function blur(map: Float32Array, radius: number): Float32Array {
@@ -318,7 +323,7 @@ function footprint(car: Object3D, box: Box3, top: number): Float32Array {
 
 function contactMaterial(map: Texture): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { map: { value: map }, strength: { value: 1 } },
+    uniforms: { map: { value: map }, strength: { value: 1 }, wide: carShade },
     vertexShader: `
       varying vec2 vUv;
       void main() {
@@ -332,9 +337,11 @@ function contactMaterial(map: Texture): ShaderMaterial {
     fragmentShader: `
       uniform sampler2D map;
       uniform float strength;
+      uniform float wide;
       varying vec2 vUv;
       void main() {
-        gl_FragColor = vec4(vec3(1.0 - texture2D(map, vUv).r * strength), 1.0);
+        vec2 dark = texture2D(map, vUv).rg * vec2(1.0, wide) * strength;
+        gl_FragColor = vec4(vec3((1.0 - dark.r) * (1.0 - dark.g)), 1.0);
       }`,
     // multiplica a cor do chão. Não é "transparente" para o Three.js: assim é desenhada antes do carro
     // (renderOrder), que cobre o que passar por cima dos pneus
@@ -365,10 +372,18 @@ function contactShadow(car: Object3D): Mesh {
     box.min.z -= margin;
     box.max.z += margin;
 
-    const chassis = blur(footprint(car, box, Infinity), 3);
+    const outline = footprint(car, box, Infinity);
+    const chassis = blur(outline, 3);
+    const wide = blur(outline, WIDE);
     const tires = blur(footprint(car, box, height * TOUCH), 1);
-    const data = Uint8Array.from(chassis, (c, i) => 255 * (1 - (1 - c * CHASSIS_DARK) * (1 - Math.min(1, tires[i] * 1.6) * TIRE_DARK)));
-    const map = new DataTexture(data, MAP_W, MAP_H, RedFormat);
+    // vermelho: contato; verde: a mancha larga
+    const data = new Uint8Array(MAP_W * MAP_H * 2);
+
+    chassis.forEach((c, i) => {
+      data[i * 2] = 255 * (1 - (1 - c * CHASSIS_DARK) * (1 - Math.min(1, tires[i] * 1.6) * TIRE_DARK));
+      data[i * 2 + 1] = 255 * wide[i] * WIDE_DARK;
+    });
+    const map = new DataTexture(data, MAP_W, MAP_H, RGFormat);
 
     map.minFilter = map.magFilter = LinearFilter;
     map.needsUpdate = true;
