@@ -19,7 +19,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   DirectionalLight,
-  HemisphereLight,
+  LightProbe,
   Mesh,
   MeshStandardMaterial,
   PCFShadowMap,
@@ -31,13 +31,14 @@ import {
 } from 'three';
 
 import { GameAudio } from './Audio';
-import { finishCar, reflectOnCars } from './CarFinish';
+import { carShade, finishCar, reflectOnCars } from './CarFinish';
 import { CarMenu } from './CarMenu';
 import { ChaseCamera } from './Camera';
 import { CARS } from './Cars';
 import { CarShadow } from './CarShadow';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
+import { fitCamera, GroundLight } from './GroundLight';
 import { Grass } from './Grass';
 import { LapTimer } from './LapTimer';
 import { GRASS_COLOR, paintLawn } from './Lawn';
@@ -95,8 +96,8 @@ dressModels(sources);
 
 const scene = new Scene();
 
-// Luz do céu e do chão. As cores das luzes vêm do céu escolhido (applySky, em Skies.ts).
-const ambient = new HemisphereLight(0xffffff, 0xffffff, SKY_INTENSITY);
+// Luz do céu e do chão, tirada da imagem do céu escolhido (applySky, em Skies.ts).
+const ambient = new LightProbe(undefined, SKY_INTENSITY);
 
 scene.add(ambient);
 
@@ -113,7 +114,7 @@ const trackCZ = (track.bounds.minZ + track.bounds.maxZ) / 2;
 
 // -- Lights --
 //
-// Um sol direcional. A luz do céu (HemisphereLight) já foi posta na cena acima.
+// Um sol direcional. A luz do céu (LightProbe) já foi posta na cena acima.
 
 const sun = new DirectionalLight(0xffffff, SUN_INTENSITY);
 
@@ -147,8 +148,10 @@ async function changeSky(sky: SkySpec): Promise<void> {
   raiseSun(sunDir, sky);
   applySky(scene, sky, texture, sunDir, sun, ambient);
   sun.intensity = SUN_INTENSITY * sky.sunPower;
-  fitShadowToBox(sun, sunDir, shadowBounds);
-  carShadow.aim();
+  fitShadowToBox(sun, sunDir, shadowBounds, sky.sunSpread);
+  carShadow.aim(sky.sunSpread);
+  groundLight.aim(sunDir, sky.sunSpread);
+  carShade.value = sky.carShade;
   reflectSky(texture, scene.backgroundRotation);
   reflectOnCars(renderer, texture, scene.backgroundRotation);
   previous.dispose();
@@ -167,43 +170,21 @@ sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 // folga pequena, para a sombra das barreiras e dos postes nascer no pé deles
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.025;
-fitShadowToBox(sun, sunDir, shadowBounds);
+fitShadowToBox(sun, sunDir, shadowBounds, SKIES[0].sunSpread);
 scene.add(sun, sun.target);
 
 /** Coloca o sol na direção dada e ajusta a câmera ortográfica da sombra para cobrir a caixa toda. */
-function fitShadowToBox(light: DirectionalLight, dir: Vector3, box: Box3): void {
-  const center = box.getCenter(new Vector3());
-  const radius = box.getSize(new Vector3()).length() / 2;
-
-  light.position.copy(center).addScaledVector(dir, radius + 10);
-  light.target.position.copy(center);
-  light.updateMatrixWorld();
-  light.target.updateMatrixWorld();
-  // de lado para o eixo da pista, e não na diagonal: a caixa enche melhor o mapa
-  light.shadow.camera.up.set(0, 0, 1);
-  light.shadow.camera.position.copy(light.position);
-  light.shadow.camera.lookAt(center);
-  light.shadow.camera.updateMatrixWorld();
-
-  // os 8 cantos da caixa, no espaço da luz
-  const inv = light.shadow.camera.matrixWorldInverse;
-  const local = new Box3();
-  const p = new Vector3();
-
-  for (let i = 0; i < 8; i++) {
-    p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z);
-    local.expandByPoint(p.applyMatrix4(inv));
-  }
-
+function fitShadowToBox(light: DirectionalLight, dir: Vector3, box: Box3, spread: number): void {
   const cam = light.shadow.camera;
 
-  cam.left = local.min.x;
-  cam.right = local.max.x;
-  cam.bottom = local.min.y;
-  cam.top = local.max.y;
-  cam.near = Math.max(0.1, -local.max.z);
-  cam.far = -local.min.z;
-  cam.updateProjectionMatrix();
+  // de lado para o eixo da pista, e não na diagonal: a caixa enche melhor o mapa
+  fitCamera(cam, dir, box, new Vector3(0, 0, 1));
+  light.position.copy(cam.position);
+  box.getCenter(light.target.position);
+  // com nuvem na frente do sol, borda mais larga; com ele baixo a sombra já é esticada, e a folga não daria conta
+  light.shadow.radius = 1 + (spread * dir.y * SHADOW_SIZE) / 8192;
+  light.updateMatrixWorld();
+  light.target.updateMatrixWorld();
 }
 
 // -- Ground plane (catches shadows) --
@@ -268,6 +249,15 @@ paintLawn(scene);
 layRubber(scene, track.path, track.roadHalfWidth, (mesh) => ['track', 'kerb'].includes((mesh.material as MeshStandardMaterial).userData.surface));
 paintSurfaces(scene);
 
+// sombras macias e oclusão do céu no chão. A baixada, o chão liso e o que é pista ou gramado contam como chão
+const groundLight = new GroundLight(renderer, scene, shadowBounds, SHADOW_SIZE, (o) => {
+  if (o.name.startsWith('track-finish')) return 'mixed';
+
+  return (o as Mesh).material === groundMaterial || /^(track|decoration-(empty|forest|plateau|.*-terrain))/.test(o.name) ? 'ground' : null;
+});
+
+groundLight.aim(sunDir, SKIES[0].sunSpread);
+
 // antes do carro entrar na cena: a grama olha a pista de cima para saber onde nascer (as copas das árvores não contam)
 const grass = new Grass(renderer, scene, track.bounds, water.mesh.position.y, (o) => o === water.mesh || o.name.startsWith('CommonTree'));
 
@@ -325,7 +315,9 @@ const vehicle = new Vehicle(carModels[0], CARS[0], physics, track.spawn, track.s
 
 scene.add(vehicle.container);
 
-const carShadow = new CarShadow(scene, sun, sunDir, vehicle.container);
+const carShadow = new CarShadow(scene, sun, sunDir, vehicle.container, SKIES[0].sunSpread);
+
+carShade.value = SKIES[0].carShade;
 
 // O som de batida toca a cada contato novo com um muro. No piso, só quando o carro volta a tocá-lo
 // depois de um pulo de verdade: a malha do piso tem um triângulo novo a cada palmo (cada um conta
@@ -443,7 +435,8 @@ carShadow.render(renderer, camera);
 // se a placa de vídeo reiniciar, os mapas desenhados uma vez só se perdem
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   reflectOnCars(renderer, scene.background as CubeTexture, scene.backgroundRotation);
-  carShadow.aim();
+  carShadow.aim(wantedSky.sunSpread);
+  groundLight.restart();
 });
 
 menu.toggle();
@@ -502,6 +495,8 @@ function frame(dt: number): void {
   carShadow.render(renderer, camera);
 }
 
+// direções da sombra macia feitas por quadro: poucas, para o jogo não engasgar enquanto ela não fica pronta
+const BAKE_STEP = 2;
 let lastTime = performance.now();
 
 renderer.setAnimationLoop((now) => {
@@ -509,9 +504,10 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - lastTime) / 1000, 1 / 30);
 
   lastTime = now;
+  groundLight.step(BAKE_STEP);
   if (menu.isOpen) menu.render(renderer, Math.max(dt, 0));
   else if (dt > 0) frame(dt);
 });
 
 // Testes automáticos (só no test.html): `__g.frame(dt)` avança o jogo um quadro, sem depender do relógio.
-if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame, water, grass };
+if (typeof __TEST__ !== 'undefined') (window as any).__g = { renderer, scene, driftMarks, particles, vehicle, controls, track, sun, camera, followCamera, physics, rigidBody, lapTimer, audio, menu, surfaceAt, frame, water, grass, groundLight };

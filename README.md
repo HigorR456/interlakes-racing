@@ -26,7 +26,7 @@ Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, colo
 O céu é um cubo de seis imagens. Para pôr um novo:
 
 1. Crie uma pasta em `assets/skyboxes/` com `px`, `nx`, `py`, `ny`, `pz` e `nz` (`.png`, `.jpg` ou `.webp`), quadradas e do mesmo tamanho, no layout de cruz padrão: `nx pz px nz` na fileira do meio, `py` acima de `pz` e `ny` abaixo.
-2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina, a cor da luz do sol (`lightColor`), a altura e a força dele (`sunHeight` e `sunPower`) e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
+2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina, a cor da luz do sol (`lightColor`), a altura e a força dele (`sunHeight` e `sunPower`), quanto a luz se espalha (`sunSpread`, em graus: perto de 1 com o sol limpo, até uns 16 com nuvem na frente), a força da mancha macia em volta do carro (`carShade`) e em que face e posição da imagem está o sol ou, se ele não aparece, a nuvem mais clara (o céu gira sozinho para esse ponto ficar do lado da luz e das sombras).
 
 Ele aparece sozinho no menu. O primeiro da lista é o céu com que o jogo começa. Trocar de céu no menu vale na hora, sem recomeçar a corrida.
 
@@ -58,6 +58,8 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Paint.ts` | Pinta a lataria e os detalhes de um carro com outra cor (`paint`, `accent` e `detail`, em `src/Cars.ts`) |
 | `src/CarFinish.ts` | Acabamento dos carros: materiais, reflexo do céu, oclusão e sombra de contato |
 | `src/CarShadow.ts` | Sombra do carro, num mapa que anda com ele, e o desenho único da sombra da pista |
+| `src/GroundLight.ts` | Sombra macia e oclusão do céu no chão, calculadas aos poucos ao carregar e ao trocar de céu |
+| `src/SkyLight.ts` | Luz ambiente tirada da imagem do céu |
 | `src/Skies.ts` | Lista dos céus (skybox), com a neblina e a posição do sol de cada um |
 | `src/CarMenu.ts` | Menu de escolha do carro e do céu (HTML, com o estilo em `shell.html`) e o botão que o abre |
 | `src/Controls.ts`, `src/TouchButtons.ts` | Teclado, controle e toque (os botões são HTML) |
@@ -172,7 +174,13 @@ As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria
 
 ## Sombras
 
-Um mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. Ele é desenhado uma vez só, ao carregar e ao trocar de céu (`_bake`, em `src/CarShadow.ts`): **um objeto novo que se mexa não terá sombra nele**. O tamanho é `SHADOW_SIZE` (4096, ou 2048 em telas de toque), que pesa na memória da placa de vídeo e não no quadro. Na sombra a luz do céu também cai um pouco (`SHADE_AMBIENT`, em `src/CarShadow.ts`): menor = sombras mais escuras. Não fazem sombra a rede das cercas (só as hastes) e os prédios de fora do mapa. O carro tem um mapa próprio, pequeno e nítido, que anda com ele. Cada céu tem a própria cor de luz (`lightColor` em `src/Skies.ts`), separada da neblina; a luz ambiente acompanha. A altura do sol também é de cada céu (`sunHeight`, em graus): 23 no de dia, a altura do sol na imagem, e de 8 a 12 nos três de pôr do sol, com sombras bem compridas; `sunPower` compensa uma parte da luz que o chão perde com o sol baixo. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
+Um mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. Ele é desenhado uma vez só, ao carregar e ao trocar de céu (`_bake`, em `src/CarShadow.ts`): **um objeto novo que se mexa não terá sombra nele**. O tamanho é `SHADOW_SIZE` (4096, ou 2048 em telas de toque), que pesa na memória da placa de vídeo e não no quadro. Na sombra a luz do céu também cai um pouco (`SHADE_AMBIENT`, em `src/CarShadow.ts`): menor = sombras mais escuras. Não fazem sombra a rede das cercas (só as hastes) e os prédios de fora do mapa. O carro tem um mapa próprio, pequeno e nítido, que anda com ele. Cada céu tem a própria cor de luz (`lightColor` em `src/Skies.ts`), separada da neblina; a luz ambiente acompanha. A altura do sol também é de cada céu (`sunHeight`, em graus): 23 no de dia, a altura do sol na imagem, 8 e 10 no Crepúsculo e no Fim de tarde, com sombras bem compridas, e 50 em Nuvens rosadas, onde a luz vem da nuvem clara no alto; `sunPower` compensa uma parte da luz que o chão perde com o sol baixo. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
+
+### Sombra macia e oclusão do céu
+
+- **No chão** (`src/GroundLight.ts`): um mapa visto de cima guarda quanto do sol e quanto do céu chega em cada ponto. Cada um é a soma da sombra do cenário em 51 direções (`SAMPLES`): em volta do sol, dentro do cone de `sunSpread`, e pelo céu todo. Por isso a borda abre com a distância e o pé de muros, árvores e arquibancadas escurece. São `BAKE_STEP` direções por quadro (`src/racing.example.ts`); até o fim, vale a sombra comum. Só conta o que é parado. `SKY_OCCLUSION` ajusta a força da oclusão.
+- **Nas outras superfícies** vale o mapa de sombra comum, com a borda mais larga nos céus nublados. No pé delas (até 0,6 unidade) a oclusão do chão continua, cada vez mais fraca.
+- **Luz ambiente** (`src/SkyLight.ts`): cada lado recebe a cor da parte do céu que vê. O chão plano recebe a mesma cor de antes; a imagem só dá a diferença entre os lados (`CONTRAST`).
 
 ## Acabamento dos carros
 
@@ -181,7 +189,7 @@ Tudo em `src/CarFinish.ts`, sem mudar a malha nem as cores:
 - **Materiais:** `FINISHES` tem a aspereza, o metal e a força do reflexo de cada material, pelo nome (`paint`, `glass`, `tire`, `rim`...). Um carro novo que use os mesmos nomes já sai com o acabamento.
 - **Reflexo:** o céu escolhido, com um chão e uma linha de árvores simples (`SURROUNDINGS`), vira um mapa de reflexo, refeito só ao trocar de céu. A pista e as barreiras não aparecem nele.
 - **Oclusão:** o escuro das caixas de roda, frestas e parte de baixo é calculado no build, por vértice (`tools/bake-ao.mjs`), e fica guardado em `node_modules/.cache/car-ao` até o modelo mudar. `AO_STRENGTH` ajusta a força.
-- **Sombra de contato:** uma mancha macia no chão, tirada do contorno de cada modelo (`CHASSIS_DARK` e `TIRE_DARK`). Some quando o carro sai do chão.
+- **Sombra de contato:** uma mancha macia no chão, tirada do contorno de cada modelo (`CHASSIS_DARK` e `TIRE_DARK`), com outra mais larga em volta, conforme o céu (`carShade`). Some quando o carro sai do chão.
 
 ## Pista
 
