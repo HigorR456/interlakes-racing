@@ -26,7 +26,7 @@ Os carros ficam na lista `CARS`, em `src/Cars.ts`. Para pôr um carro novo, colo
 O céu é um cubo de seis imagens. Para pôr um novo:
 
 1. Crie uma pasta em `assets/skyboxes/` com `px`, `nx`, `py`, `ny`, `pz` e `nz` (`.png`, `.jpg` ou `.webp`), quadradas e do mesmo tamanho, no layout de cruz padrão: `nx pz px nz` na fileira do meio, `py` acima de `pz` e `ny` abaixo.
-2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina, a cor da luz do sol (`lightColor`) e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
+2. Acrescente uma entrada em `SKIES`, em `src/Skies.ts`: a pasta, o nome e a miniatura do menu, a cor e a distância da neblina, a cor da luz do sol (`lightColor`), a altura e a força dele (`sunHeight` e `sunPower`) e, se houver sol na imagem, em que face e posição ele está (o céu gira sozinho para o sol ficar do lado da luz e das sombras).
 
 Ele aparece sozinho no menu. O primeiro da lista é o céu com que o jogo começa. Trocar de céu no menu vale na hora, sem recomeçar a corrida.
 
@@ -172,7 +172,7 @@ As cores são materiais lisos, sem textura, em `MATERIALS`: `paint` é a lataria
 
 ## Sombras
 
-Um mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. Ele é desenhado uma vez só, ao carregar (`bake`, em `src/CarShadow.ts`): **um objeto novo que se mexa não terá sombra nele**. O tamanho é `SHADOW_SIZE` (4096, ou 2048 em telas de toque), que pesa na memória da placa de vídeo e não no quadro. Na sombra a luz do céu também cai um pouco (`SHADE_AMBIENT`, em `src/CarShadow.ts`): menor = sombras mais escuras. Não fazem sombra a rede das cercas (só as hastes) e os prédios de fora do mapa. O carro tem um mapa próprio, pequeno e nítido, que anda com ele. Cada céu tem a própria cor de luz (`lightColor` em `src/Skies.ts`), separada da neblina; a luz ambiente acompanha e o brilho é igual em todos. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
+Um mapa de sombra fixo cobre a pista toda (`fitShadowToBox` em `src/racing.example.ts`), então a sombra não pisca nem se move com a câmera. Ele é desenhado uma vez só, ao carregar e ao trocar de céu (`_bake`, em `src/CarShadow.ts`): **um objeto novo que se mexa não terá sombra nele**. O tamanho é `SHADOW_SIZE` (4096, ou 2048 em telas de toque), que pesa na memória da placa de vídeo e não no quadro. Na sombra a luz do céu também cai um pouco (`SHADE_AMBIENT`, em `src/CarShadow.ts`): menor = sombras mais escuras. Não fazem sombra a rede das cercas (só as hastes) e os prédios de fora do mapa. O carro tem um mapa próprio, pequeno e nítido, que anda com ele. Cada céu tem a própria cor de luz (`lightColor` em `src/Skies.ts`), separada da neblina; a luz ambiente acompanha. A altura do sol também é de cada céu (`sunHeight`, em graus): 50 no de dia e de 17 a 24 nos três de pôr do sol, com sombras compridas; `sunPower` compensa uma parte da luz que o chão perde com o sol baixo. As intensidades do céu e do sol (`SKY_INTENSITY`, `SUN_INTENSITY`) foram ajustadas para o visual ficar igual ao da versão PixiJS.
 
 ## Acabamento dos carros
 

@@ -47,7 +47,7 @@ import { SmokeTrails } from './Particles';
 import { PhysicsWorld } from './Physics';
 import { layRubber } from './Rubber';
 import type { SkySpec } from './Skies';
-import { applySky, loadSky, SKIES } from './Skies';
+import { applySky, loadSky, raiseSun, SKIES } from './Skies';
 import { Speedometer } from './Speedometer';
 import { dressModels, paintSurfaces, reflectSky } from './Surfaces';
 import { TouchButtons } from './TouchButtons';
@@ -119,10 +119,13 @@ const sun = new DirectionalLight(0xffffff, SUN_INTENSITY);
 
 // SOMBRA SIMPLES: um único mapa fixo sobre a pista inteira. Não segue a câmera, então não há
 // grade de sombras se movendo nem divisão entre cascatas, e nada pisca. O carro tem o dele (CarShadow.ts).
-const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
+// Direção do sol: o lado é sempre este, a altura é a de cada céu (sunHeight, em Skies.ts).
+const sunDir = new Vector3(11.4, 15, -5.3);
 
 // Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
-applySky(scene, SKIES[0], skyTexture, SUN_DIR, sun, ambient);
+raiseSun(sunDir, SKIES[0]);
+applySky(scene, SKIES[0], skyTexture, sunDir, sun, ambient);
+sun.intensity = SUN_INTENSITY * SKIES[0].sunPower;
 reflectSky(skyTexture, scene.backgroundRotation);
 reflectOnCars(renderer, skyTexture, scene.backgroundRotation);
 
@@ -141,7 +144,11 @@ async function changeSky(sky: SkySpec): Promise<void> {
 
   const previous = scene.background as CubeTexture;
 
-  applySky(scene, sky, texture, SUN_DIR, sun, ambient);
+  raiseSun(sunDir, sky);
+  applySky(scene, sky, texture, sunDir, sun, ambient);
+  sun.intensity = SUN_INTENSITY * sky.sunPower;
+  fitShadowToBox(sun, sunDir, shadowBounds);
+  carShadow.aim();
   reflectSky(texture, scene.backgroundRotation);
   reflectOnCars(renderer, texture, scene.backgroundRotation);
   previous.dispose();
@@ -160,7 +167,7 @@ sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
 // folga pequena, para a sombra das barreiras e dos postes nascer no pé deles
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.025;
-fitShadowToBox(sun, SUN_DIR, shadowBounds);
+fitShadowToBox(sun, sunDir, shadowBounds);
 scene.add(sun, sun.target);
 
 /** Coloca o sol na direção dada e ajusta a câmera ortográfica da sombra para cobrir a caixa toda. */
@@ -318,7 +325,7 @@ const vehicle = new Vehicle(carModels[0], CARS[0], physics, track.spawn, track.s
 
 scene.add(vehicle.container);
 
-const carShadow = new CarShadow(scene, sun, SUN_DIR, vehicle.container);
+const carShadow = new CarShadow(scene, sun, sunDir, vehicle.container);
 
 // O som de batida toca a cada contato novo com um muro. No piso, só quando o carro volta a tocá-lo
 // depois de um pulo de verdade: a malha do piso tem um triângulo novo a cada palmo (cada um conta
@@ -431,13 +438,12 @@ menu.onStart = (car) => {
 followCamera.update(1 / 60, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);
 grass.update(0, camera);
 carShadow.update();
-carShadow.bake(renderer, camera);
-renderer.render(scene, camera);
+carShadow.render(renderer, camera);
 
 // se a placa de vídeo reiniciar, os mapas desenhados uma vez só se perdem
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   reflectOnCars(renderer, scene.background as CubeTexture, scene.backgroundRotation);
-  carShadow.bake(renderer, camera);
+  carShadow.aim();
 });
 
 menu.toggle();
@@ -493,7 +499,7 @@ function frame(dt: number): void {
   lapTimer.update(dt, vehicle.container.position, hasInput);
   speedometer.update(vehicle);
 
-  renderer.render(scene, camera);
+  carShadow.render(renderer, camera);
 }
 
 let lastTime = performance.now();

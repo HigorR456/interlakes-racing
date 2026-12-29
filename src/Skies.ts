@@ -27,6 +27,13 @@ export interface SkySpec {
   /** Cor da luz do sol. A luz ambiente acompanha; o brilho é o mesmo em todos os céus. */
   lightColor: number;
   /**
+   * Altura do sol acima do horizonte, em graus: quanto mais baixo, mais compridas as sombras. Nos céus de pôr
+   * do sol fica acima do que a imagem mostra (rente ao horizonte), senão a sombra cobriria a pista toda.
+   */
+  sunHeight: number;
+  /** Força do sol, em relação à de `SUN_INTENSITY`. Baixo, ele ilumina menos o chão: isto compensa uma parte. */
+  sunPower: number;
+  /**
    * Onde está o sol na imagem: a face lateral e a posição horizontal nela (0 = borda esquerda,
    * 1 = direita). O céu gira para esse ponto ficar do lado de onde vem a luz (e as sombras) do jogo.
    * Sem sol visível, deixe de fora.
@@ -39,10 +46,10 @@ export interface SkySpec {
  * pasta com as seis imagens e acrescente uma entrada aqui.
  */
 export const SKIES: SkySpec[] = [
-  { folder: 'sky_37', name: 'Sol entre nuvens', thumb: 'pz', fogColor: 0x66959e, fogNear: 30, fogFar: 130, lightColor: 0xffeab2, sun: { face: 'pz', x: 0.775 } },
-  { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xdf9936, fogNear: 30, fogFar: 130, lightColor: 0xffbe6a, sun: { face: 'nz', x: 0.67 } },
-  { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xcd7229, fogNear: 30, fogFar: 130, lightColor: 0xffe3a5, sun: { face: 'nx', x: 0.68 } },
-  { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xa8665d, fogNear: 30, fogFar: 130, lightColor: 0xffae86 },
+  { folder: 'sky_37', name: 'Sol entre nuvens', thumb: 'pz', fogColor: 0x66959e, fogNear: 30, fogFar: 130, lightColor: 0xffeab2, sunHeight: 50, sunPower: 1, sun: { face: 'pz', x: 0.775 } },
+  { folder: 'sky_112', name: 'Crepúsculo', thumb: 'nz', fogColor: 0xdf9936, fogNear: 30, fogFar: 130, lightColor: 0xffbe6a, sunHeight: 17, sunPower: 1.45, sun: { face: 'nz', x: 0.67 } },
+  { folder: 'sky_122', name: 'Fim de tarde', thumb: 'nx', fogColor: 0xcd7229, fogNear: 30, fogFar: 130, lightColor: 0xffe3a5, sunHeight: 21, sunPower: 1.4, sun: { face: 'nx', x: 0.68 } },
+  { folder: 'sky_125', name: 'Nuvens rosadas', thumb: 'pz', fogColor: 0xa8665d, fogNear: 30, fogFar: 130, lightColor: 0xffae86, sunHeight: 24, sunPower: 1.35 },
 ];
 
 /** Ângulo (em torno de Y, a partir de +Z) do centro de cada face. O Three.js mostra a face px em -X. */
@@ -58,6 +65,14 @@ const luminance = (c: Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c
 function tint(light: Color, base: Color, target: Color, amount: number): void {
   light.copy(target).multiplyScalar(luminance(base) / luminance(target));
   light.lerpColors(base, light, amount);
+}
+
+/** Vira `dir` para a altura do sol do céu, sem mudar o lado de onde ele vem. */
+export function raiseSun(dir: Vector3, sky: SkySpec): void {
+  const height = (sky.sunHeight * Math.PI) / 180;
+  const flat = Math.cos(height) / Math.hypot(dir.x, dir.z);
+
+  dir.set(dir.x * flat, Math.sin(height), dir.z * flat);
 }
 
 /** Põe o céu e a neblina dele na cena, com o sol da imagem do lado de `sunDir`, e tinge as luzes. */

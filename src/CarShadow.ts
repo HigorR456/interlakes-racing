@@ -42,7 +42,7 @@ ${match}`,
 
 /**
  * Sombra do carro: um mapa pequeno e nítido que anda com ele, separado do mapa fixo da pista. Como nada
- * mais se mexe, o da pista é desenhado uma vez só (`bake`), e a cada quadro só o carro é redesenhado.
+ * mais se mexe, o da pista é desenhado uma vez só por céu (`_bake`), e a cada quadro só o carro é redesenhado.
  */
 export class CarShadow {
   private readonly _light = new Light(0xffffff, 0);
@@ -50,6 +50,8 @@ export class CarShadow {
   private readonly _up = new Vector3();
   private readonly _at = new Vector3();
   private _scenery: Object3D[] = [];
+  /** A sombra da pista precisa ser desenhada de novo. */
+  private _stale = true;
 
   /** `sun` já deve estar na cena, com a sombra ajustada à pista; `dir` aponta para ele. */
   constructor(
@@ -71,13 +73,25 @@ export class CarShadow {
     cam.near = 0.5;
     cam.far = BACK + REACH;
     cam.updateProjectionMatrix();
-    // os mesmos eixos que a câmera da sombra usa
-    new Matrix4().lookAt(_dir, new Vector3(), cam.up).extractBasis(this._right, this._up, new Vector3());
     _scene.add(this._light, target);
+    this.aim();
+  }
+
+  /** Chame quando o sol mudar de lugar: refaz a sombra da pista no próximo quadro. */
+  public aim(): void {
+    // os mesmos eixos que a câmera da sombra usa
+    new Matrix4().lookAt(this._dir, new Vector3(), this._light.shadow.camera.up).extractBasis(this._right, this._up, new Vector3());
+    this._stale = true;
+  }
+
+  /** Desenha a cena, refazendo antes a sombra da pista se for preciso. */
+  public render(renderer: WebGLRenderer, camera: PerspectiveCamera): void {
+    if (this._stale) this._bake(renderer, camera);
+    renderer.render(this._scene, camera);
   }
 
   /** Desenha de uma vez a sombra de tudo que é parado. Daí em diante, só o carro faz sombra nova. */
-  public bake(renderer: WebGLRenderer, camera: PerspectiveCamera): void {
+  private _bake(renderer: WebGLRenderer, camera: PerspectiveCamera): void {
     if (this._scenery.length === 0) {
       const moving = new Set<Object3D>();
 
@@ -94,6 +108,7 @@ export class CarShadow {
     renderer.render(this._scene, camera);
     this._car.visible = true;
     for (const o of this._scenery) o.castShadow = false;
+    this._stale = false;
   }
 
   /** Leva o mapa até o carro, em passos de um pixel dele, para a borda da sombra não tremer. */
