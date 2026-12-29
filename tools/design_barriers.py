@@ -81,6 +81,7 @@ SKETCHES = [
 # Zebras: print com riscos vermelhos ao lado da pista (só dizem o lado, o começo e o fim de cada uma)
 KERB_SKETCH = 'tools/kerb_sketch.webp'
 KERB_EDGE = 4.5  # beira do asfalto (onde começava o muro da pista)
+GRASS_FLAT = 5.5  # até esta distância do eixo a grama ao lado da rampa fica na altura da pista
 KERB_W = 0.6  # largura da zebra, para fora da beira do asfalto
 KERB_LAWN = 0.6  # faixa de grama ao lado dela
 KERB_GAP = 0.45  # folga entre essa faixa e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
@@ -1384,6 +1385,13 @@ def main():
         d2 = (cx_[:, None] - E[None, :, 0]) ** 2 + (cz_[:, None] - E[None, :, 1]) ** 2
         w = 1.0 / np.maximum(d2, 0.25) ** 1.5
         hgt[sel] = (w @ E[:, 2]) / w.sum(1)
+    deck = np.array([s[5] for s in samples])[near_k]
+    # Junto da pista a grama sai da altura do asfalto (e da zebra) e só se afasta dela aos poucos. Sem isto,
+    # onde outro trecho mais alto da rampa passa perto, ela ficava acima da zebra e o carro pulava ali.
+    t_ = np.maximum(dist - GRASS_FLAT, 0.0)
+    tol = 0.06 * t_ + 0.05 * t_ * t_
+    by_ramp = (hgt > 0) & (deck > 0)
+    hgt = np.where(by_ramp, np.clip(hgt, deck - tol, deck + tol), hgt)
     hgt[hgt < 0.01] = 0.0
     # nós da malha: área de escape elevada, mais uma volta em torno dela (sob a pista um pouco abaixo
     # do piso; sob a barreira, no chão)
@@ -1398,7 +1406,6 @@ def main():
     ring[1:, :-1] |= raised_esc[:-1, 1:]
     ring[:-1, 1:] |= raised_esc[1:, :-1]
     ring &= ~raised_esc
-    deck = np.array([s[5] for s in samples])[near_k]
     # sob a beira da pista a grama entra por baixo do asfalto (uns 1,5 de largura), para a borda
     # em degraus da grade ficar escondida e não sobrar fresta entre a zebra e a grama
     near_esc = grow(raised_esc, 5)

@@ -1367,6 +1367,49 @@ function yawQuat(yaw: number): [number, number, number, number] {
   return [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
 }
 
+/** Ponto do eixo mais perto de (x, z), em unidades do modelo: a distância até ele e a altura da pista ali. */
+function nearestAxis(axis: CenterSample[], x: number, z: number): { d: number; y: number } {
+  let best = Infinity;
+  let y = 0;
+
+  for (const s of axis) {
+    const d2 = (s.x - x) ** 2 + (s.z - z) ** 2;
+
+    if (d2 < best) {
+      best = d2;
+      y = s.y;
+    }
+  }
+
+  return { d: Math.sqrt(best), y };
+}
+
+/**
+ * Acrescenta a `m` a parte do triângulo que fica fora do piso da pista (a mais de `half` do eixo). Os
+ * pontos do corte ficam na altura da pista, para o carro passar do asfalto à grama sem degrau.
+ */
+function clipToDeck(m: DeckMesh, tri: [number, number, number], axis: CenterSample[], half: number): void {
+  const S = GRID_SCALE;
+  const p = m.positions;
+  const out = tri.map((i) => nearestAxis(axis, p[3 * i] / S, p[3 * i + 2] / S).d - half);
+  const poly: number[] = [];
+
+  for (let k = 0; k < 3; k++) {
+    const n = (k + 1) % 3;
+    const [i, j] = [tri[k], tri[n]];
+
+    if (out[k] >= 0) poly.push(i);
+    if (out[k] >= 0 === out[n] >= 0) continue;
+    const t = out[k] / (out[k] - out[n]);
+    const x = (p[3 * i] + (p[3 * j] - p[3 * i]) * t) / S;
+    const z = (p[3 * i + 2] + (p[3 * j + 2] - p[3 * i + 2]) * t) / S;
+
+    poly.push(p.length / 3);
+    p.push(x * S, GROUND_TOP + (nearestAxis(axis, x, z).y + terrainHeight(x, z)) * S, z * S);
+  }
+  for (let k = 2; k < poly.length; k++) m.indices.push(poly[0], poly[k - 1], poly[k]);
+}
+
 /**
  * Colisões geradas a partir das peças posicionadas:
  *   muros  caixas dos dois lados de cada peça (nas curvas, uma caixa por trecho de arco);
@@ -1572,7 +1615,11 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
     }
   }
 
-  // Grama elevada das áreas de escape e piso dos boxes: mais dois pisos, em malha de triângulos
+  // Grama elevada das áreas de escape e piso dos boxes: mais dois pisos, em malha de triângulos.
+  // A grama das áreas de escape é desenhada também por baixo da beira do asfalto. No piso físico ela
+  // é recortada na beira do piso da pista: com uma malha quase encostada na outra, a esfera tocava as
+  // duas ao mesmo tempo e o carro pulava ao passar rápido por ali.
+  const axis = sampleCenterline(placed.filter((p) => p.ramp || p.high), 0.25);
   for (const t of [ESCAPE_TERRAIN, PIT.terrain]) {
     const terrain: DeckMesh = { positions: [], indices: [] };
     const index = new Map<string, number>();
@@ -1600,7 +1647,10 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
         const [a, b, c, d] = keys.map((k) => index.get(k)!);
 
         // face para cima
-        terrain.indices.push(a, d, c, a, c, b);
+        if (t === ESCAPE_TERRAIN) {
+          clipToDeck(terrain, [a, d, c], axis, DECK_HALF_W);
+          clipToDeck(terrain, [a, c, b], axis, DECK_HALF_W);
+        } else terrain.indices.push(a, d, c, a, c, b);
       }
     }
 
