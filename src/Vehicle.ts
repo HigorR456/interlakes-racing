@@ -74,10 +74,10 @@ export const VEHICLE_CONFIG = {
   STEER_FALLOFF_POWER: 3,
   /**
    * Velocidade com que as rodas da frente viram ao segurar o botão (rad/s; menor = mais lento). É um
-   * ângulo por segundo, igual em qualquer velocidade do carro: 17,5°/s levam 2 s até os 35° com o carro
+   * ângulo por segundo, igual em qualquer velocidade do carro: 14°/s levam 2,5 s até os 35° com o carro
    * parado, e menos tempo em alta, onde o ângulo máximo é menor.
    */
-  STEER_SPEED: 17.5 * DEG,
+  STEER_SPEED: 14 * DEG,
   /**
    * Velocidade com que elas voltam ao centro, ao soltar ou ao virar para o outro lado
    * (fração do ângulo máximo do momento, por segundo).
