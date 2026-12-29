@@ -31,9 +31,11 @@ import {
 } from 'three';
 
 import { GameAudio } from './Audio';
+import { finishCar, reflectOnCars } from './CarFinish';
 import { CarMenu } from './CarMenu';
 import { ChaseCamera } from './Camera';
 import { CARS } from './Cars';
+import { CarShadow } from './CarShadow';
 import { Controls } from './Controls';
 import { DriftMarks } from './DriftMarks';
 import { Grass } from './Grass';
@@ -116,12 +118,13 @@ const trackCZ = (track.bounds.minZ + track.bounds.maxZ) / 2;
 const sun = new DirectionalLight(0xffffff, SUN_INTENSITY);
 
 // SOMBRA SIMPLES: um único mapa fixo sobre a pista inteira. Não segue a câmera, então não há
-// grade de sombras se movendo nem divisão entre cascatas, e nada pisca.
+// grade de sombras se movendo nem divisão entre cascatas, e nada pisca. O carro tem o dele (CarShadow.ts).
 const SUN_DIR = new Vector3(11.4, 15, -5.3).normalize();
 
 // Céu e neblina (ver Skies.ts), com o sol da imagem do mesmo lado que a luz.
 applySky(scene, SKIES[0], skyTexture, SUN_DIR, sun, ambient);
 reflectSky(skyTexture, scene.backgroundRotation);
+reflectOnCars(renderer, skyTexture, scene.backgroundRotation);
 
 let wantedSky = SKIES[0];
 
@@ -140,18 +143,23 @@ async function changeSky(sky: SkySpec): Promise<void> {
 
   applySky(scene, sky, texture, SUN_DIR, sun, ambient);
   reflectSky(texture, scene.backgroundRotation);
+  reflectOnCars(renderer, texture, scene.backgroundRotation);
   previous.dispose();
 }
 
 const shadowBounds = new Box3().setFromCenterAndSize(
-  new Vector3(trackCX, 4, trackCZ),
-  new Vector3(trackW + 10, 30, trackD + 10),
+  new Vector3(trackCX, 3, trackCZ),
+  new Vector3(trackW + 10, 14, trackD + 10),
 );
 
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.05;
+// desenhado uma vez só (CarShadow.ts), o tamanho pesa na memória e não no quadro: no celular fica menor
+const SHADOW_SIZE = window.matchMedia('(pointer: coarse)').matches ? 2048 : 4096;
+
+sun.shadow.mapSize.set(SHADOW_SIZE, SHADOW_SIZE);
+// folga pequena, para a sombra das barreiras e dos postes nascer no pé deles
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.025;
 fitShadowToBox(sun, SUN_DIR, shadowBounds);
 scene.add(sun, sun.target);
 
@@ -164,6 +172,8 @@ function fitShadowToBox(light: DirectionalLight, dir: Vector3, box: Box3): void 
   light.target.position.copy(center);
   light.updateMatrixWorld();
   light.target.updateMatrixWorld();
+  // de lado para o eixo da pista, e não na diagonal: a caixa enche melhor o mapa
+  light.shadow.camera.up.set(0, 0, 1);
   light.shadow.camera.position.copy(light.position);
   light.shadow.camera.lookAt(center);
   light.shadow.camera.updateMatrixWorld();
@@ -302,11 +312,13 @@ window.addEventListener('pointerdown', unlockAudio);
 
 // -- Vehicle --
 
-// um modelo por carro da lista: os que têm cor própria são cópias pintadas
-const carModels = CARS.map((car) => (car.paint || car.accent || car.detail ? paintCar(sources[car.model], car) : sources[car.model]));
+// um modelo por carro da lista, com o acabamento da lataria; os que têm cor própria são cópias pintadas
+const carModels = CARS.map((car) => finishCar(car.paint || car.accent || car.detail ? paintCar(sources[car.model], car) : sources[car.model]));
 const vehicle = new Vehicle(carModels[0], CARS[0], physics, track.spawn, track.spawnYaw);
 
 scene.add(vehicle.container);
+
+const carShadow = new CarShadow(scene, sun, SUN_DIR, vehicle.container);
 
 // O som de batida toca a cada contato novo com um muro. No piso, só quando o carro volta a tocá-lo
 // depois de um pulo de verdade: a malha do piso tem um triângulo novo a cada palmo (cada um conta
@@ -418,7 +430,15 @@ menu.onStart = (car) => {
 // Desenha a pista uma vez antes do menu, para o START não engasgar preparando as peças na placa de vídeo.
 followCamera.update(1 / 60, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);
 grass.update(0, camera);
+carShadow.update();
+carShadow.bake(renderer, camera);
 renderer.render(scene, camera);
+
+// se a placa de vídeo reiniciar, os mapas desenhados uma vez só se perdem
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  reflectOnCars(renderer, scene.background as CubeTexture, scene.backgroundRotation);
+  carShadow.bake(renderer, camera);
+});
 
 menu.toggle();
 document.getElementById('loading')?.remove();
@@ -459,6 +479,7 @@ function frame(dt: number): void {
 
   followCamera.update(dt, vehicle.container.position, vehicle.yaw, vehicle.modelVelocity);
 
+  carShadow.update();
   driftMarks.update(dt, vehicle);
   particles.update(dt, vehicle);
   water.update(dt);

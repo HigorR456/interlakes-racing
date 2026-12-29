@@ -1,5 +1,6 @@
 import {build} from 'esbuild';import fs from 'fs';
 import {MeshoptSimplifier} from 'three/addons/libs/meshopt_simplifier.module.js';
+import {bakeAO} from './tools/bake-ao.mjs';
 const D='./assets/';const T={glb:'model/gltf-binary',png:'image/png',jpg:'image/jpeg',webp:'image/webp',ogg:'audio/ogg'};
 const png0=fs.readFileSync(D+'textures/colormap.png');
 const pngT=fs.readFileSync(D+'textures/colormap-track.png'); // cores da pista e da zebra, só nas peças track-*
@@ -55,7 +56,7 @@ for(const s of fs.readdirSync(SKY,{withFileTypes:true}).filter(e=>e.isDirectory(
 // Carros que não estão na lista de src/Cars.ts ficam guardados em assets/, sem ir para a página.
 const CARS=fs.readFileSync('src/Cars.ts','utf8');const unused=(p,f)=>p.startsWith(D+'models/vehicles/')&&!CARS.includes(`model: '${f.slice(0,-4)}'`);
 for(const p of walk(D)){if(p.startsWith(SKY))continue;const f=p.split('/').pop(),e=f.split('.').pop();if(!T[e]||unused(p,f))continue;if(A[f])throw new Error('nome repetido em assets/: '+f);
- if(p.startsWith(D+'textures/')&&f!=='smoke.png'&&f!=='wall-logo.webp')continue;let b=fs.readFileSync(p);if(e==='glb')b=f.startsWith('CommonTree_')?thinWood(b):embed(b,palette(p,f));A[f]={t:T[e],d:b.toString('base64')};}
+ if(p.startsWith(D+'textures/')&&f!=='smoke.png'&&f!=='wall-logo.webp')continue;let b=fs.readFileSync(p);if(e==='glb'){b=f.startsWith('CommonTree_')?thinWood(b):embed(b,palette(p,f));if(p.startsWith(D+'models/vehicles/'))b=bakeAO(b);}A[f]={t:T[e],d:b.toString('base64')};}
 for(const test of [true,false]){
 const r=await build({entryPoints:['src/racing.example.ts'],bundle:true,minify:!process.env.NM,format:'esm',target:'es2022',write:false,charset:'utf8',define:test?{__TEST__:'true'}:{},
  plugins:[{name:'a',setup(b){b.onResolve({filter:/^virtual:assets$/},()=>({path:'a',namespace:'v'}));b.onLoad({filter:/.*/,namespace:'v'},()=>({contents:JSON.stringify(A),loader:'json'}))}}]});
