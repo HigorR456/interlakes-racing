@@ -72,9 +72,12 @@ export const VEHICLE_CONFIG = {
   STEER_FALLOFF_SPEED: 2.6,
   /** Quão íngreme é a queda: maior = vira bem até a média e fica bem mais duro em alta. */
   STEER_FALLOFF_POWER: 3,
-  /** Velocidade com que o volante vai até a posição pedida (fração do curso por segundo). */
-  STEER_SPEED: 8,
-  /** Velocidade com que o volante volta ao centro ao soltar (mais rápido que virar). */
+  /**
+   * Velocidade com que o volante vira ao segurar o botão (fração do curso por segundo; menor = mais lento).
+   * Com 3 ele leva 0,33 s do centro até o fim: um toque curto corrige pouco, segurar vira tudo.
+   */
+  STEER_SPEED: 3,
+  /** Velocidade com que o volante volta ao centro, ao soltar ou ao virar para o outro lado. */
   STEER_RETURN_SPEED: 12,
   /** Inércia de rotação: quão rápido o giro real alcança o giro pedido pela direção (1/s). */
   YAW_RESPONSE: 14,
@@ -304,10 +307,12 @@ export class Vehicle {
     }
 
     // -- Direção: volante suavizado → ângulo da roda → giro (modelo de bicicleta) --
-    const steerRate = Math.abs(this.inputX) > Math.abs(this._steer) ? C.STEER_SPEED : C.STEER_RETURN_SPEED;
+    // Pedido para o lado oposto: primeiro volta ao centro, rápido, e só então vira para o outro lado.
+    const steerTarget = this.inputX * this._steer < 0 ? 0 : this.inputX;
+    const steerRate = Math.abs(steerTarget) > Math.abs(this._steer) ? C.STEER_SPEED : C.STEER_RETURN_SPEED;
     const steerStep = steerRate * dt;
 
-    this._steer += clamp(this.inputX - this._steer, -steerStep, steerStep);
+    this._steer += clamp(steerTarget - this._steer, -steerStep, steerStep);
 
     const speedAbs = Math.abs(vLongBefore);
     const falloff = 1 / (1 + (speedAbs / C.STEER_FALLOFF_SPEED) ** C.STEER_FALLOFF_POWER);
