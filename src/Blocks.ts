@@ -57,6 +57,8 @@ export interface BlockRow {
   fill?: Point[];
   /** Lado de fora em cada ponto: 1 esquerda, -1 direita, 0 os dois lados são pista (a fileira fica no meio). */
   side: (p: Point) => number;
+  /** Meio da barreira como foi desenhada (posto por quem a desenha), para a colisão. */
+  drawn?: Point[];
 }
 
 /** Uma borda da base de concreto numa emenda. */
@@ -194,12 +196,15 @@ export function buildBlocks(sources: Record<string, Object3D>, rows: BlockRow[],
   // já ficam na altura do chão: o relevo não as entorta
   group.userData.noTerrain = true;
 
-  rows.forEach(({ colors, line, height, grass, lip, side, fill }, r) => {
+  rows.forEach((row, r) => {
+    const { colors, line, height, grass, lip, side, fill } = row;
     const ends = layoutRow(line, {
       offset: (p) => blockOffset(side(p)),
       side,
       lengths: [WALL * SCALE, BLOCK * SCALE],
     });
+
+    row.drawn = ends;
     let geos: BufferGeometry[] = [];
     const base = concreteBase(ends, side, height, grass, lip ? BASE_LIP : 0, ground);
 

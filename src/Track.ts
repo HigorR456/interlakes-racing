@@ -7,7 +7,8 @@ import blockData from './blocks.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
 import { buildFence } from './Fences';
-import { buildGuardrails } from './Guardrails';
+import type { Barrier } from './Barriers';
+import { buildGuardrails, RAIL_HALF } from './Guardrails';
 import { type BarrierTop, buildProps, propBlocksTree } from './Props';
 import scenery from './scenery.json';
 import { buildStands } from './Stands';
@@ -528,7 +529,12 @@ export interface DeckMesh {
 }
 
 export interface BuiltTrack {
+  /** Caixas no lugar de todos os muros, para a câmera não os atravessar. */
   walls: WallSpec[];
+  /** Paredes e colunas dos boxes. */
+  solids: WallSpec[];
+  /** Barreiras e guardrails como são desenhados (mundo): é neles que o carro bate. */
+  barriers: Barrier[];
   /** Piso físico contínuo de cada trecho elevado, rampas incluídas (malha de triângulos, em coordenadas do mundo). */
   decks: DeckMesh[];
   /** Onde o carro nasce: logo depois da linha de largada. */
@@ -609,6 +615,7 @@ function distToLine(x: number, z: number, line: [number, number][]): number {
 
 /** Distância do eixo da pista até o meio do muro dela (unidades do modelo). */
 const WALL_CENTER = 4.75;
+const WALL_HALF = 0.25;
 /** Onde a cerca termina, no alto do mapa (x). */
 const FENCE_END_X = 98;
 
@@ -879,6 +886,41 @@ function blockRows(placed: PlacedPiece[]): { rows: BlockRow[]; hidden: HiddenWal
   return { rows, hidden };
 }
 
+/** Lados do muro da própria peça que uma fileira de barreiras substitui. A rampa, um modelo só, segue a primeira peça dela. */
+function replacedSides(p: PlacedPiece, placed: PlacedPiece[], hidden: HiddenWall[]): number[] {
+  const first = p.ramp ? placed.find((q) => q.ramp === p.ramp && q.rampS0 <= 0)! : p;
+  const mid = first.s0 + first.length / 2;
+
+  return hidden.filter((h) => h.from <= mid && mid <= h.to).map((h) => h.side);
+}
+
+/** Muros que vêm no modelo da própria pista e continuam desenhados: a linha do meio de cada trecho seguido (modelo). */
+function ownWalls(placed: PlacedPiece[], hidden: HiddenWall[]): Barrier['line'][] {
+  const out: Barrier['line'][] = [];
+
+  for (const side of [1, -1]) {
+    let line: Barrier['line'] | null = null;
+
+    for (const p of placed) {
+      if ((side > 0 ? p.openL : p.openR) || replacedSides(p, placed, hidden).includes(side)) {
+        line = null;
+        continue;
+      }
+      if (!line) out.push((line = []));
+      const n = p.kind === 'curve' || p.ramp ? Math.max(1, Math.ceil(p.length / 0.5)) : 1;
+
+      for (let i = line.length ? 1 : 0; i <= n; i++) {
+        const s = pointOn(p, i / n);
+        const [lx, lz] = lat(s.yaw);
+
+        line.push([s.x + side * lx * WALL_CENTER, s.z + side * lz * WALL_CENTER]);
+      }
+    }
+  }
+
+  return out;
+}
+
 /** Tira do desenho o muro de um lado da peça (como strip_walls em tools/make_assets.py); a colisão continua. */
 function hideWall(root: Object3D, p: PlacedPiece, side: number, placed: PlacedPiece[]): void {
   const WALL_IN = 4.49;
@@ -1018,9 +1060,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
   const blocks = blockRows(placed);
 
   const hideReplaced = (m: Object3D, p: PlacedPiece): void => {
-    const mid = p.s0 + p.length / 2;
-
-    for (const h of blocks.hidden) if (h.from <= mid && mid <= h.to) hideWall(m, p, h.side, placed);
+    for (const side of replacedSides(p, placed, blocks.hidden)) hideWall(m, p, side, placed);
   };
 
   for (const p of placed) {
@@ -1220,7 +1260,7 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
 
   // -- Colisões --
 
-  const { walls, decks } = buildColliders(placed);
+  const { walls, solids, decks } = buildColliders(placed);
 
   // -- Largada e checkpoints --
 
@@ -1259,7 +1299,15 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
   const cell = CELL_RAW * GRID_SCALE;
 
   return {
-    walls,
+    walls: [...walls, ...solids],
+    solids,
+    barriers: [
+      ...blocks.rows.map(({ drawn, colors }) => ({ line: drawn ?? [], half: colors === RAIL ? RAIL_HALF : BLOCK_HALF })),
+      ...ownWalls(placed, blocks.hidden).map((line) => ({ line, half: WALL_HALF })),
+    ].map(({ line, half }) => ({
+      line: line.map(([x, z]): [number, number] => [x * GRID_SCALE, z * GRID_SCALE]),
+      half: half * GRID_SCALE,
+    })),
     decks,
     spawn,
     spawnYaw: finish.yaw,
@@ -1452,13 +1500,13 @@ function sewToDeck(m: DeckMesh, tri: [number, number, number], edges: number[][]
 
 /**
  * Colisões geradas a partir das peças posicionadas:
- *   muros  caixas dos dois lados de cada peça (nas curvas, uma caixa por trecho de arco);
+ *   muros  (só para a câmera; o carro bate nas barreiras desenhadas, Barriers.ts) caixas dos dois lados de cada peça (nas curvas, uma caixa por trecho de arco);
  *          nas peças elevadas e nas rampas vão do chão até acima do muro. Os lados abertos
  *          (áreas de escape) não têm muro; as barreiras novas viram caixas por trecho reto
  *   decks  piso de cada trecho elevado, da base da rampa de subida até a base da de descida,
  *          numa malha só de triângulos: sem emendas entre os blocos, o carro não pula
  */
-function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: DeckMesh[] } {
+function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; solids: WallSpec[]; decks: DeckMesh[] } {
   const S = GRID_SCALE;
   const WALL_HALF_THICK = 0.25;
   const WALL_X = 4.75;
@@ -1469,6 +1517,7 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
   const groundY = 0.5 * S - 0.5;
 
   const walls: WallSpec[] = [];
+  const solids: WallSpec[] = [];
 
   /**
    * Muro com o pé no chão; `tall` estica até acima do elevado (ou, se for número, de tanto a mais).
@@ -1647,7 +1696,7 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
       const ox = ((x0 + x1) / 2) * scale;
       const oz = ((z0 + z1) / 2) * scale;
 
-      walls.push({
+      solids.push({
         halfExtents: [((x1 - x0) / 2) * scale * S, hBox, ((z1 - z0) / 2) * scale * S],
         position: [(at[0] + lx * ox + fx * oz) * S, groundY + height * S + hBox, (at[1] + lz * ox + fz * oz) * S],
         quaternion: yawQuat(yaw),
@@ -1701,5 +1750,5 @@ function buildColliders(placed: PlacedPiece[]): { walls: WallSpec[]; decks: Deck
     if (!sewn && terrain.indices.length) decks.push(terrain);
   }
 
-  return { walls, decks };
+  return { walls, solids, decks };
 }

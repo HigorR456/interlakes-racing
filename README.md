@@ -44,6 +44,7 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 |---|---|
 | `src/racing.example.ts` | Monta a cena, o sol e as sombras, e roda o laço do jogo (`frame`) |
 | `src/Camera.ts` | Câmera de perseguição (distância, altura, campo de visão, anti-muro). Ajuste as constantes no topo |
+| `src/Barriers.ts` | Colisão do carro com barreiras e guardrails, pelo contorno de cada modelo |
 | `src/Track.ts` | Traçado da pista (`TRACK_CELLS`), decoração e colisores das paredes |
 | `src/Terrain.ts` | Relevo do chão (a baixada dos lagos): altura em cada ponto e deformação das malhas |
 | `src/Trees.ts` | Árvores: sorteia o modelo (`CommonTree_1` a `CommonTree_5`), o giro e o tamanho de cada uma. A quantidade (com as moitas) é `TREE_DENSITY`, em `src/Track.ts` |
@@ -132,7 +133,7 @@ Organizado por recurso; o build varre as subpastas e usa só o nome do arquivo c
 
 ## Física do carro
 
-A esfera do crashcat continua cuidando de colisões, rampas e gravidade; `src/Vehicle.ts` define a dirigibilidade em cima dela, a cada passo:
+A esfera do crashcat cuida do piso, das rampas, da gravidade e das paredes dos boxes (as barreiras têm colisão própria, veja `src/Barriers.ts`); `src/Vehicle.ts` define a dirigibilidade em cima dela, a cada passo:
 
 - **Direção (modelo de bicicleta):** o giro é `velocidade / entre-eixos × tan(ângulo da roda)`. O ângulo máximo da roda cai suavemente com a velocidade, então o carro faz curvas fechadas devagar e abre em alta (`STEER_FALLOFF_SPEED`). Ao segurar o botão, as rodas viram aos poucos, sempre no mesmo ângulo por segundo (`STEER_SPEED`: 2,5 s até o fim com o carro parado), e voltam rápido ao centro ao soltar (`STEER_RETURN_SPEED`). Nos pesados cai mais cedo: acima de uns 90 km/h é preciso frear para as curvas fechadas.
 - **Aderência:** a velocidade acompanha o carro na curva até o limite lateral dos pneus. No limite, a frente escorrega um pouco para fora (sai de frente, nunca de traseira) e volta sozinha.
@@ -212,7 +213,7 @@ A pista é uma corrente de peças em `src/track.json`, montada por `src/Track.ts
 
 No asfalto não há zebra (as que existem ficam do lado de fora, ver [Zebras](#zebras)). De cada lado há uma linha lateral branca e opaca, rente ao asfalto, de 4,25 a 4,4 do eixo (`SIDE_LINE` no `make_assets.py`; nos boxes, `PIT_SIDE_LINE`), junto da beira (4,5). As cores vêm da paleta `assets/textures/colormap-track.png`, usada só pelas peças `track-*`. O `make_assets.py` refaz o piso das duas peças originais (reta e largada) com `repave`, e as peças geradas saem do mesmo perfil, `PROFILE`.
 
-As colisões são geradas a partir das mesmas peças: muros dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
+O carro bate nas barreiras como são desenhadas (`src/Barriers.ts`): o contorno de cada modelo, visto de cima, contra a face dos blocos, dos guardrails e dos muros das peças da pista. Barreira nova em `src/blocks.json` já ganha colisão. Das mesmas peças saem também caixas invisíveis, que só servem para a câmera não atravessar os muros: dos dois lados (nas curvas, uma caixa por trecho de arco) e, no elevado e nas rampas, muros que descem até o chão. O piso do trecho elevado, com as duas rampas, é uma malha só de triângulos, sem emendas entre os blocos, para o carro não pular; as pontas dela ficam um pouco abaixo do chão, para a esfera não tropeçar na borda. A volta só conta se o carro passar por todos os checkpoints ao longo do eixo da pista; cada checkpoint é um portão que atravessa a pista e as áreas de escape.
 
 ### Áreas de escape
 

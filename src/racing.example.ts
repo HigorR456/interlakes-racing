@@ -31,6 +31,7 @@ import {
 } from 'three';
 
 import { GameAudio } from './Audio';
+import { BarrierContact } from './Barriers';
 import { carShade, finishCar, reflectOnCars } from './CarFinish';
 import { CarMenu } from './CarMenu';
 import { ChaseCamera } from './Camera';
@@ -284,13 +285,16 @@ const physics = new PhysicsWorld(new Vector3(track.spawn[0], track.spawn[1], tra
   physics.addStaticMesh(floor.positions, floor.indices);
 }
 
-for (const wall of track.walls) {
+for (const wall of track.solids) {
   physics.addStaticBox(wall);
 }
 
 for (const deck of track.decks) {
   physics.addStaticMesh(deck.positions, deck.indices);
 }
+
+// as barreiras não estão no mundo da física: o carro bate no desenho delas (Barriers.ts)
+const barrierContact = new BarrierContact(track.barriers);
 
 // -- Audio --
 
@@ -330,6 +334,33 @@ let onFloorNow = false;
 let airTime = Infinity; // segundos desde o último contato com o piso (o carro nasce no ar)
 let fallSpeed = 0; // maior velocidade de queda desde o último contato
 
+/** Som de batida num muro, pela velocidade do carro. */
+function playCrash(): void {
+  const fx = Math.sin(vehicle.yaw);
+  const fz = Math.cos(vehicle.yaw);
+  const mv = vehicle.modelVelocity;
+
+  audio.playImpact(Math.abs(mv.x * fx + mv.z * fz));
+}
+
+/** Raspando numa barreira o carro desencosta por instantes: só depois disto (s) um toque é outra batida. */
+const CRASH_GAP = 0.3;
+let sinceBarrier = Infinity;
+
+/** Colisão com as barreiras e os guardrails, depois do passo da física. */
+function hitBarriers(dt: number): void {
+  const body = physics.sphereBody;
+  const [vx, vy, vz] = body.motionProperties.linearVelocity;
+  const state = { x: body.position[0], z: body.position[2], vx, vz };
+
+  sinceBarrier += dt;
+  if (!barrierContact.resolve(vehicle.outline, vehicle.yaw, state)) return;
+  rigidBody.setPosition(physics.world, body, [state.x, body.position[1], state.z], true);
+  rigidBody.setLinearVelocity(physics.world, body, [state.vx, vy, state.vz]);
+  if (sinceBarrier > CRASH_GAP) playCrash();
+  sinceBarrier = 0;
+}
+
 physics.listener = {
   onContactAdded(bodyA, bodyB) {
     if (bodyA !== physics.sphereBody && bodyB !== physics.sphereBody) return;
@@ -344,12 +375,7 @@ physics.listener = {
       return;
     }
 
-    const fx = Math.sin(vehicle.yaw);
-    const fz = Math.cos(vehicle.yaw);
-    const mv = vehicle.modelVelocity;
-    const impactVelocity = Math.abs(mv.x * fx + mv.z * fz);
-
-    audio.playImpact(impactVelocity);
+    playCrash();
   },
   onContactPersisted(bodyA, bodyB) {
     if (bodyA !== physics.sphereBody && bodyB !== physics.sphereBody) return;
@@ -460,6 +486,7 @@ function frame(dt: number): void {
 
   onFloorNow = false;
   physics.step(dt);
+  hitBarriers(dt);
   onFloor = onFloorNow;
   if (onFloor) {
     airTime = 0;

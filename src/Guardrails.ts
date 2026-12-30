@@ -33,6 +33,8 @@ const POST_EVERY = 0.83;
 const POST_SINK = 0.15;
 /** Do meio do poste até o fundo da lâmina (com o calço). */
 const SPACER = 0.055;
+/** Do meio dos postes até a face das lâminas. */
+export const RAIL_HALF = SPACER + BEAM_DEPTH;
 /** Do meio da linha até a face do lado da pista: a do muro que segura o carro. */
 const FACE = 0.25;
 /** Desvio máximo (de lado e na altura) para pular pontos nos trechos retos, e o maior trecho sem ponto. */
@@ -69,7 +71,7 @@ function stations({ line, side, height }: BlockRow, ground: (x: number, z: numbe
   const { at, left } = resample(line);
   const out = at.map((p, i): Station => {
     const s = side(p);
-    const off = -s * (FACE - SPACER - BEAM_DEPTH);
+    const off = -s * (FACE - RAIL_HALF);
     const [lx, lz] = left[i];
     const [x, z] = [p[0] + lx * off, p[1] + lz * off];
 
@@ -193,6 +195,8 @@ export function buildGuardrails(rows: BlockRow[], ground: (x: number, z: number)
   for (const row of rows) {
     const pts = stations(row, ground);
     const keep = simplify(pts);
+
+    row.drawn = keep.map((i): Point => [pts[i].x, pts[i].z]);
     let out = new Builder();
     let length = 0;
     let post = 0; // quanto falta até o próximo poste
