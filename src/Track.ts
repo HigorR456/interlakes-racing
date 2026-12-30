@@ -2,11 +2,12 @@ import type { Mesh, Object3D, Texture } from 'three';
 import { Box3, BufferGeometry, Group, Quaternion, Vector3 } from 'three';
 
 import barriers from './barriers.json';
-import { BLOCK_HALF, BLOCK_TOP, blockOffset, type BlockRow, buildBlocks } from './Blocks';
+import { BLOCK_HALF, BLOCK_TOP, blockOffset, type BlockRow, buildBlocks, RAIL } from './Blocks';
 import blockData from './blocks.json';
 import type { WallSpec } from './Physics';
 import pitData from './pit.json';
 import { buildFence } from './Fences';
+import { buildGuardrails } from './Guardrails';
 import { type BarrierTop, buildProps, propBlocksTree } from './Props';
 import scenery from './scenery.json';
 import { buildStands } from './Stands';
@@ -1162,7 +1163,8 @@ export function buildTrack(parent: Object3D, sources: Record<string, Object3D>, 
   if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, fencePath(placed), (x, z) => 0.5 - PLATEAU_SINK + ground(x, z), 0.35));
   // entre a reta e os boxes há pista dos dois lados: a cerca sai do meio da barreira
   if (sources.fenceStraight) trackGroup.add(buildFence(sources.fenceStraight, pitFencePath(placed), () => 0.5 + ELEV, 0));
-  trackGroup.add(buildBlocks(sources, blocks.rows, (x, z) => 0.5 + terrainHeight(x, z)));
+  trackGroup.add(buildBlocks(sources, blocks.rows.filter((r) => r.colors !== RAIL), (x, z) => 0.5 + terrainHeight(x, z)));
+  trackGroup.add(buildGuardrails(blocks.rows.filter((r) => r.colors === RAIL), (x, z) => 0.5 + terrainHeight(x, z)));
 
   // tendas, ambulâncias, tratores, câmeras e as placas em cima das barreiras
   trackGroup.add(buildProps(sources, (x, z) => 0.5 - PLATEAU_SINK + terrainHeight(x, z) + raisedGround(x, z), barrierTop(blocks.rows)));

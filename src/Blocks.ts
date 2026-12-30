@@ -40,8 +40,11 @@ export const blockOffset = (side: number): number => side * (BLOCK_HALF - OLD_HA
 /** Peças por malha: cada malha fora da tela não é desenhada. */
 const CHUNK = 24;
 
+/** Fileiras com este nome são guardrails (Guardrails.ts), não blocos. */
+export const RAIL = 'Rail';
+
 export interface BlockRow {
-  /** Nome do padrão: Blue (azul, azul-claro e branco), Red (vermelho e amarelo) ou White (branco). */
+  /** Nome do padrão: Blue (azul, azul-claro e branco), Red (vermelho e amarelo), White (branco) ou RAIL (guardrail). */
   colors: string;
   line: Point[];
   /** Quanto o pé fica acima do chão em cada ponto (nas rampas). */

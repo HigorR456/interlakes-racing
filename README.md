@@ -51,7 +51,8 @@ Todas as pastas de `assets/skyboxes/` vão embutidas no `index.html`, em PNG, se
 | `src/Props.ts` | Tendas, ambulâncias, tratores, câmeras de TV e placas em cima das barreiras |
 | `src/WallLogo.ts` | Logo do jogo no muro da rampa que sobe para a reta principal (`assets/textures/wall-logo.webp`) |
 | `src/Fences.ts` | Cerca atrás das barreiras de fora do circuito e no meio da barreira em frente aos boxes |
-| `src/Blocks.ts` | Barreiras coloridas (`barrierWall`), com as fileiras em `src/blocks.json` |
+| `src/Blocks.ts` | Barreiras de blocos (`barrierWall`), com as fileiras em `src/blocks.json` |
+| `src/Guardrails.ts` | Guardrails, nas fileiras `Rail` do mesmo arquivo |
 | `src/Rows.ts` | Enfileira peças inteiras ao longo de uma linha, por fora nas curvas (cerca e barreiras) |
 | `src/Vehicle.ts`, `src/Physics.ts` | Carro e física (crashcat) |
 | `src/Cars.ts` | Lista dos carros, cada um com a própria velocidade e dirigibilidade |
@@ -222,7 +223,7 @@ Tudo vem de `src/barriers.json`, gerado por `tools/design_barriers.py` a partir 
 | Campo | O que é |
 |---|---|
 | `open` | lados sem muro: `side` 1 é a esquerda de quem dirige, -1 a direita; `from`/`to` é a distância desde a largada. Não vale para a largada nem, no elevado, fora da entrada dos boxes |
-| `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (desenhadas com blocos, veja Barreiras coloridas) |
+| `walls` | barreiras novas, linhas de pontos `[x, z, altura]` em unidades do modelo (desenhadas com blocos, ou guardrails, veja Guardrails e barreiras de blocos) |
 | `kerbs` | zebras: `side`, trecho `from`/`to`, largura `width` para fora da beira do asfalto (`edge`) e comprimento do afinamento no começo e no fim (`taperIn`/`taperOut`, a mesma curva com que a barreira se afasta); vira o modelo `track-kerbs` |
 | `clearCells` | células da grade de decoração dentro das áreas de escape |
 | `terrain` | altura da grama das áreas de escape junto às rampas e ao elevado (grade de 0,5 unidade); vira o modelo `decoration-escape-terrain` e um piso de colisão |
@@ -274,9 +275,11 @@ A cerca (`src/Fences.ts`) fica no chão, encostada do lado de fora das barreiras
 
 Ficam em `PROPS` e `BARRIER_SIGNS`, em `src/Props.ts`: para cada modelo, a posição do meio, para onde a frente olha (graus, 0 = +Z, 90 = +X) e, onde o espaço é apertado, uma área sem árvores menor (`clear`). Tendas e câmeras ficam retas, com os pés esticados até o chão; ambulâncias e tratores inclinam com o relevo. As árvores em cima e na frente deles são retiradas. Estão todos atrás das barreiras, onde o carro não chega, e não têm colisão. As fileiras de `billboardLower` se encaixam na barreira mais perto do ponto dado, viradas para o lado `face`: as de cima para a direita do mapa, as de baixo para baixo.
 
-### Barreiras coloridas
+### Guardrails e barreiras de blocos
 
-Todas as barreiras do circuito são fileiras de blocos, em `src/blocks.json` (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. A altura e a espessura são controladas por `CROSS`, em `src/Blocks.ts` (metade da escala do comprimento, `SCALE`); ao mudá-las, confira a distância da cerca (`buildFence`, em `src/Track.ts`) e os pés do arco da largada (`make_finish`). Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo, sem passar para cima da zebra nem da grama (só a fileira com `lip` avança por baixo da beira do asfalto). Ao lado das áreas de escape os blocos descem até a grama (`restOnGrass` em `src/Track.ts`). O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
+As barreiras do circuito são fileiras, em `src/blocks.json`. As de nome `Rail` são guardrails (`src/Guardrails.ts`): a parte interna do circuito e o lado esquerdo da primeira curva. São desenhados por código ao longo da linha, com lâmina dupla do lado da pista (dos dois lados, onde há pista em ambos) e um poste a cada 2 m; as medidas ficam no começo do arquivo e a altura é a dos blocos, para as placas em cima deles. Trocar o nome de uma fileira troca o tipo dela.
+
+As outras são de blocos (padrão de cores, linhas de barreira que seguem e lado de fora): `Blue` (azul, azul-claro e branco), `Red` (vermelho e amarelo) e `White` (branco). Nas retas vai o `barrierWall`, de quatro blocos; nas curvas, blocos soltos do mesmo tamanho, sempre crescendo para fora da pista. A altura e a espessura são controladas por `CROSS`, em `src/Blocks.ts` (metade da escala do comprimento, `SCALE`); ao mudá-las, confira a distância da cerca (`buildFence`, em `src/Track.ts`) e os pés do arco da largada (`make_finish`). Onde a fileira passa acima do chão, `src/Blocks.ts` põe uma base de concreto embaixo, sem passar para cima da zebra nem da grama (só a fileira com `lip` avança por baixo da beira do asfalto). Ao lado das áreas de escape os blocos descem até a grama (`restOnGrass` em `src/Track.ts`). O muro que vem no modelo das peças da pista não é desenhado nesses trechos, mas a colisão continua sendo a dele.
 
 ### Ferramentas
 
