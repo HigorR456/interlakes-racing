@@ -81,6 +81,7 @@ SKETCHES = [
 # Zebras: print com riscos vermelhos ao lado da pista (só dizem o lado, o começo e o fim de cada uma)
 KERB_SKETCH = 'tools/kerb_sketch.webp'
 KERB_EDGE = 4.5  # beira do asfalto (onde começava o muro da pista)
+GRASS_FLAT = 5.5  # até esta distância do eixo a grama ao lado da rampa fica na altura da pista
 KERB_W = 0.6  # largura da zebra, para fora da beira do asfalto
 KERB_LAWN = 0.6  # faixa de grama ao lado dela
 KERB_GAP = 0.45  # folga entre essa faixa e a barreira (a base de concreto dela é 0,25 mais larga de cada lado)
@@ -795,7 +796,7 @@ def main():
             is_open[(i, 1)] = True
     pit_lines = pit.lines()
 
-    # trechos curtos demais (menos de 6 de pista, aberto ou fechado) viram iguais aos vizinhos:
+    # trechos curtos demais (menos de 6,5 de pista, aberto ou fechado) viram iguais aos vizinhos:
     # sobram nas pontas dos riscos e só deixariam frestas ou tocos de muro
     for side in (1, -1):
         while True:
@@ -812,13 +813,13 @@ def main():
             if len(groups) < 2:
                 break
             short = min(groups, key=lambda g: sum(placed[i]['length'] for i in g[1]))
-            if sum(placed[i]['length'] for i in short[1]) >= 6.0:
+            if sum(placed[i]['length'] for i in short[1]) >= 6.5:
                 break
             for i in short[1]:
                 if not short[0] or not (placed[i]['high'] or placed[i]['kind'] == 'finish'):
                     is_open[(i, side)] = not short[0]
 
-    # o muro que fica não termina logo no começo de uma curva: abre o pedaço de curva (até ~8 de
+    # o muro que fica não termina logo no começo de uma curva: abre o pedaço de curva (até ~9 de
     # pista) entre a abertura e a reta, para a barreira sair reta, na direção da reta
     npl = len(placed)
     for side in (1, -1):
@@ -829,11 +830,11 @@ def main():
             step = 1 if is_open[(i, side)] else -1  # anda para o lado do muro que fica
             start = j if step == 1 else i
             chain, acc, q = [], 0.0, start
-            while placed[q]['kind'] == 'curve' and not is_open[(q, side)] and acc < 8.0:
+            while placed[q]['kind'] == 'curve' and not is_open[(q, side)] and acc < 9.0:
                 chain.append(q)
                 acc += placed[q]['length']
                 q = (q + step) % npl
-            if chain and acc <= 8.0 and placed[q]['kind'] == 'straight' and not is_open[(q, side)] \
+            if chain and acc <= 9.0 and placed[q]['kind'] == 'straight' and not is_open[(q, side)] \
                     and not any(placed[c]['high'] for c in chain):
                 for c in chain:
                     is_open[(c, side)] = True
@@ -1246,7 +1247,7 @@ def main():
         for line in final:
             for end in (0, -1):
                 q = line[end]
-                if not 0.3 < poly_dist(q, pit.right) < 4.0:
+                if not 0.3 < poly_dist(q, pit.right) < 5.0:
                     continue
                 back = line[max(-7, -len(line))] if end == -1 else line[min(6, len(line) - 1)]
                 u = unit(q[0] - back[0], q[1] - back[1])
@@ -1384,6 +1385,13 @@ def main():
         d2 = (cx_[:, None] - E[None, :, 0]) ** 2 + (cz_[:, None] - E[None, :, 1]) ** 2
         w = 1.0 / np.maximum(d2, 0.25) ** 1.5
         hgt[sel] = (w @ E[:, 2]) / w.sum(1)
+    deck = np.array([s[5] for s in samples])[near_k]
+    # Junto da pista a grama sai da altura do asfalto (e da zebra) e só se afasta dela aos poucos. Sem isto,
+    # onde outro trecho mais alto da rampa passa perto, ela ficava acima da zebra e o carro pulava ali.
+    t_ = np.maximum(dist - GRASS_FLAT, 0.0)
+    tol = 0.06 * t_ + 0.05 * t_ * t_
+    by_ramp = (hgt > 0) & (deck > 0)
+    hgt = np.where(by_ramp, np.clip(hgt, deck - tol, deck + tol), hgt)
     hgt[hgt < 0.01] = 0.0
     # nós da malha: área de escape elevada, mais uma volta em torno dela (sob a pista um pouco abaixo
     # do piso; sob a barreira, no chão)
@@ -1398,7 +1406,6 @@ def main():
     ring[1:, :-1] |= raised_esc[:-1, 1:]
     ring[:-1, 1:] |= raised_esc[1:, :-1]
     ring &= ~raised_esc
-    deck = np.array([s[5] for s in samples])[near_k]
     # sob a beira da pista a grama entra por baixo do asfalto (uns 1,5 de largura), para a borda
     # em degraus da grade ficar escondida e não sobrar fresta entre a zebra e a grama
     near_esc = grow(raised_esc, 5)

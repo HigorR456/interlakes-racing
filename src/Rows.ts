@@ -6,7 +6,7 @@ export type Point = [x: number, z: number];
 const STEP = 0.5;
 
 /** Pontos da linha a cada STEP, com a direção da esquerda de quem anda por ela em cada um. */
-function resample(line: Point[]): { at: Point[]; left: Point[] } {
+export function resample(line: Point[]): { at: Point[]; left: Point[] } {
   const at: Point[] = [];
   let rest = 0;
 

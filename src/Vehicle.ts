@@ -2,6 +2,7 @@ import type { Object3D } from 'three';
 import { Box3, Group, Quaternion, Vector3 } from 'three';
 import { rigidBody } from 'crashcat';
 
+import { carOutline, type Outline } from './Barriers';
 import { ownContactShadow } from './CarFinish';
 import type { CarSpec } from './Cars';
 import type { ControlsState } from './Controls';
@@ -174,6 +175,8 @@ export class Vehicle {
 
   /** Velocidade e dirigibilidade do carro atual. */
   public config: VehicleConfig = VEHICLE_CONFIG;
+  /** Contorno do carro visto de cima, para a colisão com as barreiras. */
+  public outline: Outline = [];
   private _root: Object3D | null = null;
   /** Altura em que a carroceria repousa (no modelo). */
   private _bodyHeight = 0;
@@ -266,6 +269,7 @@ export class Vehicle {
       });
 
     root.scale.setScalar(car.scale ?? CAR_SCALE);
+    this.outline = carOutline(root);
     this.container.add(root);
     this._root = root;
     this._contact = ownContactShadow(root);
